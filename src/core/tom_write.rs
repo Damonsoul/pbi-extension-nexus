@@ -1,0 +1,1265 @@
+//! Power BI 本地模型的实时写入层（Rust 重写版）。
+//!
+//! 两条写入路径：
+//! 1. XMLA-over-HTTP + TMSL（默认基础实现，无需 .NET）：度量值增删改用 XMLA `Execute`
+//!    + TMSL JSON（`create` / `alter` / `delete`）；模型树用 XMLA `Discover`。
+//! 2. PowerShell + .NET/CLR TOM（AMO 程序集）：Rust 无法直接承载 CLR，因此通过
+//!    `powershell.exe -EncodedCommand` 调用 `Microsoft.AnalysisServices.Tabular`，
+//!    以真正的 TOM 对象模型执行度量值新增/更新/删除并 `SaveChanges()`。
+//!    脚本通过 JSON 载荷注入，杜绝 PowerShell 注入；连接失败给出明确降级提示。
+//!
+//! 所有外部输入都做 XML 转义与标识符校验，写入必须显式指定 catalog，
+//! 不接受任何文件系统路径；目标实例不支持写入时返回明确中文错误并提示
+//! PBIP 离线度量管理作为替代方案。
+
+use crate::core::xmla::{parse_powershell_json, run_powershell, truncate_text};
+use reqwest::header::CONTENT_TYPE;
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+const XMLA_NS: &str = "urn:schemas-microsoft-com:xml-analysis";
+const HTTP_TIMEOUT_SECS: u64 = 60;
+const MAX_IDENTIFIER_CHARS: usize = 255;
+const MAX_EXPRESSION_CHARS: usize = 1_000_000;
+const MAX_OPTIONAL_FIELD_CHARS: usize = 4_000;
+
+// ---------------------------------------------------------------------------
+// XML 工具
+// ---------------------------------------------------------------------------
+
+/// XML 文本转义（与 xmla.rs 的顺序一致：先 & 后其他）。
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+/// XML 文本反转义（顺序与 xml_escape 相反）。
+fn xml_unescape(s: &str) -> String {
+    s.replace("&apos;", "'")
+        .replace("&quot;", "\"")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// 剥掉标签，仅保留文本，用于错误摘要。
+fn strip_tags(s: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn truncate_chars(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+/// SOAP 信封。SessionId 留空以使用无状态会话。
+fn envelope(body: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\
+         <Envelope xmlns=\"http://schemas.xmlsoap.org/soap/envelope/\">\
+         <Header><Session xmlns=\"{XMLA_NS}\" SessionId=\"\"/></Header>\
+         <Body>{body}</Body></Envelope>"
+    )
+}
+
+/// 大小写不敏感地取一个 XML 标签的文本（兼容 `ns:Tag` 前缀）。
+fn find_tag_ci(xml: &str, tag: &str) -> Option<String> {
+    let lower = xml.to_lowercase();
+    let tag_lower = tag.to_lowercase();
+    let open_pat = format!("<{tag_lower}");
+    let mut pos = lower.find(&open_pat);
+    if pos.is_none() {
+        let colon_pat = format!(":{tag_lower}");
+        if let Some(p) = lower.find(&colon_pat) {
+            pos = lower[..p].rfind('<');
+        }
+    }
+    let pos = pos?;
+    let after_lt = pos + 1;
+    let rest = &xml[after_lt..];
+    let gt = rest.find('>')?;
+    let head = rest[..gt].trim();
+    // 排除结束标签与自闭合标签
+    if head.starts_with('/') || head.ends_with('/') {
+        return None;
+    }
+    let start = after_lt + gt + 1;
+    // 使用实际标签名（可能带 ns: 前缀）构造闭合标签
+    let actual_tag = head.split_whitespace().next().unwrap_or(&tag_lower);
+    let close_pat = format!("</{}>", actual_tag.to_lowercase());
+    let lower2 = xml.to_lowercase();
+    let rel_end = lower2.get(start..)?.find(&close_pat)?;
+    let end = start + rel_end;
+    Some(truncate_chars(&xml_unescape(xml[start..end].trim()), 500))
+}
+
+/// 从 SOAP Fault 中提取可读描述。
+fn extract_fault(xml: &str) -> Option<String> {
+    let lower = xml.to_lowercase();
+    if !lower.contains("<fault") {
+        return None;
+    }
+    for tag in ["Description", "faultstring", "Message", "error"] {
+        if let Some(v) = find_tag_ci(xml, tag) {
+            if !v.trim().is_empty() {
+                return Some(v);
+            }
+        }
+    }
+    Some("XMLA 调用失败（服务端返回 SOAP Fault，未附带描述信息）".to_string())
+}
+
+// ---------------------------------------------------------------------------
+// 输入校验（拒绝空名称、控制字符、跨库/路径类危险输入）
+// ---------------------------------------------------------------------------
+
+fn validate_identifier(s: &str, label: &str) -> Result<(), String> {
+    let t = s.trim();
+    if t.is_empty() {
+        return Err(format!("{label}不能为空"));
+    }
+    if s.chars().any(|c| c.is_control()) {
+        return Err(format!("{label}不能包含控制字符"));
+    }
+    if s.chars().count() > MAX_IDENTIFIER_CHARS {
+        return Err(format!("{label}过长（最多 {MAX_IDENTIFIER_CHARS} 个字符）"));
+    }
+    Ok(())
+}
+
+/// catalog 为空表示“会话默认数据库”（仅用于只读 Discover）。
+fn validate_catalog(catalog: &str) -> Result<(), String> {
+    if catalog.trim().is_empty() {
+        return Ok(());
+    }
+    validate_identifier(catalog, "数据库名称")?;
+    if catalog.contains("..")
+        || catalog.contains('/')
+        || catalog.contains('\\')
+        || catalog.contains(':')
+    {
+        return Err("数据库名称包含路径或跨库危险字符，已拒绝".to_string());
+    }
+    Ok(())
+}
+
+/// 写入操作必须显式指定目标 catalog，避免误写到其他模型。
+fn require_catalog(catalog: &str) -> Result<(), String> {
+    validate_catalog(catalog)?;
+    if catalog.trim().is_empty() {
+        return Err("写入操作必须显式指定数据库名称（catalog），已拒绝".to_string());
+    }
+    Ok(())
+}
+
+fn validate_expression(expr: &str) -> Result<(), String> {
+    if expr.trim().is_empty() {
+        return Err("DAX 表达式不能为空".to_string());
+    }
+    if expr.chars().count() > MAX_EXPRESSION_CHARS {
+        return Err(format!(
+            "DAX 表达式过长（最多 {MAX_EXPRESSION_CHARS} 个字符）"
+        ));
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// 最小 XMLA-over-HTTP 写入层
+// ---------------------------------------------------------------------------
+
+/// 根据请求体判断 SOAPAction（Discover / Execute）。
+fn soap_action(body: &str) -> &'static str {
+    if body.contains("<Discover") {
+        "Discover"
+    } else {
+        "Execute"
+    }
+}
+
+/// POST http://localhost:{port}/xmla，返回原始响应 XML。
+/// 优先解析 SOAP Fault 的 description；传输失败用“连接 XMLA 失败”前缀标识。
+async fn post_xmla(port: u16, body: &str) -> Result<String, String> {
+    if port == 0 {
+        return Err("XMLA 端口号无效".to_string());
+    }
+    let url = format!("http://localhost:{port}/xmla");
+    let client = reqwest::Client::builder()
+        // 本地 XMLA 必须绕过 HTTP_PROXY/HTTPS_PROXY（本机 HTTPS_PROXY=127.0.0.1:7897 会劫持请求）
+        .no_proxy()
+        .timeout(Duration::from_secs(HTTP_TIMEOUT_SECS))
+        .build()
+        .map_err(|e| format!("创建 XMLA 客户端失败：{e}"))?;
+    let action = format!(
+        "\"urn:schemas-microsoft-com:xml-analysis:{}\"",
+        soap_action(body)
+    );
+    let resp = client
+        .post(&url)
+        .header(CONTENT_TYPE, "text/xml; charset=utf-8")
+        .header("SOAPAction", action)
+        .body(envelope(body))
+        .send()
+        .await
+        .map_err(|e| format!("连接 XMLA 失败（{url}）：{e}"))?;
+    let status = resp.status();
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| format!("读取 XMLA 响应失败：{e}"))?;
+    if let Some(msg) = extract_fault(&text) {
+        return Err(truncate_chars(&msg, 600));
+    }
+    if !status.is_success() {
+        return Err(format!(
+            "XMLA 返回 HTTP {status}：{}",
+            truncate_chars(&strip_tags(&text).trim(), 300)
+        ));
+    }
+    Ok(text)
+}
+
+/// 探测本地 XMLA 端点是否可用于查询。
+/// 端口非法返回 Err；端点无响应/报错返回 Ok(false)，正常返回 Ok(true)。
+pub async fn is_available(port: u16) -> Result<bool, String> {
+    if port == 0 {
+        return Err("XMLA 端口号无效".to_string());
+    }
+    Ok(post_xmla(port, &discover_body("DBSCHEMA_CATALOG", ""))
+        .await
+        .is_ok())
+}
+
+// ---------------------------------------------------------------------------
+// Discover 行解析
+// ---------------------------------------------------------------------------
+
+fn discover_body(request_type: &str, catalog: &str) -> String {
+    let restrictions = if catalog.trim().is_empty() {
+        "<Restrictions/>".to_string()
+    } else {
+        format!(
+            "<Restrictions><RestrictionList><CATALOG_NAME>{}</CATALOG_NAME></RestrictionList></Restrictions>",
+            xml_escape(catalog)
+        )
+    };
+    format!(
+        "<Discover xmlns=\"{XMLA_NS}\">\
+         <RequestType>{request_type}</RequestType>\
+         {restrictions}\
+         <Properties><PropertyList><Format>Tabular</Format></PropertyList></Properties>\
+         </Discover>"
+    )
+}
+
+/// 解析 XMLA rowset 的 <row>...</row>，复用 xmla.rs 的思路（含命名空间跳过）。
+fn parse_rows(xml: &str) -> Vec<Map<String, Value>> {
+    let mut rows = Vec::new();
+    let mut rest = xml;
+    while let Some(pos) = rest.find("<row") {
+        let after_open = &rest[pos + 4..];
+        let gt = match after_open.find('>') {
+            Some(g) => g,
+            None => break,
+        };
+        let tag = after_open[..gt].trim();
+        if tag == "/" || tag.starts_with('/') {
+            rest = &after_open[gt + 1..];
+            continue;
+        }
+        let content_start = pos + 4 + gt + 1;
+        let content = match rest[content_start..].find("</row>") {
+            Some(e) => &rest[content_start..content_start + e],
+            None => break,
+        };
+        let mut row = Map::new();
+        let mut field_rest = content;
+        while let Some(fp) = field_rest.find('<') {
+            let tail = &field_rest[fp + 1..];
+            let fgt = match tail.find('>') {
+                Some(g) => g,
+                None => break,
+            };
+            let key = &tail[..fgt];
+            if key.starts_with('/') {
+                field_rest = &tail[fgt + 1..];
+                continue;
+            }
+            if key.contains(':') {
+                let skip_close = format!("</{key}>");
+                if let Some(e) = tail[fgt + 1..].find(&skip_close) {
+                    field_rest = &tail[fgt + 1 + e + skip_close.len()..];
+                } else {
+                    break;
+                }
+                continue;
+            }
+            let close = format!("</{key}>");
+            let value_start = fgt + 1;
+            let vend = match tail[value_start..].find(&close) {
+                Some(e) => value_start + e,
+                None => break,
+            };
+            let raw = &tail[value_start..vend];
+            row.insert(
+                key.to_string(),
+                Value::String(xml_unescape(raw).trim().to_string()),
+            );
+            field_rest = &tail[vend + close.len()..];
+        }
+        rows.push(row);
+        rest = &rest[content_start + content.len() + 6..];
+    }
+    rows
+}
+
+/// 行字段大小写不敏感查找（不同 AS 版本的 rowset 列名大小写可能不同）。
+fn row_get<'a>(row: &'a Map<String, Value>, names: &[&str]) -> Option<&'a str> {
+    for n in names {
+        if let Some(v) = row.get(*n).and_then(|v| v.as_str()) {
+            if !v.is_empty() {
+                return Some(v);
+            }
+        }
+    }
+    for (k, v) in row {
+        if let Some(val) = v.as_str() {
+            if !val.is_empty() && names.iter().any(|n| k.eq_ignore_ascii_case(n)) {
+                return Some(val);
+            }
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------------------
+// 模型树
+// ---------------------------------------------------------------------------
+
+#[derive(Default)]
+struct TableAgg {
+    columns: Vec<String>,
+    measures: Vec<Value>,
+}
+
+/// 读取模型树：{success, catalog, table_count, tables:[{name,columns:[String],measures:[Object]}]}
+/// measures 每项含 {name, expression, description, format_string, display_folder}。
+pub async fn model_tree(port: u16, catalog: &str) -> Result<Value, String> {
+    validate_catalog(catalog)?;
+
+    let table_xml = post_xmla(port, &discover_body("DBSCHEMA_TABLES", catalog)).await?;
+    let column_xml = post_xmla(port, &discover_body("DBSCHEMA_COLUMNS", catalog)).await?;
+    let measure_xml = post_xmla(port, &discover_body("DBSCHEMA_MEASURES", catalog)).await?;
+
+    let mut tables: BTreeMap<String, TableAgg> = BTreeMap::new();
+    for row in parse_rows(&table_xml) {
+        if let Some(name) = row_get(&row, &["TABLE_NAME", "Name"]) {
+            tables.entry(name.to_string()).or_default();
+        }
+    }
+    for row in parse_rows(&column_xml) {
+        let table = match row_get(&row, &["TABLE_NAME", "Table"]) {
+            Some(t) => t,
+            None => continue,
+        };
+        let column = match row_get(&row, &["COLUMN_NAME", "Name"]) {
+            Some(c) => c,
+            None => continue,
+        };
+        // 与 Python 版一致：跳过内部 RowNumber 列
+        if column.to_ascii_lowercase().starts_with("rownumber") {
+            continue;
+        }
+        let agg = tables.entry(table.to_string()).or_default();
+        if !agg.columns.iter().any(|c| c == column) {
+            agg.columns.push(column.to_string());
+        }
+    }
+    for row in parse_rows(&measure_xml) {
+        let table = match row_get(&row, &["TABLE_NAME", "Table"]) {
+            Some(t) => t,
+            None => continue,
+        };
+        let name = match row_get(&row, &["MEASURE_NAME", "Name"]) {
+            Some(n) => n,
+            None => continue,
+        };
+        let measure = json!({
+            "name": name,
+            "expression": row_get(&row, &["EXPRESSION", "Expression"]).unwrap_or(""),
+            "description": row_get(&row, &["DESCRIPTION", "Description"]).unwrap_or(""),
+            "format_string": row_get(&row, &["FORMAT_STRING", "FormatString"]).unwrap_or(""),
+            "display_folder": row_get(&row, &["DISPLAY_FOLDER", "DisplayFolder"]).unwrap_or(""),
+        });
+        let agg = tables.entry(table.to_string()).or_default();
+        if !agg.measures.iter().any(|m| m["name"] == name) {
+            agg.measures.push(measure);
+        }
+    }
+
+    let table_values: Vec<Value> = tables
+        .into_iter()
+        .map(|(name, agg)| {
+            json!({
+                "name": name,
+                "columns": agg.columns,
+                "measures": agg.measures,
+            })
+        })
+        .collect();
+    let count = table_values.len();
+    Ok(json!({
+        "success": true,
+        "catalog": catalog,
+        "table_count": count,
+        "tables": table_values,
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// TMSL 度量值写入（HTTP 路径）
+// ---------------------------------------------------------------------------
+
+/// 构造 TMSL 中的度量值定义。Some 表示显式写入（包括清空字符串），None 表示不设置该字段。
+fn measure_definition(
+    name: &str,
+    expr: &str,
+    desc: Option<&str>,
+    display_folder: Option<&str>,
+    format_string: Option<&str>,
+) -> Value {
+    let mut obj = Map::new();
+    obj.insert("name".to_string(), json!(name));
+    obj.insert("expression".to_string(), json!(expr));
+    if let Some(v) = desc {
+        obj.insert("description".to_string(), json!(v));
+    }
+    if let Some(v) = display_folder {
+        obj.insert("displayFolder".to_string(), json!(v));
+    }
+    if let Some(v) = format_string {
+        obj.insert("formatString".to_string(), json!(v));
+    }
+    Value::Object(obj)
+}
+
+fn tmsl_create(catalog: &str, table: &str, def: &Value) -> Value {
+    json!({
+        "create": {
+            "parentObject": {
+                "database": catalog,
+                "table": table
+            },
+            "measure": def
+        }
+    })
+}
+
+fn tmsl_alter(catalog: &str, table: &str, def: &Value) -> Value {
+    json!({
+        "alter": {
+            "object": {
+                "database": catalog,
+                "table": table,
+                "measure": def["name"]
+            },
+            "measure": def
+        }
+    })
+}
+
+fn tmsl_delete(catalog: &str, table: &str, name: &str) -> Value {
+    json!({
+        "delete": {
+            "object": {
+                "database": catalog,
+                "table": table,
+                "measure": name
+            }
+        }
+    })
+}
+
+/// 执行 TMSL JSON：序列化后作为 <Statement> 文本（XML 转义）提交。
+pub(crate) async fn execute_tmsl(port: u16, catalog: &str, tmsl: &Value) -> Result<(), String> {
+    let json_text = serde_json::to_string(tmsl).map_err(|e| format!("TMSL 序列化失败：{e}"))?;
+    let catalog_prop = if catalog.trim().is_empty() {
+        String::new()
+    } else {
+        format!("<Catalog>{}</Catalog>", xml_escape(catalog))
+    };
+    let body = format!(
+        "<Execute xmlns=\"{XMLA_NS}\">\
+         <Command><Statement>{}</Statement></Command>\
+         <Properties><PropertyList>{catalog_prop}<Format>Tabular</Format></PropertyList></Properties>\
+         <Parameters/></Execute>",
+        xml_escape(&json_text)
+    );
+    post_xmla(port, &body).await.map(|_| ())
+}
+
+/// 写入失败统一提示：说明原因与 PBIP 离线度量管理替代方案。
+fn write_error(action: &str, err: &str) -> String {
+    format!(
+        "{action}度量值失败（TOM/XMLA 被目标实例拒绝）：{err}。\
+        如目标 Power BI Desktop 未开启实时写入、实例为 thin report / Direct Lake（本地无模型），\
+        或仅支持只读查询，请改用 PBIP 离线度量管理：\
+        在 PBIP 项目的 TMDL / model.bim 中编辑度量值后重新打开报表。"
+    )
+}
+
+fn ok_result(action: &str, catalog: &str, table: &str, name: &str, tmsl: &Value) -> Value {
+    json!({
+        "success": true,
+        "action": action,
+        "catalog": catalog,
+        "table": table,
+        "name": name,
+        "tmsl": tmsl,
+        "message": "已通过 XMLA/TMSL 提交，目标实例已接受请求"
+    })
+}
+
+/// 新增度量值。同名已存在时由目标实例返回错误，不静默覆盖。
+/// TMSL 写入失败（HTTP XMLA 不可用/被拒）时，降级 PowerShell + TOM 实时连接——
+/// 与 Python 版 tom_handler 同路径（MSOLAP TCP，PBI Desktop 唯一开放通道）。
+async fn tmsl_with_tom_fallback(
+    port: u16,
+    catalog: &str,
+    table: &str,
+    name: &str,
+    expr: Option<&str>,
+    desc: Option<&str>,
+    display_folder: Option<&str>,
+    format_string: Option<&str>,
+    action: TomMeasureAction,
+    tmsl: &Value,
+) -> Result<Value, String> {
+    match execute_tmsl(port, catalog, tmsl).await {
+        Ok(()) => Ok(ok_result(action.as_str(), catalog, table, name, tmsl)),
+        Err(http_err) => {
+            let result = TomMeasureRequest {
+                action,
+                port,
+                catalog,
+                table,
+                name,
+                expression: expr,
+                description: desc,
+                display_folder,
+                format_string,
+                assembly_dir: None,
+            }
+            .apply()
+            .await;
+            match result {
+                Ok(v) => Ok(v),
+                Err(tom_err) => Err(format!("{http_err}；TOM PowerShell 降级也失败：{tom_err}")),
+            }
+        }
+    }
+}
+
+pub async fn add_measure(
+    port: u16,
+    catalog: &str,
+    table: &str,
+    name: &str,
+    expr: &str,
+    desc: Option<&str>,
+    display_folder: Option<&str>,
+    format_string: Option<&str>,
+) -> Result<Value, String> {
+    require_catalog(catalog)?;
+    validate_identifier(table, "表名")?;
+    validate_identifier(name, "度量值名称")?;
+    validate_expression(expr)?;
+
+    let def = measure_definition(name, expr, desc, display_folder, format_string);
+    let tmsl = tmsl_create(catalog, table, &def);
+    tmsl_with_tom_fallback(
+        port,
+        catalog,
+        table,
+        name,
+        Some(expr),
+        desc,
+        display_folder,
+        format_string,
+        TomMeasureAction::Add,
+        &tmsl,
+    )
+    .await
+}
+
+/// 修改已有度量值（TMSL alter）。
+/// 注意：TMSL alter 是对象级替换，Option 为 None 的字段不会发送；
+/// 若目标实例将其重置为默认值，请先读取原值再一次性提交全字段。
+pub async fn update_measure(
+    port: u16,
+    catalog: &str,
+    table: &str,
+    name: &str,
+    expr: &str,
+    desc: Option<&str>,
+    display_folder: Option<&str>,
+    format_string: Option<&str>,
+) -> Result<Value, String> {
+    require_catalog(catalog)?;
+    validate_identifier(table, "表名")?;
+    validate_identifier(name, "度量值名称")?;
+    validate_expression(expr)?;
+
+    let def = measure_definition(name, expr, desc, display_folder, format_string);
+    let tmsl = tmsl_alter(catalog, table, &def);
+    tmsl_with_tom_fallback(
+        port,
+        catalog,
+        table,
+        name,
+        Some(expr),
+        desc,
+        display_folder,
+        format_string,
+        TomMeasureAction::Update,
+        &tmsl,
+    )
+    .await
+}
+
+/// 删除度量值（TMSL delete）。
+pub async fn delete_measure(
+    port: u16,
+    catalog: &str,
+    table: &str,
+    name: &str,
+) -> Result<Value, String> {
+    require_catalog(catalog)?;
+    validate_identifier(table, "表名")?;
+    validate_identifier(name, "度量值名称")?;
+
+    let tmsl = tmsl_delete(catalog, table, name);
+    tmsl_with_tom_fallback(
+        port,
+        catalog,
+        table,
+        name,
+        None,
+        None,
+        None,
+        None,
+        TomMeasureAction::Delete,
+        &tmsl,
+    )
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// PowerShell + .NET/CLR TOM 写入（增强路径）
+// ---------------------------------------------------------------------------
+
+/// 度量值写入动作，对应 Python 旧版 `add_measure` / `update_measure` / `delete_measure`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TomMeasureAction {
+    /// 新增度量值（同名已存在时报错，不静默覆盖）。
+    Add,
+    /// 更新已有度量值的表达式及可选字段。
+    Update,
+    /// 删除度量值。
+    Delete,
+}
+
+impl TomMeasureAction {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Add => "create",
+            Self::Update => "update",
+            Self::Delete => "delete",
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Add => "新增",
+            Self::Update => "修改",
+            Self::Delete => "删除",
+        }
+    }
+}
+
+/// TOM PowerShell 写入请求。所有字段在构造脚本前统一校验。
+pub struct TomMeasureRequest<'a> {
+    pub action: TomMeasureAction,
+    pub port: u16,
+    pub catalog: &'a str,
+    pub table: &'a str,
+    pub name: &'a str,
+    pub expression: Option<&'a str>,
+    pub description: Option<&'a str>,
+    pub display_folder: Option<&'a str>,
+    pub format_string: Option<&'a str>,
+    /// 可选：AMO/TOM DLL 所在目录；为空时脚本自动在 exe/lib 与 cwd/lib 中查找。
+    pub assembly_dir: Option<&'a str>,
+}
+
+const TOM_PS_TEMPLATE: &str = r#"$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$p = '__PAYLOAD__' | ConvertFrom-Json
+
+$asmDirs = @()
+if ($p.assemblyDir) { $asmDirs += $p.assemblyDir }
+try {
+    $exe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    if ($exe) { $asmDirs += (Join-Path (Split-Path -Parent $exe) 'lib') }
+} catch { }
+$asmDirs += (Join-Path (Get-Location).Path 'lib')
+
+$dlls = @(
+    'Microsoft.AnalysisServices.Core.dll',
+    'Microsoft.AnalysisServices.Tabular.dll',
+    'Microsoft.AnalysisServices.Tabular.Json.dll'
+)
+foreach ($d in $asmDirs) {
+    if (-not $d) { continue }
+    foreach ($dll in $dlls) {
+        $path = Join-Path $d $dll
+        if (Test-Path -LiteralPath $path) {
+            try { Add-Type -Path $path -ErrorAction Stop } catch { }
+        }
+    }
+}
+foreach ($an in @('Microsoft.AnalysisServices.Core', 'Microsoft.AnalysisServices.Tabular', 'Microsoft.AnalysisServices.Tabular.Json')) {
+    try { [System.Reflection.Assembly]::Load($an) | Out-Null } catch { }
+}
+$t = [Type]::GetType('Microsoft.AnalysisServices.Tabular.Server, Microsoft.AnalysisServices.Tabular')
+if (-not $t) {
+    [Console]::Out.Write((@{ success = $false; msg = '未找到 Microsoft.AnalysisServices.Tabular 程序集，请安装 AMO/TOM 或通过 assemblyDir 指定 DLL 目录。' } | ConvertTo-Json -Compress))
+    exit 0
+}
+
+$server = $null
+try {
+    $server = New-Object Microsoft.AnalysisServices.Tabular.Server
+    $cs = "Provider=MSOLAP;Data Source=localhost:$($p.port);Timeout=60000"
+    $server.Connect($cs)
+    $db = $null
+    if ($p.catalog) { $db = $server.Databases[$p.catalog] }
+    if (-not $db) { $db = $server.Databases[0] }
+    if (-not $db) { throw '目标实例没有可用的数据库模型（thin report / Direct Lake 本地无模型）' }
+    $model = $db.Model
+
+    switch ($p.action) {
+        'create' {
+            $tbl = $model.Tables[$p.table]
+            if (-not $tbl) { throw "表 '$($p.table)' 不存在" }
+            if ($tbl.Measures.Find($p.name)) { throw "度量值 '$($p.name)' 已存在；如需覆盖请改用 update" }
+            $m = New-Object Microsoft.AnalysisServices.Tabular.Measure
+            $m.Name = $p.name
+            $m.Expression = $p.expression
+            if ($null -ne $p.description) { $m.Description = $p.description }
+            if ($null -ne $p.displayFolder) { $m.DisplayFolder = $p.displayFolder }
+            if ($null -ne $p.formatString) { $m.FormatString = $p.formatString }
+            $tbl.Measures.Add($m) | Out-Null
+        }
+        'update' {
+            $tbl = $model.Tables[$p.table]
+            if (-not $tbl) { throw "表 '$($p.table)' 不存在" }
+            $m = $tbl.Measures.Find($p.name)
+            if (-not $m) { throw "度量值 '$($p.name)' 不存在" }
+            $m.Expression = $p.expression
+            if ($null -ne $p.description) { $m.Description = $p.description }
+            if ($null -ne $p.displayFolder) { $m.DisplayFolder = $p.displayFolder }
+            if ($null -ne $p.formatString) { $m.FormatString = $p.formatString }
+        }
+        'delete' {
+            $tbl = $model.Tables[$p.table]
+            if (-not $tbl) { throw "表 '$($p.table)' 不存在" }
+            $m = $tbl.Measures.Find($p.name)
+            if (-not $m) { throw "度量值 '$($p.name)' 不存在" }
+            $tbl.Measures.Remove($m) | Out-Null
+        }
+        default { throw "不支持的操作: $($p.action)" }
+    }
+
+    $model.SaveChanges()
+    [Console]::Out.Write((@{ success = $true; action = $p.action; catalog = $p.catalog; table = $p.table; name = $p.name; transport = 'tom-powershell'; message = '已通过 TOM/CLR (PowerShell) 提交并 SaveChanges' } | ConvertTo-Json -Compress -Depth 6))
+} catch {
+    [Console]::Out.Write((@{ success = $false; msg = $_.Exception.Message } | ConvertTo-Json -Compress -Depth 6))
+} finally {
+    if ($server) {
+        try { if ($server.Connected) { $server.Disconnect() } } catch { }
+        try { $server.Dispose() } catch { }
+    }
+}
+"#;
+
+fn validate_optional_field(value: Option<&str>, label: &str) -> Result<(), String> {
+    if let Some(v) = value {
+        if v.chars().count() > MAX_OPTIONAL_FIELD_CHARS {
+            return Err(format!(
+                "{label}过长（最多 {MAX_OPTIONAL_FIELD_CHARS} 个字符）"
+            ));
+        }
+        if v.chars()
+            .any(|c| c.is_control() && c != '\n' && c != '\r' && c != '\t')
+        {
+            return Err(format!("{label}不能包含控制字符"));
+        }
+    }
+    Ok(())
+}
+
+impl<'a> TomMeasureRequest<'a> {
+    /// 校验全部输入；写入动作必须显式 catalog，create/update 必须有 DAX 表达式。
+    pub fn validate(&self) -> Result<(), String> {
+        if self.port == 0 {
+            return Err("TOM 端口号无效".to_string());
+        }
+        require_catalog(self.catalog)?;
+        validate_identifier(self.table, "表名")?;
+        validate_identifier(self.name, "度量值名称")?;
+        if self.action != TomMeasureAction::Delete {
+            let expr = self
+                .expression
+                .ok_or_else(|| "DAX 表达式不能为空".to_string())?;
+            validate_expression(expr)?;
+        }
+        validate_optional_field(self.description, "描述")?;
+        validate_optional_field(self.display_folder, "显示文件夹")?;
+        validate_optional_field(self.format_string, "格式字符串")?;
+        if let Some(dir) = self.assembly_dir {
+            if dir.chars().any(char::is_control) {
+                return Err("程序集目录不能包含控制字符".to_string());
+            }
+        }
+        Ok(())
+    }
+
+    /// 生成以 JSON 载荷注入的 PowerShell 脚本载荷文本。
+    fn payload_json(&self) -> Result<String, String> {
+        self.validate()?;
+        let mut obj = Map::new();
+        obj.insert("action".to_string(), json!(self.action.as_str()));
+        obj.insert("port".to_string(), json!(self.port));
+        obj.insert("catalog".to_string(), json!(self.catalog));
+        obj.insert("table".to_string(), json!(self.table));
+        obj.insert("name".to_string(), json!(self.name));
+        if let Some(v) = self.expression {
+            obj.insert("expression".to_string(), json!(v));
+        }
+        if let Some(v) = self.description {
+            obj.insert("description".to_string(), json!(v));
+        }
+        if let Some(v) = self.display_folder {
+            obj.insert("displayFolder".to_string(), json!(v));
+        }
+        if let Some(v) = self.format_string {
+            obj.insert("formatString".to_string(), json!(v));
+        }
+        obj.insert(
+            "assemblyDir".to_string(),
+            json!(self.assembly_dir.unwrap_or("")),
+        );
+        serde_json::to_string(&Value::Object(obj)).map_err(|e| format!("TOM 载荷序列化失败：{e}"))
+    }
+
+    /// 构造完整 PowerShell 脚本（可直接查看或交给外部执行）。
+    /// 用户数据中的单引号被加倍，避免 PowerShell 注入。
+    pub fn build_powershell_tom_script(&self) -> Result<String, String> {
+        let payload = self.payload_json()?;
+        Ok(TOM_PS_TEMPLATE.replace("__PAYLOAD__", &payload.replace('\'', "''")))
+    }
+
+    /// 真正执行 TOM PowerShell 写入。成功返回服务端/脚本结果 JSON，失败返回带降级提示的错误。
+    pub async fn apply(&self) -> Result<Value, String> {
+        let script = self.build_powershell_tom_script()?;
+        let (stdout, stderr) = run_powershell(&script).await?;
+        let value = parse_powershell_json(&stdout, &stderr).map_err(|e| {
+            write_error(
+                self.action.label(),
+                &format!("{e}；stderr 摘要：{}", truncate_text(stderr.trim(), 300)),
+            )
+        })?;
+        if value.get("success").and_then(Value::as_bool) == Some(true) {
+            return Ok(value);
+        }
+        let msg = value
+            .get("msg")
+            .and_then(Value::as_str)
+            .unwrap_or("未知错误");
+        Err(write_error(self.action.label(), msg))
+    }
+
+    /// 生成等价的 C#/.NET 代码片段，供外部编译执行（Rust 侧不直接承载 CLR）。
+    pub fn build_dotnet_snippet(&self) -> Result<String, String> {
+        self.validate()?;
+        let name = csharp_literal(self.name);
+        let expr = csharp_literal(self.expression.unwrap_or(""));
+        let catalog = csharp_literal(self.catalog);
+        let table = csharp_literal(self.table);
+        let operation = match self.action {
+            TomMeasureAction::Add => format!(
+                "if (table.Measures.Find(\"{name}\") != null) throw new Exception(\"度量值已存在: {name}\");\n            var m = new Measure {{ Name = \"{name}\", Expression = \"{expr}\" }};\n            table.Measures.Add(m);"
+            ),
+            TomMeasureAction::Update => format!(
+                "var m = table.Measures.Find(\"{name}\");\n            if (m == null) throw new Exception(\"度量值不存在: {name}\");\n            m.Expression = \"{expr}\";"
+            ),
+            TomMeasureAction::Delete => format!(
+                "var m = table.Measures.Find(\"{name}\");\n            if (m == null) throw new Exception(\"度量值不存在: {name}\");\n            table.Measures.Remove(m);"
+            ),
+        };
+        Ok(DOTNET_SNIPPET_TEMPLATE
+            .replace("__PORT__", &self.port.to_string())
+            .replace("__CATALOG__", &catalog)
+            .replace("__TABLE__", &table)
+            .replace("__OPERATION__", &operation))
+    }
+}
+
+fn csharp_literal(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\r', "\\r")
+        .replace('\n', "\\n")
+}
+
+const DOTNET_SNIPPET_TEMPLATE: &str = r#"// Nexus TOM measure write — compile with references:
+//   Microsoft.AnalysisServices.Core.dll, Microsoft.AnalysisServices.Tabular.dll
+using System;
+using Microsoft.AnalysisServices.Tabular;
+
+class NexusTomWrite
+{
+    static int Main(string[] args)
+    {
+        var server = new Server();
+        try
+        {
+            server.Connect("Provider=MSOLAP;Data Source=localhost:__PORT__;Timeout=60000");
+            var db = string.IsNullOrEmpty("__CATALOG__")
+                ? server.Databases[0]
+                : server.Databases["__CATALOG__"];
+            var model = db.Model;
+            var table = model.Tables["__TABLE__"];
+            if (table == null) throw new Exception("表不存在: __TABLE__");
+            __OPERATION__
+            model.SaveChanges();
+            Console.WriteLine("OK");
+            return 0;
+        }
+        catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+        finally { if (server.Connected) server.Disconnect(); }
+    }
+}
+"#;
+
+/// 通过 PowerShell + .NET/CLR TOM 新增度量值（签名与 HTTP 版 `add_measure` 一致）。
+pub async fn add_measure_via_powershell(
+    port: u16,
+    catalog: &str,
+    table: &str,
+    name: &str,
+    expr: &str,
+    desc: Option<&str>,
+    display_folder: Option<&str>,
+    format_string: Option<&str>,
+) -> Result<Value, String> {
+    TomMeasureRequest {
+        action: TomMeasureAction::Add,
+        port,
+        catalog,
+        table,
+        name,
+        expression: Some(expr),
+        description: desc,
+        display_folder,
+        format_string,
+        assembly_dir: None,
+    }
+    .apply()
+    .await
+}
+
+/// 通过 PowerShell + .NET/CLR TOM 更新度量值。
+pub async fn update_measure_via_powershell(
+    port: u16,
+    catalog: &str,
+    table: &str,
+    name: &str,
+    expr: &str,
+    desc: Option<&str>,
+    display_folder: Option<&str>,
+    format_string: Option<&str>,
+) -> Result<Value, String> {
+    TomMeasureRequest {
+        action: TomMeasureAction::Update,
+        port,
+        catalog,
+        table,
+        name,
+        expression: Some(expr),
+        description: desc,
+        display_folder,
+        format_string,
+        assembly_dir: None,
+    }
+    .apply()
+    .await
+}
+
+/// 通过 PowerShell + .NET/CLR TOM 删除度量值。
+pub async fn delete_measure_via_powershell(
+    port: u16,
+    catalog: &str,
+    table: &str,
+    name: &str,
+) -> Result<Value, String> {
+    TomMeasureRequest {
+        action: TomMeasureAction::Delete,
+        port,
+        catalog,
+        table,
+        name,
+        expression: None,
+        description: None,
+        display_folder: None,
+        format_string: None,
+        assembly_dir: None,
+    }
+    .apply()
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// 单元测试（不依赖真实 Power BI 实例）
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn xml_escape_and_unescape_roundtrip() {
+        let raw = "A & B < C > D \"quoted\" 'single'";
+        let escaped = xml_escape(raw);
+        assert_eq!(
+            escaped,
+            "A &amp; B &lt; C &gt; D &quot;quoted&quot; &apos;single&apos;"
+        );
+        assert_eq!(xml_unescape(&escaped), raw);
+        // 表达式中的 DAX 比较符也不能破坏 XML
+        let dax = "CALCULATE(COUNTROWS(T), T[x] > 3 && T[y] < 5)";
+        let wrapped = format!("<Statement>{}</Statement>", xml_escape(dax));
+        assert!(wrapped.contains("&gt;") && wrapped.contains("&lt;") && wrapped.contains("&amp;"));
+        assert!(!wrapped.contains("> 3 &&"));
+    }
+
+    #[test]
+    fn tmsl_measure_json_construction() {
+        let def = measure_definition(
+            "Total Sales",
+            "SUM(Sales[Amount])",
+            Some("销售额"),
+            Some("KPI"),
+            Some("#,0.00"),
+        );
+        assert_eq!(def["name"], "Total Sales");
+        assert_eq!(def["expression"], "SUM(Sales[Amount])");
+        assert_eq!(def["description"], "销售额");
+        assert_eq!(def["displayFolder"], "KPI");
+        assert_eq!(def["formatString"], "#,0.00");
+
+        let sparse = measure_definition("M", "1", None, None, None);
+        assert!(sparse.get("description").is_none());
+        assert!(sparse.get("displayFolder").is_none());
+        assert!(sparse.get("formatString").is_none());
+
+        let create = tmsl_create("Model", "Sales", &def);
+        assert_eq!(create["create"]["parentObject"]["database"], "Model");
+        assert_eq!(create["create"]["parentObject"]["table"], "Sales");
+        assert_eq!(create["create"]["measure"]["name"], "Total Sales");
+
+        let alter = tmsl_alter("Model", "Sales", &def);
+        assert_eq!(alter["alter"]["object"]["measure"], "Total Sales");
+        assert_eq!(
+            alter["alter"]["measure"]["expression"],
+            "SUM(Sales[Amount])"
+        );
+
+        let delete = tmsl_delete("Model", "Sales", "Total Sales");
+        assert_eq!(delete["delete"]["object"]["measure"], "Total Sales");
+        assert!(delete["delete"].get("measure").is_none());
+
+        // 序列化后 XML 转义可安全放入 Statement
+        let text = serde_json::to_string(&create).unwrap();
+        let stmt = xml_escape(&text);
+        assert!(stmt.contains("&quot;create&quot;"));
+        assert!(!stmt.contains("\"create\""));
+    }
+
+    #[test]
+    fn name_validation_rejects_empty_and_dangerous_inputs() {
+        assert!(validate_identifier("", "度量值名称").is_err());
+        assert!(validate_identifier("   ", "度量值名称").is_err());
+        assert!(validate_identifier("bad\u{0000}name", "度量值名称").is_err());
+        assert!(validate_identifier(&"x".repeat(256), "度量值名称").is_err());
+        assert!(validate_identifier("合法度量值 ①", "度量值名称").is_ok());
+        assert!(validate_expression("").is_err());
+        assert!(validate_expression("SUM(T[x])").is_ok());
+
+        // 写入必须显式 catalog；拒绝路径/跨库字符串
+        assert!(require_catalog("").is_err());
+        assert!(validate_catalog("").is_ok()); // 只读允许默认库
+        assert!(validate_catalog("Model").is_ok());
+        assert!(validate_catalog("../other").is_err());
+        assert!(validate_catalog("C:\\secret").is_err());
+        assert!(validate_catalog("db/server").is_err());
+        assert!(validate_catalog("a:b").is_err());
+    }
+
+    #[test]
+    fn envelope_and_soap_action_are_correct() {
+        let env = envelope("<Execute/>");
+        assert!(env.starts_with("<?xml version=\"1.0\" encoding=\"utf-8\"?>"));
+        assert!(env.contains("<Body><Execute/></Body>"));
+        assert!(env.contains("http://schemas.xmlsoap.org/soap/envelope/"));
+        assert_eq!(soap_action("<Execute xmlns=\"x\">"), "Execute");
+        assert_eq!(soap_action("<Discover xmlns=\"x\">"), "Discover");
+    }
+
+    #[test]
+    fn parse_rows_handles_namespace_and_values() {
+        let xml = "<root><row><TABLE_NAME>Sales</TABLE_NAME><MEASURE_NAME>A &amp; B</MEASURE_NAME><ns:X>skip</ns:X></row><row/></root>";
+        let rows = parse_rows(xml);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(row_get(&rows[0], &["TABLE_NAME"]), Some("Sales"));
+        assert_eq!(row_get(&rows[0], &["MEASURE_NAME"]), Some("A & B"));
+        assert!(rows[0].get("ns:X").is_none());
+    }
+
+    #[test]
+    fn fault_description_is_extracted() {
+        let xml = "<Envelope><Body><Fault><faultstring>short</faultstring><detail><Error><Description>对象不存在</Description></Error></detail></Fault></Body></Envelope>";
+        assert_eq!(extract_fault(xml), Some("对象不存在".to_string()));
+        assert_eq!(extract_fault("<Envelope><Body/></Envelope>"), None);
+    }
+
+    fn req<'a>(action: TomMeasureAction) -> TomMeasureRequest<'a> {
+        TomMeasureRequest {
+            action,
+            port: 49213,
+            catalog: "SalesModel",
+            table: "Sales",
+            name: "Total Sales",
+            expression: Some("SUM(Sales[Amount])"),
+            description: Some("销售额"),
+            display_folder: Some("KPI"),
+            format_string: Some("#,0.00"),
+            assembly_dir: None,
+        }
+    }
+
+    #[test]
+    fn tom_request_validation_covers_all_actions() {
+        assert!(req(TomMeasureAction::Add).validate().is_ok());
+        assert!(req(TomMeasureAction::Update).validate().is_ok());
+        assert!(req(TomMeasureAction::Delete).validate().is_ok());
+
+        let mut bad = req(TomMeasureAction::Add);
+        bad.port = 0;
+        assert!(bad.validate().is_err());
+
+        let mut bad = req(TomMeasureAction::Add);
+        bad.catalog = "";
+        assert!(bad.validate().is_err()); // 写入必须显式 catalog
+
+        let mut bad = req(TomMeasureAction::Add);
+        bad.expression = None;
+        assert!(bad.validate().is_err()); // create/update 必须有表达式
+
+        let mut ok = req(TomMeasureAction::Delete);
+        ok.expression = None; // delete 不需要表达式
+        assert!(ok.validate().is_ok());
+
+        let mut bad = req(TomMeasureAction::Add);
+        bad.name = "bad\u{0001}name";
+        assert!(bad.validate().is_err());
+
+        let mut bad = req(TomMeasureAction::Add);
+        let too_long = "x".repeat(MAX_OPTIONAL_FIELD_CHARS + 1);
+        bad.description = Some(too_long.as_str());
+        assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn tom_powershell_script_embeds_payload_and_escapes_quotes() {
+        let mut r = req(TomMeasureAction::Add);
+        r.name = "matt's measure";
+        r.expression = Some("CALCULATE(SUM(T[x]), T[y] = 'a''b')");
+        let script = r.build_powershell_tom_script().unwrap();
+
+        // 关键 CLR/TOM 调用点都在
+        assert!(script.contains("Microsoft.AnalysisServices.Tabular.Server"));
+        assert!(script.contains("Add-Type -Path"));
+        assert!(script.contains("System.Reflection.Assembly"));
+        assert!(script.contains("Provider=MSOLAP"));
+        assert!(script.contains("SaveChanges()"));
+        assert!(!script.contains("-EncodedCommand")); // 脚本本体不含该参数（由调用方添加）
+        assert!(script.contains("'create'"));
+        // JSON 载荷中的单引号被加倍，避免 PowerShell 注入
+        assert!(script.contains("matt''s measure"));
+        assert!(!script.contains("matt's measure\""));
+        // 占位符已被替换
+        assert!(!script.contains("__PAYLOAD__"));
+
+        let update = req(TomMeasureAction::Update)
+            .build_powershell_tom_script()
+            .unwrap();
+        assert!(update.contains("'update'"));
+        let delete = req(TomMeasureAction::Delete)
+            .build_powershell_tom_script()
+            .unwrap();
+        assert!(delete.contains("'delete'"));
+        // 载荷中动作字段为 delete（JSON 双引号保留在 PowerShell 单引号字符串中）
+        assert!(delete.contains("\"action\":\"delete\""));
+    }
+
+    #[test]
+    fn tom_dotnet_snippet_contains_operation_and_escapes_literals() {
+        let mut r = req(TomMeasureAction::Add);
+        r.name = "a\"b\\c";
+        let snippet = r.build_dotnet_snippet().unwrap();
+        assert!(snippet.contains("Microsoft.AnalysisServices.Tabular"));
+        assert!(snippet.contains("server.Connect(\"Provider=MSOLAP"));
+        assert!(snippet.contains("table.Measures.Add(m)"));
+        assert!(snippet.contains("a\\\"b\\\\c"));
+        assert!(snippet.contains("model.SaveChanges()"));
+
+        let del = req(TomMeasureAction::Delete)
+            .build_dotnet_snippet()
+            .unwrap();
+        assert!(del.contains("table.Measures.Remove(m)"));
+        assert!(!del.contains("Expression ="));
+    }
+
+    #[test]
+    fn tom_write_error_mentions_offline_fallback() {
+        let msg = write_error("新增", "连接被拒绝");
+        assert!(msg.contains("新增度量值失败"));
+        assert!(msg.contains("PBIP 离线度量管理"));
+        assert!(msg.contains("连接被拒绝"));
+    }
+}

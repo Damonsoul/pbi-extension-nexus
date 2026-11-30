@@ -1,0 +1,474 @@
+// ============================================================
+// tests/bridge.test.js — bridge.js 完整性测试（node --test）
+// ------------------------------------------------------------
+// 保证 Python 原版 JS 用到的每个 appBridge.api 方法在 bridge.js
+// 中都有实现，且关键返回形状与 api.py 一致。
+// ============================================================
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const FRONTEND = join(__dirname, '..', 'frontend');
+
+// ---------- 1. 从 Python 原版 JS 提取全部 api 方法 ----------
+function extractApiCalls() {
+    const jsDir = join(FRONTEND, 'js');
+    const used = new Map(); // name -> {file, sample}
+    for (const f of readdirSync(jsDir)) {
+        if (!f.endsWith('.js')) continue;
+        const t = readFileSync(join(jsDir, f), 'utf-8');
+        for (const m of t.matchAll(/appBridge\.api\.([A-Za-z0-9_]+)/g)) {
+            if (!used.has(m[1])) used.set(m[1], { file: f, sample: m[0] });
+        }
+    }
+    // index.html 内联脚本里可能也有
+    const html = readFileSync(join(FRONTEND, 'index.html'), 'utf-8');
+    for (const m of html.matchAll(/appBridge\.api\.([A-Za-z0-9_]+)/g)) {
+        if (!used.has(m[1])) used.set(m[1], { file: 'index.html', sample: m[0] });
+    }
+    return used;
+}
+
+// ---------- 2. 加载 bridge.js，捕获 window.appBridge ----------
+function loadBridge() {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const window = {
+        dispatchEvent: () => {},
+        addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke: async () => ({}) },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = {
+        readyState: 'complete',
+        addEventListener: () => {},
+        dispatchEvent: () => {},
+    };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    return fn(window, document, { getItem: () => null, setItem: () => {} }, async () => ({ ok: false }), class Event {});
+}
+
+test('bridge.js 语法可加载并暴露 window.appBridge.api', () => {
+    const api = loadBridge();
+    assert.ok(api && api.api, 'window.appBridge.api 必须存在');
+});
+
+test('Python 原版 JS 用到的每个 api 方法都有桥实现', () => {
+    const used = extractApiCalls();
+    const api = loadBridge().api;
+    const missing = [];
+    for (const [name, meta] of used) {
+        if (typeof api[name] !== 'function') missing.push(`${name} (used in ${meta.file})`);
+    }
+    assert.deepEqual(missing, [], `缺失的桥方法: ${missing.join(', ')}`);
+});
+
+test('get_config 透传配置键且不含授权字段（开源版）', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const calls = [];
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke: async (cmd, args) => { calls.push([cmd, args]); return { provider: 'deepseek', api_key: 'k' }; } },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    const api = fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+    const cfg = await api.get_config();
+    assert.equal(cfg.provider, 'deepseek');
+    assert.equal(cfg.api_key, 'k');
+    assert.equal(cfg._license_info, undefined, '开源版不得含授权字段');
+});
+
+test('scan_ports 拍平 instances 为数组（Python 形状）', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke: async () => ({ success: true, instances: [{ port: 62144, name: 'Demo', pid: 1 }] }) },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    const api = fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+    const list = await api.scan_ports();
+    assert.ok(Array.isArray(list), '必须返回数组（Python 版语义）');
+    assert.equal(list[0].port, 62144);
+    assert.equal(list[0].name, 'Demo');
+});
+
+test('save_config 返回 {success,value}（Python 形状）', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const calls = [];
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke: async (cmd, args) => { calls.push([cmd, args]); return {}; } },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    const api = fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+    const r = await api.save_config('http_timeout', 120);
+    assert.equal(r.success, true);
+    assert.equal(r.value, 120);
+    assert.equal(calls[0][0], 'config_set');
+    assert.deepEqual(calls[0][1].values, { http_timeout: 120 });
+});
+
+test('get_compact_prefs 夹取 ratio 到 [0.5,1.0]（Python 语义）', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke: async (cmd) => cmd === 'config_get' ? { auto_compact: false, auto_compact_ratio: 0.9, context_window: 128 } : {} },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    const api = fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+    const r = await api.get_compact_prefs();
+    assert.equal(r.success, true);
+    assert.equal(r.auto_compact, false);
+    assert.equal(r.auto_compact_ratio, 0.9);
+    assert.equal(r.context_window, 128);
+});
+
+test('invoke 异常折叠为 {success:false,msg}（api.py try/except 语义）', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke: async () => { throw new Error('后端炸了'); } },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    const api = fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+    const r = await api.sync_now('pw');
+    assert.equal(r.success, false);
+    assert.ok(String(r.msg).includes('后端炸了'));
+});
+
+test('get_model_profiles 空配置时回退默认 profile（Python 迁移语义）', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke: async (cmd) => cmd === 'config_get' ? {} : {} },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    const api = fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+    const r = await api.get_model_profiles();
+    assert.equal(r.success, true);
+    assert.equal(r.profiles.length, 1);
+    assert.equal(r.profiles[0].id, 'p_default');
+    assert.equal(r.active_id, 'p_default');
+});
+
+test('toTreeTables 把 Rust 平面 tables 转 Python children 树', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: {
+            invoke: async (cmd, args) => {
+                if (cmd === 'pbi_conn_args') return { port: 1234, catalog: 'cat' };
+                if (cmd === 'xmla_model_tree') return {
+                    success: true, tables: [{
+                        name: 'Sales',
+                        columns: ['Qty', { name: 'Price', description: '单价' }],
+                        measures: [{ name: 'Total', expression: '1', description: '', format_string: '', display_folder: 'KPI' }],
+                    }],
+                };
+                return {};
+            },
+        },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    const api = fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+    const r = await api.get_model_tree();
+    assert.equal(r.success, true);
+    const t = r.data[0];
+    assert.equal(t.name, 'Sales');
+    assert.equal(t.type, 'table');
+    const cols = t.children.filter(c => c.type === 'column');
+    const meas = t.children.filter(c => c.type === 'measure');
+    assert.equal(cols.length, 2);
+    assert.equal(cols[0].table, 'Sales');          // 字符串列也要带 table 字段
+    assert.equal(cols[1].description, '单价');      // 对象列取 description
+    assert.equal(meas[0].displayFolder, 'KPI');
+});
+
+test('connect_pbi 失败时解析结构化错误 JSON 的 error 字段', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const detail = JSON.stringify({ success: false, error: '连接超时', suggestions: ['把程序移到普通目录'] });
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke: async () => { throw detail; } },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    const api = fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+    const r = await api.connect_pbi(1234);
+    assert.equal(r.success, false);
+    assert.ok(r.msg.includes('连接超时'), `msg 应含 error: ${r.msg}`);
+    assert.ok(r.msg.includes('普通目录'), 'msg 应含首条建议');
+});
+
+test('bridge.js 在 index.html 中先于所有原版 JS 加载', () => {
+    const html = readFileSync(join(FRONTEND, 'index.html'), 'utf-8');
+    const bridgePos = html.indexOf('<script src="bridge.js">');
+    assert.ok(bridgePos > 0, 'index.html 必须引用 bridge.js');
+    for (const f of ['js/shinychat_shim.js', 'js/chat_bridge.js', 'js/core.js', 'js/chat.js', 'js/model_funcs.js', 'js/store.js', 'js/theme.js']) {
+        const pos = html.indexOf(`<script src="${f}`);
+        if (pos >= 0) assert.ok(bridgePos < pos, `bridge.js 必须在 ${f} 之前`);
+    }
+});
+
+test('nexus-rust-theme.css 在 Python 全部样式之后加载', () => {
+    const html = readFileSync(join(FRONTEND, 'index.html'), 'utf-8');
+    const themePos = html.indexOf('nexus-rust-theme.css');
+    assert.ok(themePos > 0, 'index.html 必须引用主题层');
+    for (const f of ['css/style.css', 'css/theme-dark-tokens.css', 'css/theme-dark-core.css', 'css/theme-dark-chat.css', 'css/help.css']) {
+        const pos = html.indexOf(f);
+        if (pos >= 0) assert.ok(themePos > pos, `主题层必须晚于 ${f}`);
+    }
+});
+
+test('bridge 依赖的 Rust 命令都已注册（lib.rs）', () => {
+    const lib = readFileSync(join(__dirname, '..', 'src', 'lib.rs'), 'utf-8');
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const needed = new Set();
+    for (const m of code.matchAll(/ti\("([a-z_0-9]+)"/g)) needed.add(m[1]);
+    const registered = new Set();
+    for (const m of lib.matchAll(/(?:commands|commands_chat|compat)::([a-z_0-9]+)/g)) registered.add(m[1]);
+    const missing = [...needed].filter(n => !registered.has(n));
+    assert.deepEqual(missing, [], `bridge 调用但未注册的命令: ${missing.join(', ')}`);
+});
+
+
+test('chat_stream_v2 返回 Python 形状（success + segments_count，空响应为空错误）', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const listeners = {};
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: {
+            invoke: async (cmd, args) => {
+                if (cmd === 'config_get') return { provider: 'deepseek', model_name: 'm', allowed_tools: [] };
+                if (cmd === 'conv_get') return { root: { turns: [], ui: [] } };
+                if (cmd === 'conv_save_record') return {};
+                if (cmd === 'chat_stream') return { success: true, content: '', conv_id: (args && args.conv_id) || 'default' };
+                return {};
+            },
+        },
+        __TAURI__: { event: { listen: async (name, fn) => { listeners[name] = fn; return () => {}; } } },
+        ShinyChatBridge: { updateCancel() {}, finishStream() {} },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    const api = fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+    const empty = await api.chat_stream_v2('hi', 'default', false, null, 'model');
+    assert.equal(empty.success, false);
+    assert.equal(empty.empty, true);
+    assert.equal(empty.code, 'empty');
+    assert.ok(empty.msg.includes('The model returned nothing'));
+});
+
+test('chat-tool-block / chat-siblings / chat-reload-conversation 事件桥接', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const listeners = {};
+    const toolBlocks = [];
+    const siblings = [];
+    let reloaded = 0;
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke: async () => ({}) },
+        __TAURI__: { event: { listen: async (name, fn) => { listeners[name] = fn; return () => {}; } } },
+        ShinyChatBridge: {
+            sendToolBlock: s => toolBlocks.push(JSON.parse(s)),
+            sendSiblings: d => siblings.push(d),
+        },
+        loadConversation: () => { reloaded++; },
+        refreshHistoryDrawer: () => {},
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const loadConversation = window.loadConversation;
+    const refreshHistoryDrawer = window.refreshHistoryDrawer;
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', 'loadConversation', 'refreshHistoryDrawer', code + '\n;return window.appBridge;');
+    fn(window, document, {}, async () => ({ ok: false }), class Event {}, loadConversation, refreshHistoryDrawer);
+    const block = { type: 'tool_result', version: 1, request_id: 'c1', tool_name: 'web_search', status: 'ok', value: 'x' };
+    listeners['chat-tool-block']({ payload: { conv_id: 'default', block } });
+    assert.deepEqual(toolBlocks, [block]);
+    listeners['chat-siblings']({ payload: { conv_id: 'default', siblings: [{ index: 2, active: 1, total: 3 }] } });
+    assert.deepEqual(siblings, [{ 2: { index: 1, total: 3 } }]);
+    listeners['chat-reload-conversation']({ payload: { conv_id: 'default' } });
+    assert.equal(reloaded, 1);
+});
+
+test('log_js_diagnostic 把诊断信息写入 Rust 日志而非浏览器控制台', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const calls = [];
+    const window = {
+        dispatchEvent: () => {},
+        addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke: async (cmd, args) => { calls.push([cmd, args]); return {}; } },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    const api = fn(window, document, { getItem: () => null, setItem: () => {} }, async () => ({ ok: false }), class Event {}).api;
+
+    await api.log_js_diagnostic('initModelView started', { view: 'model-tree' }, 'debug');
+    assert.equal(calls[0][0], 'log_write');
+    assert.equal(calls[0][1].level, 'debug');
+    assert.equal(calls[0][1].module, 'js.diagnostic');
+    assert.equal(calls[0][1].message, 'initModelView started');
+    assert.deepEqual(calls[0][1].fields, { view: 'model-tree' });
+
+    await api.log_js_error('oops', 'app.js', 12, 3, 'TypeError');
+    assert.equal(calls[1][0], 'log_write');
+    assert.equal(calls[1][1].level, 'error');
+    assert.equal(calls[1][1].module, 'js.exception');
+    assert.equal(calls[1][1].fields.line, 12);
+});
+
+test('字段参数桥方法不再因 api TDZ 抛 api is not defined', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const calls = [];
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: {
+            invoke: async (cmd, args) => {
+                calls.push([cmd, args]);
+                if (cmd === 'config_get') return { pbip_path: 'D:/fake-project' };
+                if (cmd === 'fp_parse') return { success: true, params: [] };
+                if (cmd === 'pbi_conn_args') return { port: 62144, catalog: 'Demo' };
+                if (cmd === 'xmla_model_tree') return { success: true, tables: [{ name: 'Sales', columns: [{ name: 'Region' }], measures: [{ name: 'Total Sales' }] }] };
+                return {};
+            },
+        },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    const api = fn(window, document, { getItem: () => null, setItem: () => {} }, async () => ({ ok: false }), class Event {}).api;
+
+    const listed = await api.list_field_parameters();
+    assert.deepEqual(listed, { success: true, data: [] });
+    assert.ok(calls.some(c => c[0] === 'fp_parse'), '必须调用 fp_parse');
+
+    const candidates = await api.get_field_parameter_candidates();
+    assert.equal(candidates.success, true);
+    assert.deepEqual(candidates.data, [
+        { table: 'Sales', name: 'Region', type: 'column' },
+        { table: 'Sales', name: 'Total Sales', type: 'measure' },
+    ]);
+
+    for (const run of [() => api.get_field_parameter('x'), () => api.create_field_parameter('x', []), () => api.delete_field_parameter('x')]) {
+        const r = await run();
+        assert.ok(r && typeof r === 'object' && !/api is not defined/.test(JSON.stringify(r)), '不能出现 api is not defined');
+    }
+});
+
+// ---------- 函数市场 / 本地库回归测试 ----------
+function loadBridgeWith(invoke) {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    return fn(window, document, { getItem: () => null, setItem: () => {} }, async () => ({ ok: false }), class Event {}).api;
+}
+
+test('get_package_detail 返回真实 meta 与 code（在线库描述不再丢失）', async () => {
+    const api = loadBridgeWith(async (cmd) => {
+        if (cmd === 'lib_market_package') return {
+            success: true,
+            info: { id: 'demo.math', name: 'Demo.Math', version: '1.0.0', description: '真实描述', authors: 'Alice' },
+            code: "function 'Demo.Add' = (x : INT) => x + 1",
+            functions: [{ name: 'Demo.Add', body: "function 'Demo.Add' = (x : INT) => x + 1" }],
+        };
+        return {};
+    });
+    const r = await api.get_package_detail('demo.math', 0, '');
+    assert.equal(r.success, true);
+    assert.equal(r.meta.description, '真实描述');
+    assert.equal(r.meta.authors, 'Alice');
+    assert.ok(r.code.includes('Demo.Add'));
+});
+
+test('get_local_function_code 兼容 Rust 的 body 字段', async () => {
+    const api = loadBridgeWith(async (cmd) => {
+        if (cmd === 'lib_read') return {
+            success: true,
+            functions: [{ name: 'HtmlKit.Foo', body: "function 'HtmlKit.Foo' = (x : INT) => x" }],
+        };
+        return {};
+    });
+    const r = await api.get_local_function_code('HtmlKit', 'HtmlKit.Foo');
+    assert.equal(r.success, true);
+    assert.ok(r.code.includes('HtmlKit.Foo'));
+});
+
+test('save/validate_local_function 识别小写 function 与带引号名称', async () => {
+    const calls = [];
+    const api = loadBridgeWith(async (cmd, args) => { calls.push([cmd, args]); return { success: true }; });
+    const tmdl = "/// doc\nfunction 'MyLib.F' = (x : INT) =>\n    x + 1\n";
+    const saved = await api.save_local_function('MyLib', tmdl);
+    assert.equal(saved.success, true);
+    const saveCall = calls.find(c => c[0] === 'lib_save_function');
+    assert.equal(saveCall[1].name, 'MyLib.F');
+    const v = await api.validate_local_function(tmdl);
+    assert.equal(v.success, true, JSON.stringify(v.errors));
+    const bad = await api.validate_local_function('function \'F\' = (x : INT) => x + )');
+    assert.equal(bad.success, false);
+    assert.ok(bad.errors.some(e => /paren/i.test(e)));
+});
+
+test('save_local / update_local_package_meta 真正写入 manifest', async () => {
+    const calls = [];
+    const api = loadBridgeWith(async (cmd, args) => {
+        calls.push([cmd, args]);
+        if (cmd === 'lib_update_meta') return { success: true, package: args.id, manifest: { id: args.id } };
+        return { success: true };
+    });
+    await api.save_local('NewPkg', '描述', 'Bob', 'code', 'A, B');
+    const metaCall = calls.find(c => c[0] === 'lib_update_meta');
+    assert.ok(metaCall, '必须调用 lib_update_meta 写 manifest');
+    assert.equal(metaCall[1].authors, 'Bob');
+    assert.equal(metaCall[1].tags, 'A, B');
+
+    const r = await api.update_local_package_meta('NewPkg', '新描述', 'Alice', ['X', 'Y'], '2.0');
+    assert.equal(r.success, true);
+    const upd = calls.filter(c => c[0] === 'lib_update_meta').pop();
+    assert.equal(upd[1].tags, 'X, Y');
+    assert.equal(upd[1].version, '2.0');
+});
+
+test('get_library_functions 返回 doc/signature/short_name', async () => {
+    const api = loadBridgeWith(async (cmd) => {
+        if (cmd === 'lib_market_tree') return { success: true, tree: { packages: { 'demo.math': {} } } };
+        if (cmd === 'lib_market_package') return {
+            success: true, info: { version: '1.0.0' },
+            functions: [{ name: 'Demo.Add', doc: '说明', signature: 'function (x : INT) =>' }],
+        };
+        if (cmd === 'lib_packages') return { success: true, packages: [] };
+        return {};
+    });
+    const r = await api.get_library_functions('online');
+    assert.equal(r.success, true);
+    assert.equal(r.functions[0].short_name, 'Add');
+    assert.equal(r.functions[0].doc, '说明');
+    assert.equal(r.functions[0].signature, 'function (x : INT) =>');
+});
+
+test('函数市场新增命令已注册（lib_update_meta / lib_delete_package）', () => {
+    const lib = readFileSync(join(__dirname, '..', 'src', 'lib.rs'), 'utf-8');
+    assert.ok(lib.includes('commands::lib_update_meta'), 'lib_update_meta 必须注册');
+    assert.ok(lib.includes('commands::lib_delete_package'), 'lib_delete_package 必须注册');
+});

@@ -1,0 +1,47 @@
+[package]
+name = "nexus-rust"
+version = "2.1.1"
+edition = "2021"
+default-run = "nexus-rust"
+description = "Nexus — Rust rewrite (Tauri 2 backend)"
+license-file = "LICENSE"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-opener = "2"
+
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+# crypto / encoding
+sha2 = "0.10"
+base64 = "0.22"
+aes-gcm = "0.10"
+flate2 = "1"
+pbkdf2 = { version = "0.12", features = ["hmac"] }
+
+# time / ids / paths
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+dirs = "5"
+
+# http / async
+reqwest = { version = "0.12", features = ["json", "stream", "rustls-tls"] }
+futures-util = "0.3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "fs", "io-util"] }
+
+# misc
+regex = "1"
+zip = "2"
+thiserror = "2"
+log = "0.4"
+# PowerShell 子进程在中文 Windows 上可能输出 GBK/ANSI，需要按本地代码页回退解码
+encoding_rs = "0.8"
+
+[features]
+default = []

@@ -1,0 +1,906 @@
+/* ============================================================================
+   theme-dark-chat.css —— Nexus 深色主题：智能对话页 + DAX/HTML 编辑相关 + 浮层菜单
+   ----------------------------------------------------------------------------
+   作用域：本文件所有规则一律以 html[data-bs-theme="dark"] 开头，
+           白天模式（<html> 无 data-bs-theme="dark"）零影响。
+   依赖：css/theme-dark-tokens.css 的 --nx-* 设计令牌（须先于本文件加载）。
+   加载顺序：style.css → theme-dark-tokens.css → theme-dark-core.css
+             → shinychat.07.css → theme-dark-chat.css（本文件最后加载）。
+   配色原则：优先 var(--nx-*) / var(--bs-*)；只有功能性配色（语法高亮、diff、
+             橙/绿/红语义色）才用字面色值，并保持原值或取其同色系。
+   ----------------------------------------------------------------------------
+   一处「刻意保持浅色」的取舍（用户明确偏好，请勿改成深色）：
+   1) HTML 度量值编辑器的「源码/差异视图」：.html-source-ta 与 .html-diff
+      保持浅色，作为深色界面中的「浅色编辑岛」（对阅读长文本更友好）。
+      因此 .df-no / .df-sign / .df-text / .df-add / .df-del / .df-fold
+      这些 diff 内部配色**不做深色映射**——它们只存在于 .html-diff 内部，
+      一旦把 .html-diff 留浅色却把 df-add 改成深绿，就会出现「浅底 + 深色
+      diff 前景」的冲突。本文件只深色化 #html-source-panel 外框、拖拽条与
+      底部工具条。
+
+   DAX 编辑器输入区（.dax-hl-backdrop / .dax-hl-input / .dax-hl-light）：
+   2026-11-12 曾按用户反馈保持浅色 #f8f9fa；2026-11-20 用户反馈「编辑时白底、
+   保存后预览深底，两套配色来回跳」→ 已改判为深色，规则统一放在
+   theme-dark-core.css 的「DAX 表达式区」小节（本文件仍不重复定义，避免两处
+   漂移）。只读展示块 #prop-expr 自 2026-11-12 起就是深色。
+   「对话上下文已压缩」卡片（.nxs-compact-*）：已从 chat.js 的内联 style 改为
+   style.css 里的语义类 + Bootstrap 主题变量（--bs-tertiary-bg / --bs-border-color
+   / --bs-emphasis-color），夜间自动跟随深色，本文件无需再单独覆盖。
+   ============================================================================ */
+
+/* ============================================================================
+   一、shinychat 0.7 公共 CSS 变量（深色覆盖）
+   index.html:123-160 在 :root 定义了同名浅色变量；这里用 html[data-bs-theme="dark"]
+   （特异性 0,1,1 高于 :root 的 0,1,0）重新赋值，夜间生效、白天不命中。
+   注意：shinychat.07.css 只读取其中一部分（history-* / thinking-border /
+   page-nav-menu-*），其余变量由本文件下方的规则主动消费，保证取值真实生效。
+   ============================================================================ */
+
+/* ---- 发送按钮：夜间保持品牌蓝 --nx-primary ---- */
+html[data-bs-theme="dark"] {
+    --shiny-chat-send-button-bg: var(--nx-primary);
+    --shiny-chat-send-button-color: var(--bs-white);
+    --shiny-chat-send-button-hover-bg: var(--nx-primary-hover);
+    --shiny-chat-send-button-disabled-bg: var(--nx-border-strong);
+    --shiny-chat-send-button-size: 2.25rem;
+    --shiny-chat-send-button-radius: 0.5rem;
+
+    /* ---- 历史抽屉 ---- */
+    --shiny-chat-history-accent: var(--nx-primary);
+    --shiny-chat-history-bg: var(--nx-surface);
+    --shiny-chat-history-border-color: var(--nx-border);
+    --shiny-chat-history-item-hover-bg: var(--nx-hover);
+    --shiny-chat-history-item-active-bg: var(--nx-primary-bg);
+    --shiny-chat-history-item-active-border: var(--nx-primary);
+    --shiny-chat-history-width: 18rem;
+
+    /* ---- 页面布局（page-bg 取用户指定的 #1a1d21，比 --nx-bg 略亮） ---- */
+    --shiny-chat-page-bg: #1a1d21;
+    --shiny-chat-page-max-width: 100%;
+    --shiny-chat-page-padding: 0.75rem;
+    --shiny-chat-page-nav-menu-top: auto;
+    --shiny-chat-page-nav-menu-left: auto;
+
+    /* ---- 思考(thinking) 显示 ---- */
+    --shiny-chat-thinking-bg: var(--nx-surface-2);
+    --shiny-chat-thinking-border: var(--nx-border);
+    --shiny-chat-thinking-color: var(--nx-text-muted);
+    --shiny-chat-thinking-radius: 0.5rem;
+    /* shinychat.07.css 实际读取的三条 thinking 变量（补上，确保渲染层生效） */
+    --shiny-chat-thinking-border-color: var(--nx-border);
+    --shiny-chat-thinking-content-color: var(--nx-text-muted);
+    --shiny-chat-thinking-header-color: var(--nx-text-2);
+
+    /* ---- 工具活动行 / 引用 pill ---- */
+    --shiny-chat-tool-row-bg: var(--nx-surface-3);
+    --shiny-chat-sources-pill-bg: var(--nx-primary-bg);
+    --shiny-chat-sources-pill-color: #6daeff;   /* 用户指定：引用 pill 文字 */
+    --shiny-chat-aside-pill-bg: var(--nx-primary-bg);
+    --shiny-chat-aside-pill-color: #6daeff;     /* 用户指定：侧注 pill 文字 */
+}
+
+/* 变量消费：发送按钮（上游用的是 --shiny-chat-btn-send-*，这里统一到品牌蓝；
+   尺寸/圆角沿用上游的圆形默认，不改，避免破坏输入框内布局） */
+html[data-bs-theme="dark"] .shiny-chat-btn-send {
+    background-color: var(--shiny-chat-send-button-bg) !important;
+    color: var(--shiny-chat-send-button-color) !important;
+}
+html[data-bs-theme="dark"] .shiny-chat-btn-send:hover:not(:disabled) {
+    background-color: var(--shiny-chat-send-button-hover-bg) !important;
+    color: var(--shiny-chat-send-button-color) !important;
+}
+html[data-bs-theme="dark"] .shiny-chat-btn-send:disabled {
+    background-color: var(--shiny-chat-send-button-disabled-bg) !important;
+    color: var(--nx-text-muted) !important;
+}
+
+/* 变量消费：思考块底板与左侧引导线 */
+html[data-bs-theme="dark"] .shiny-chat-thinking {
+    background-color: var(--shiny-chat-thinking-bg);
+    border: 1px solid var(--shiny-chat-thinking-border);
+    border-radius: var(--shiny-chat-thinking-radius);
+    padding: 0.15rem 0.45rem;
+}
+html[data-bs-theme="dark"] .shiny-chat-thinking-content-inner {
+    color: var(--shiny-chat-thinking-color) !important;
+}
+
+/* 变量消费：工具活动行（framed 变体走 card 边框变量，深色下需改色） */
+html[data-bs-theme="dark"] .shiny-chat-tool-group--framed,
+html[data-bs-theme="dark"] .shiny-chat-tool-call-row--framed {
+    background-color: var(--shiny-chat-tool-row-bg);
+    border-color: var(--nx-border) !important;
+}
+html[data-bs-theme="dark"] .shiny-chat-tool-group--framed > .shiny-chat-tool-group__row,
+html[data-bs-theme="dark"] .shiny-chat-tool-call-row--framed > .shiny-chat-tool-call-row__summary {
+    background-color: var(--shiny-chat-tool-row-bg);
+    border-bottom-color: var(--nx-border) !important;
+    color: var(--nx-text-2);
+}
+
+/* 变量消费：引用 pill / 侧注 pill（上游用 --bs-tertiary-bg，深色下按用户指定配色） */
+html[data-bs-theme="dark"] .shiny-sources-pill {
+    background: var(--shiny-chat-sources-pill-bg) !important;
+    color: var(--shiny-chat-sources-pill-color) !important;
+    border-color: var(--nx-border-strong) !important;
+}
+html[data-bs-theme="dark"] .shiny-aside-pill {
+    background: var(--shiny-chat-aside-pill-bg) !important;
+    color: var(--shiny-chat-aside-pill-color) !important;
+    border-color: var(--nx-border-strong) !important;
+}
+
+/* 用户消息气泡：上游用 rgba(primary,.06)，深色下换成明确的深蓝底 + 浅字 */
+html[data-bs-theme="dark"] .shiny-chat-user-message {
+    background-color: var(--nx-primary-bg);
+    color: var(--nx-text);
+    border: 1px solid var(--nx-border-strong);
+}
+
+/* 历史抽屉项：选中项边框（上游不读该变量，这里直接落色） */
+html[data-bs-theme="dark"] .shiny-chat-history-item:focus-visible {
+    outline-color: var(--shiny-chat-history-item-active-border);
+}
+
+/* ============================================================================
+   二、聊天页骨架
+   ============================================================================ */
+
+/* 页面与主栏底色（.chat-right-panel 在 style.css 里是 background:white） */
+html[data-bs-theme="dark"] #page-chat {
+    background: var(--nx-bg);
+}
+html[data-bs-theme="dark"] #page-chat > .d-flex {
+    background: var(--nx-bg);
+}
+html[data-bs-theme="dark"] .chat-right-panel {
+    background: var(--nx-bg) !important;
+}
+html[data-bs-theme="dark"] #chat-history {
+    background: transparent;
+}
+
+/* 对话头部栏 / 附件条：index.html 里用 Bootstrap 工具类 bg-white（带 !important），
+   必须同样 !important + 更高特异性才能压过 */
+html[data-bs-theme="dark"] #page-chat .bg-white {
+    background-color: var(--nx-surface) !important;
+}
+html[data-bs-theme="dark"] #page-chat .bg-light {
+    background-color: var(--nx-surface-2) !important;
+}
+html[data-bs-theme="dark"] #page-chat .border-bottom,
+html[data-bs-theme="dark"] #page-chat .border-top {
+    border-color: var(--nx-border) !important;
+}
+html[data-bs-theme="dark"] #nexus-attach-bar {
+    background-color: var(--nx-surface) !important;
+    border-top-color: var(--nx-border) !important;
+}
+html[data-bs-theme="dark"] #nexus-attach-bar .text-muted,
+html[data-bs-theme="dark"] #page-chat .text-secondary {
+    color: var(--nx-text-muted) !important;
+}
+
+/* 输入框（TipTap contenteditable 实际带 form-control 类，Bootstrap 深色已给深底，
+   这里对齐到 --nx 令牌，并把占位符调亮，避免 #707782 太暗） */
+html[data-bs-theme="dark"] .shiny-chat-input .tiptap {
+    background-color: var(--nx-surface);
+    border-color: var(--nx-border);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .shiny-chat-input .tiptap:focus,
+html[data-bs-theme="dark"] .shiny-chat-input .tiptap:focus-visible {
+    background-color: var(--nx-surface);
+    border-color: var(--nx-primary);
+    box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--nx-primary) 25%, transparent);
+}
+html[data-bs-theme="dark"] .shiny-chat-input .tiptap.is-empty:before {
+    color: var(--nx-text-faint);
+}
+html[data-bs-theme="dark"] .shiny-chat-btn-attach {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .shiny-chat-footer {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .shiny-chat-greeting {
+    color: var(--nx-text-2);
+}
+
+/* ============================================================================
+   三、消息气泡（.message / .bubble）
+   ============================================================================ */
+
+html[data-bs-theme="dark"] .message .bubble,
+html[data-bs-theme="dark"] .message.ai .bubble,
+html[data-bs-theme="dark"] .ai .bubble {
+    background-color: var(--nx-surface-2);
+    color: var(--nx-text);
+    border: 1px solid var(--nx-border);
+    box-shadow: var(--nx-shadow-sm);
+}
+/* 用户气泡：保留品牌蓝底白字 */
+html[data-bs-theme="dark"] .message.user .bubble,
+html[data-bs-theme="dark"] .user .bubble {
+    background-color: var(--nx-primary);
+    color: var(--bs-white);
+    border-color: var(--nx-primary-hover);
+    box-shadow: var(--nx-shadow-sm);
+}
+html[data-bs-theme="dark"] .ai-header {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .btn-copy-msg {
+    color: var(--nx-text-faint);
+}
+html[data-bs-theme="dark"] .btn-copy-msg:hover {
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .token-per-bubble {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .typing-cursor::after {
+    color: var(--nx-primary);
+}
+
+/* ============================================================================
+   四、代码块 / 消息内表格 / DAX 结果表
+   ============================================================================ */
+
+html[data-bs-theme="dark"] .code-block-wrapper {
+    background-color: var(--nx-code-bg);
+    border: 1px solid var(--nx-code-border);
+}
+html[data-bs-theme="dark"] .code-header {
+    background-color: var(--nx-surface-2);
+    border-bottom: 1px solid var(--nx-code-border);
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .code-lang {
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .btn-copy-code {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .btn-copy-code:hover {
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .code-block-wrapper pre {
+    color: var(--nx-text-2);
+}
+
+/* markdown 表格（chat.js 用 table-light / table-hover 生成） */
+html[data-bs-theme="dark"] .bubble table {
+    background-color: var(--nx-surface);
+    border: 1px solid var(--nx-border);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .bubble th,
+html[data-bs-theme="dark"] .bubble td {
+    border-color: var(--nx-border) !important;
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .bubble th,
+html[data-bs-theme="dark"] .bubble thead.table-light > tr > th {
+    background-color: var(--nx-surface-2) !important;
+    color: var(--nx-text) !important;
+}
+html[data-bs-theme="dark"] .bubble tbody tr:nth-of-type(odd) {
+    background-color: var(--nx-surface-2);
+}
+
+/* DAX 结果表 */
+html[data-bs-theme="dark"] .dax-table-wrapper {
+    background-color: var(--nx-surface);
+}
+html[data-bs-theme="dark"] .dax-result-table {
+    background: var(--nx-surface);
+    border: 1px solid var(--nx-border);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .dax-result-table th,
+html[data-bs-theme="dark"] .dax-result-table td {
+    border: 1px solid var(--nx-border);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .dax-result-table thead th {
+    background: var(--nx-surface-2);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .dax-result-table tbody tr:nth-of-type(even) {
+    background: var(--nx-surface-2);
+}
+html[data-bs-theme="dark"] .dax-result-table tbody tr:hover {
+    background: var(--nx-primary-bg);
+}
+html[data-bs-theme="dark"] .dax-table-count {
+    color: var(--nx-text-muted);
+}
+
+/* ============================================================================
+   五、思考块 / 工具卡（旧版 details 结构）
+   ============================================================================ */
+
+html[data-bs-theme="dark"] details.thinking-process {
+    background-color: var(--nx-surface);
+    border: 1px solid var(--nx-border);
+}
+html[data-bs-theme="dark"] details.thinking-process summary,
+html[data-bs-theme="dark"] details.tool-card summary {
+    background-color: var(--nx-surface-2);
+    color: var(--nx-text-muted);
+    border-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] details.thinking-process summary:hover,
+html[data-bs-theme="dark"] details.tool-card summary:hover {
+    background-color: var(--nx-surface-3);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] details.thinking-process summary::before,
+html[data-bs-theme="dark"] details.tool-card summary::before {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] details.thinking-process summary[open],
+html[data-bs-theme="dark"] details.thinking-process[open] summary,
+html[data-bs-theme="dark"] details.tool-card[open] summary {
+    border-bottom: 1px solid var(--nx-border);
+}
+html[data-bs-theme="dark"] .thinking-content {
+    color: var(--nx-text-2);
+    background-color: var(--nx-surface);
+}
+html[data-bs-theme="dark"] details.tool-card {
+    background-color: var(--nx-surface);
+    border: 1px solid var(--nx-border);
+}
+/* 「对话上下文已压缩」卡片（.nxs-compact-*）改用 --bs-* 变量，
+   已在 style.css 中定义，夜间自动跟随，此处无需覆盖。 */
+
+/* ============================================================================
+   六、markdown 内容 / mermaid
+   ============================================================================ */
+
+html[data-bs-theme="dark"] .markdown-content {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .markdown-content h1,
+html[data-bs-theme="dark"] .markdown-content h2,
+html[data-bs-theme="dark"] .markdown-content h3,
+html[data-bs-theme="dark"] .markdown-content h4 {
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .markdown-content hr {
+    border-top-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .markdown-content code {
+    background: var(--nx-surface-3);
+    color: var(--nx-danger);
+}
+html[data-bs-theme="dark"] .markdown-content pre {
+    background: var(--nx-code-bg);
+    color: var(--nx-text-2);
+    border: 1px solid var(--nx-code-border);
+}
+html[data-bs-theme="dark"] .markdown-content pre code {
+    background: transparent;
+    color: inherit;
+}
+html[data-bs-theme="dark"] .markdown-content blockquote {
+    border-left-color: var(--nx-border-strong);
+    color: var(--nx-text-muted);
+}
+
+html[data-bs-theme="dark"] .nxs-mermaid-wrap {
+    background: var(--nx-surface-2);
+    border: 1px solid var(--nx-border);
+    border-radius: var(--bs-border-radius, 4px);
+}
+html[data-bs-theme="dark"] .nxs-mermaid-wrap pre.mermaid {
+    background: transparent;
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .nxs-mermaid-wrap pre.mermaid:not([data-processed]) {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .nxs-mermaid-wrap pre.mermaid svg {
+    background: transparent !important;
+}
+html[data-bs-theme="dark"] .nxs-mermaid-wrap .nxs-mermaid-meta {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .nxs-mermaid-wrap pre.mermaid.nxs-mermaid-failed {
+    color: var(--nx-danger);
+}
+html[data-bs-theme="dark"] #mermaid-container {
+    background: var(--nx-surface-2);
+    color: var(--nx-text-2);
+}
+
+/* ============================================================================
+   七、附件条 / 消息附件 / @ 提及菜单
+   ============================================================================ */
+
+html[data-bs-theme="dark"] .nexus-attach-chip {
+    background: var(--nx-surface-2);
+    border: 1px solid var(--nx-border);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .nexus-attach-thumb {
+    background: var(--nx-surface-3);
+}
+html[data-bs-theme="dark"] .nexus-attach-fileicon {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .nexus-attach-name {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .nexus-attach-remove {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .nexus-attach-remove:hover {
+    color: var(--nx-danger);
+}
+
+html[data-bs-theme="dark"] .nexus-msg-attachment {
+    background: var(--nx-surface-2);
+    border: 1px solid var(--nx-border);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .nexus-msg-attachment--file:hover {
+    background: var(--nx-primary-bg);
+    border-color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .nexus-msg-attachment .bi {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .nexus-msg-attname {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .nexus-msg-attachment--image .nexus-msg-attname {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .nexus-msg-img {
+    background: var(--nx-surface-3);
+    border: 1px solid var(--nx-border);
+}
+
+html[data-bs-theme="dark"] .nexus-mention-menu {
+    background: var(--nx-surface);
+    border: 1px solid var(--nx-border);
+    box-shadow: var(--nx-shadow);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .nexus-mention-item {
+    background-color: var(--nx-surface);
+    border: 1px solid var(--nx-border);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .nexus-mention-item:last-child {
+    border-bottom-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .nexus-mention-item:not(.active):hover {
+    background: var(--nx-hover);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .nexus-mention-item.active,
+html[data-bs-theme="dark"] .nexus-mention-item:focus,
+html[data-bs-theme="dark"] .nexus-mention-item:active {
+    background: var(--nx-primary-bg-2);
+    color: var(--nx-primary);
+    border-color: var(--nx-border-strong);
+}
+html[data-bs-theme="dark"] .nexus-mention-name {
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .nexus-mention-type {
+    background: var(--nx-surface-3);
+    color: var(--nx-text-muted);
+    border: 1px solid var(--nx-border);
+}
+html[data-bs-theme="dark"] .nexus-mention-desc {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .nexus-mention-empty {
+    color: var(--nx-text-faint);
+}
+html[data-bs-theme="dark"] .nexus-mention-table-inline {
+    color: var(--nx-text-faint) !important;
+}
+
+/* ============================================================================
+   八、DAX 自动补全菜单 / 函数提示卡 / 查找面板
+   ============================================================================ */
+
+/* #dax-autocomplete-menu 的内联 style 里写了 background: var(--bs-body-bg)，
+   内联样式优先，必须用 !important 才能压过 */
+html[data-bs-theme="dark"] .dax-ac-menu {
+    background: var(--nx-surface) !important;
+    border: 1px solid var(--nx-border) !important;
+    box-shadow: var(--nx-shadow) !important;
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .dax-ac-menu .list-group-item {
+    background-color: var(--nx-surface);
+    border-color: var(--nx-border);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .dax-ac-menu .list-group-item .dax-ac-desc {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .dax-ac-menu .list-group-item:not(.active):hover {
+    background: var(--nx-hover);
+}
+html[data-bs-theme="dark"] .dax-ac-menu .list-group-item.active,
+html[data-bs-theme="dark"] .dax-ac-menu .list-group-item:focus,
+html[data-bs-theme="dark"] .dax-ac-menu .list-group-item:active {
+    background: var(--nx-primary-bg-2);
+    color: var(--nx-primary);
+    border-color: var(--nx-border-strong);
+}
+/* 候选项右侧的 category pill（text-bg-light 工具类，需 !important） */
+html[data-bs-theme="dark"] .dax-ac-menu .list-group-item .badge.text-bg-light {
+    background-color: var(--nx-surface-3) !important;
+    color: var(--nx-text-2) !important;
+    border-color: var(--nx-border) !important;
+}
+html[data-bs-theme="dark"] .dax-ac-table-inline {
+    color: var(--nx-text-faint) !important;
+}
+html[data-bs-theme="dark"] .dax-ac-desc {
+    color: var(--nx-text-muted);
+}
+
+/* 文件夹 / 格式串补全菜单 */
+html[data-bs-theme="dark"] .ff-ac-menu {
+    background: var(--nx-surface);
+    border: 1px solid var(--nx-border);
+    border-top: 3px solid var(--nx-primary);
+    box-shadow: var(--nx-shadow);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .ff-ac-menu .list-group-item {
+    color: var(--nx-text);
+    background: transparent;
+    border-color: transparent;
+}
+html[data-bs-theme="dark"] .ff-ac-menu .list-group-item:not(.active):hover {
+    background: var(--nx-hover);
+}
+html[data-bs-theme="dark"] .ff-ac-menu .list-group-item.active,
+html[data-bs-theme="dark"] .ff-ac-menu .list-group-item.active:hover {
+    background: var(--nx-primary-bg-2);
+    color: var(--nx-primary);
+}
+/* 匹配高亮：取 --nx-warning 的 28% 透明底（功能性配色，由令牌派生） */
+html[data-bs-theme="dark"] .ff-ac-hl {
+    background: color-mix(in srgb, var(--nx-warning) 28%, transparent);
+    color: var(--nx-text);
+    border-radius: 2px;
+}
+
+/* 函数参数 / 示例提示卡（浮层，非编辑区，可深色化） */
+html[data-bs-theme="dark"] .dax-fn-hint {
+    background: var(--nx-surface);
+    border: 1px solid var(--nx-border);
+    border-top: 3px solid var(--nx-primary);
+    box-shadow: var(--nx-shadow);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .fn-hint-header {
+    background: var(--nx-surface-2);
+    border-bottom: 1px solid var(--nx-border);
+}
+html[data-bs-theme="dark"] .fn-hint-title code {
+    color: var(--nx-primary);
+    background: transparent;
+}
+html[data-bs-theme="dark"] .fn-hint-close {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .fn-hint-close:hover {
+    color: var(--nx-danger);
+}
+html[data-bs-theme="dark"] .fn-hint-desc {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .fn-hint-label {
+    color: var(--bs-white);
+    background: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .fn-hint-syntax {
+    color: var(--nx-primary);
+    background: var(--nx-primary-bg);
+}
+/* 示例块 2026-11-20 二次改判：与 DAX 编辑器输入区同步走深色（用户反馈
+   「编辑时白底、保存后深底来回跳」后，补全提示卡里的示例 DAX 代码同样去浅色岛）。
+   <pre> 由 style.css 写死浅底 #f6f8fb，token 带 .dax-hl-light 深灰组；
+   夜间把底与 token 一起换成 Dark 组，规则模式与 core.css 的 .dax-hl-backdrop 一致。 */
+html[data-bs-theme="dark"] .fn-hint-example {
+    background: var(--nx-surface-2);
+    color: var(--nx-text);
+    border-color: var(--nx-border);
+}
+/* token 值与 style.css 的 .dax-hl-dark 一致；括号提亮（#808080 在深底上对比度不足） */
+html[data-bs-theme="dark"] .fn-hint-example.dax-hl-light .tok-comment    { color: #86C573; }
+html[data-bs-theme="dark"] .fn-hint-example.dax-hl-light .tok-string     { color: #E44444; }
+html[data-bs-theme="dark"] .fn-hint-example.dax-hl-light .tok-identifier { color: #FFFFFF; }
+html[data-bs-theme="dark"] .fn-hint-example.dax-hl-light .tok-operator   { color: #FFFFFF; }
+html[data-bs-theme="dark"] .fn-hint-example.dax-hl-light .tok-parameter  { color: #DECD06; }
+html[data-bs-theme="dark"] .fn-hint-example.dax-hl-light .tok-function   { color: #0095FF; }
+html[data-bs-theme="dark"] .fn-hint-example.dax-hl-light .tok-kword      { color: #0095FF; font-weight: bold; }
+html[data-bs-theme="dark"] .fn-hint-example.dax-hl-light .tok-number     { color: #EE7F18; }
+html[data-bs-theme="dark"] .fn-hint-example.dax-hl-light .tok-paren      { color: var(--nx-text-muted); }
+html[data-bs-theme="dark"] .fn-hint-example.dax-hl-light .tok-xmla       { color: #808080; font-style: italic; }
+
+/* DAX 查找/替换面板 */
+html[data-bs-theme="dark"] .dax-find-panel {
+    background: var(--nx-surface);
+    border: 1px solid var(--nx-border);
+    color: var(--nx-text);
+    box-shadow: var(--nx-shadow);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-head {
+    border-bottom: 1px solid var(--nx-border);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-title {
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-close {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-close:hover {
+    color: var(--nx-danger);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-status {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-opts {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-text {
+    background: var(--nx-bg);
+    border-color: var(--nx-border);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-actions .btn-outline-secondary {
+    color: var(--nx-text-2);
+    border-color: var(--nx-border-strong);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-actions .btn-outline-secondary:hover {
+    background: var(--nx-surface-3);
+    color: var(--nx-text);
+    border-color: var(--nx-border-strong);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-actions .btn-outline-primary {
+    color: var(--nx-primary);
+    border-color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-actions .btn-outline-primary:hover {
+    background: var(--nx-primary-bg);
+    color: var(--nx-primary-hover);
+}
+
+/* ============================================================================
+   九、建议卡 / 追问 chip
+   ============================================================================ */
+
+html[data-bs-theme="dark"] .nexus-suggestion-list {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .nexus-suggestion-item {
+    background: var(--nx-surface);
+    border: 1px solid var(--nx-border);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .nexus-suggestion-item:hover {
+    background: var(--nx-hover);
+    border-color: var(--nx-primary);
+    box-shadow: 0 0.25rem 0.75rem color-mix(in srgb, var(--nx-primary) 18%, transparent);
+}
+html[data-bs-theme="dark"] .nexus-suggestion-item:active {
+    background: var(--nx-surface-3);
+}
+html[data-bs-theme="dark"] .nexus-suggestion-title {
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .nexus-suggestion-body {
+    color: var(--nx-text-muted);
+}
+
+html[data-bs-theme="dark"] .nexus-followup-list {
+    border-top: 1px solid var(--nx-border);
+}
+html[data-bs-theme="dark"] .nexus-followup-item {
+    background: var(--nx-surface-2);
+    color: var(--nx-text-2);
+    border: 1px solid var(--nx-border);
+}
+html[data-bs-theme="dark"] .nexus-followup-item:hover {
+    background: var(--nx-surface-3);
+    border-color: var(--nx-border-strong);
+}
+html[data-bs-theme="dark"] .nexus-followup-item:active {
+    background: var(--nx-surface-3);
+}
+
+/* ============================================================================
+   十、HTML 度量值编辑器：外框 / 拖拽条 / 工具条（内部 diff 与 textarea 保持浅色）
+   ============================================================================ */
+
+html[data-bs-theme="dark"] #html-source-panel {
+    background-color: var(--nx-bg) !important;
+    border-top-color: var(--nx-border) !important;
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] #html-source-panel .bg-white {
+    background-color: var(--nx-surface) !important;
+}
+html[data-bs-theme="dark"] #html-source-panel .border-top {
+    border-top-color: var(--nx-border) !important;
+}
+html[data-bs-theme="dark"] #html-source-panel .text-muted {
+    color: var(--nx-text-muted) !important;
+}
+html[data-bs-theme="dark"] #html-source-panel .btn-outline-secondary {
+    color: var(--nx-text-2);
+    border-color: var(--nx-border-strong);
+}
+html[data-bs-theme="dark"] #html-source-panel .btn-outline-secondary:hover,
+html[data-bs-theme="dark"] #html-source-panel .btn-outline-secondary.active {
+    background-color: var(--nx-primary-bg);
+    border-color: var(--nx-primary);
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .html-resizer {
+    background: var(--nx-surface-2);
+    border-bottom: 1px solid var(--nx-border);
+}
+html[data-bs-theme="dark"] .html-resizer:hover {
+    background: var(--nx-surface-3);
+}
+html[data-bs-theme="dark"] .html-resizer:active {
+    background: var(--nx-border);
+}
+html[data-bs-theme="dark"] .html-resizer-grip {
+    background: var(--nx-text-faint);
+}
+html[data-bs-theme="dark"] .html-resizer-grip:hover {
+    background: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .html-group-help,
+html[data-bs-theme="dark"] .html-group-help-lg {
+    color: var(--nx-text-muted);
+    background: var(--nx-surface-3);
+}
+html[data-bs-theme="dark"] .html-group-help:hover,
+html[data-bs-theme="dark"] .html-group-help-lg:hover {
+    background: var(--nx-border);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .html-delete-btn {
+    color: var(--nx-danger);
+    border: 1px solid var(--nx-danger);
+    background: transparent;
+}
+html[data-bs-theme="dark"] .html-delete-btn:hover {
+    background: var(--nx-danger);
+    color: var(--nx-bg);
+}
+html[data-bs-theme="dark"] .html-delete-btn:disabled {
+    color: var(--nx-text-faint);
+    border-color: var(--nx-border);
+    background: transparent;
+}
+html[data-bs-theme="dark"] .html-sel.html-deleted {
+    outline: 2px dashed var(--nx-danger);
+    background: color-mix(in srgb, var(--nx-danger) 12%, transparent);
+}
+/* 说明：.html-diff / .html-source-ta / .df-* 保持浅色（浅色编辑岛），本文件不改其配色。 */
+
+/* ============================================================================
+   十一、函数卡（函数市场详情 / DAX 函数页）
+   ============================================================================ */
+
+html[data-bs-theme="dark"] .fn-container {
+    background: transparent;
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .fn-section-title {
+    color: var(--nx-text-2);
+    border-bottom: 1px dashed var(--nx-border);
+}
+html[data-bs-theme="dark"] .fn-list {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .fn-card {
+    background: var(--nx-surface);
+    border: 1px solid var(--nx-border);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .fn-card-header {
+    background: var(--nx-surface-2);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .fn-card-header:hover {
+    background: var(--nx-surface-3);
+}
+html[data-bs-theme="dark"] .fn-caret {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .fn-name {
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .fn-sig-inline {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .fn-card-body {
+    background: var(--nx-surface);
+    border-top: 1px solid var(--nx-border);
+}
+html[data-bs-theme="dark"] .fn-doc {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .fn-code {
+    background: var(--nx-code-bg);
+    color: var(--nx-text-2);
+    border: 1px solid var(--nx-code-border);
+}
+html[data-bs-theme="dark"] .fn-loading {
+    color: var(--nx-text-muted);
+}
+
+/* ============================================================================
+   十二、工具审批弹窗（聊天专属部分）
+   ============================================================================ */
+
+html[data-bs-theme="dark"] #toolApprovalModal .modal-content {
+    background: var(--nx-surface);
+    border-color: var(--nx-border);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] #toolApprovalModal .modal-body {
+    background: var(--nx-surface) !important;
+}
+/* 头部渐变：原浅色是橙→深橙；深色下改品牌蓝渐变（避免大面积橙色，
+   与深色主题更协调），文字/图标保持白色 */
+html[data-bs-theme="dark"] .tool-approval-head {
+    background: linear-gradient(135deg, var(--nx-primary), var(--nx-primary-hover));
+    color: var(--bs-white);
+}
+html[data-bs-theme="dark"] .tool-approval-icon {
+    background: rgba(255, 255, 255, 0.2);
+    color: var(--bs-white);
+}
+html[data-bs-theme="dark"] .tool-approval-toolname {
+    color: var(--nx-primary) !important;
+    background: var(--nx-primary-bg) !important;
+    border-color: var(--nx-border-strong) !important;
+}
+html[data-bs-theme="dark"] .tool-approval-doc {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .tool-approval-args-wrap {
+    background: var(--nx-bg);
+    border: 1px solid var(--nx-border);
+}
+html[data-bs-theme="dark"] .tool-approval-args {
+    background: var(--nx-code-bg);
+    color: var(--nx-text-2);
+    border: 1px solid var(--nx-code-border);
+}
+html[data-bs-theme="dark"] .tool-approval-remember {
+    background: var(--nx-surface-2);
+    border: 1px solid var(--nx-border);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .tool-approval-remember:hover {
+    background: var(--nx-primary-bg);
+    border-color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] #toolApprovalModal .modal-footer {
+    background: var(--nx-surface) !important;
+}
+html[data-bs-theme="dark"] #toolApprovalModal .modal-footer .btn {
+    min-width: 110px;
+}
+

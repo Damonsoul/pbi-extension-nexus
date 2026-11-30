@@ -1,0 +1,2784 @@
+/* ==================== FILE: src/dax_cli/gui/css/style.css ==================== */
+@charset "UTF-8";
+
+/* =========================================
+   1. 全局布局与基础样式
+   ========================================= */
+body {
+    background-color: #f8f9fa;
+    overflow: hidden;
+    font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif;
+    font-size: 0.95rem;
+}
+
+#main-wrapper {
+    display: flex;
+    width: 100vw;
+    height: 100vh;
+}
+
+#sidebar {
+    width: 240px;
+    background: white;
+    border-right: 1px solid #dee2e6;
+    display: flex;
+    flex-direction: column;
+    z-index: 10;
+    flex-shrink: 0;
+    position: relative;
+    transition: width 0.2s ease;
+}
+
+/* ===== 侧边栏折叠 ===== */
+#sidebar.collapsed {
+    width: 64px;
+}
+#sidebar.collapsed #sidebar-header {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+}
+#sidebar.collapsed .nav-link {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+}
+#sidebar.collapsed .nav-link i {
+    margin-right: 0;
+}
+#sidebar.collapsed .sidebar-app-name,
+#sidebar.collapsed .sidebar-label,
+#sidebar.collapsed .sidebar-bottom {
+    display: none !important;
+}
+#sidebar-toggle {
+    position: absolute;
+    top: 50%;
+    right: -14px;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 30;
+    color: #495057;
+    background: #fff;
+}
+#sidebar-toggle:hover {
+    background: #e9ecef;
+}
+
+#content {
+    flex: 1;
+    height: 100vh;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    background: #f8f9fa;
+}
+
+/* 导航栏样式 */
+.nav-link {
+    color: #495057;
+    padding: 12px 20px;
+    border-radius: 0;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+}
+
+.nav-link:hover {
+    background-color: #e9ecef;
+}
+
+.nav-link.active {
+    background-color: #e7f1ff;
+    color: #0d6efd;
+    border-right: 3px solid #0d6efd;
+    font-weight: 500;
+}
+
+.nav-link i {
+    margin-right: 10px;
+    font-size: 1.1rem;
+}
+
+.d-none {
+    display: none !important;
+}
+
+.iframe-container {
+    width: 100%;
+    height: 100%;
+    border: none;
+}
+
+.text-truncate-2 {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* =========================================
+   2. 模型视图 (Model View)
+   ========================================= */
+#model-tree-container {
+    font-size: 0.9rem;
+    scrollbar-width: thin;
+}
+
+.splitter {
+    width: 6px;
+    background: #e9ecef;
+    cursor: col-resize;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    transition: background 0.1s;
+    flex-shrink: 0;
+}
+
+.splitter:hover,
+.splitter.active {
+    background: #0d6efd;
+}
+
+/* 树形控件 */
+.tree-node {
+    margin-bottom: 1px;
+}
+
+.tree-toggler {
+    cursor: pointer;
+    padding: 6px 12px;
+    display: flex;
+    align-items: center;
+    transition: background 0.1s;
+    font-weight: 600;
+    font-size: 0.85rem;
+    color: #495057;
+}
+
+.tree-toggler:hover {
+    background-color: #e9ecef;
+}
+
+.tree-children {
+    list-style: none;
+    padding-left: 0;
+    margin: 0;
+}
+
+
+.tree-folder-node {
+    margin-bottom: 1px;
+}
+
+.tree-folder-toggler {
+    transition: background 0.1s;
+    user-select: none;
+}
+
+.tree-folder-toggler:hover {
+    background-color: #f1f3f5;
+}
+
+.tree-folder-children {
+    list-style: none;
+    padding-left: 0;
+    margin: 0;
+}
+
+.tree-item {
+    padding: 4px 12px 4px 28px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    color: #6c757d;
+    border-left: 3px solid transparent;
+}
+
+.tree-item:hover {
+    background-color: #f8f9fa;
+    color: #212529;
+}
+
+.tree-item.active {
+    background-color: #e7f1ff;
+    border-left-color: #0d6efd;
+    color: #0d6efd;
+}
+
+/* 模型树多选高亮（Ctrl/Shift 选中多个度量值） */
+.tree-item.tree-selected {
+    background-color: #eef4ff;
+    border-left-color: #74a8f0;
+    color: #0b57d0;
+}
+
+/* 可拖拽的树项 */
+.tree-item[draggable="true"],
+.tree-toggler[draggable="true"] {
+    cursor: grab;
+}
+
+.tree-item[draggable="true"]:active,
+.tree-toggler[draggable="true"]:active {
+    cursor: grabbing;
+}
+
+/* 模型树文件夹 / 表头可作为拖放目标（移动度量值到文件夹） */
+.tree-folder-toggler.tree-drop-target,
+.tree-toggler.tree-drop-target {
+    background-color: #d7f0d2 !important;
+    outline: 2px dashed #2e9e4b;
+    outline-offset: -2px;
+}
+
+/* DAX 输入框拖放高亮 */
+.dax-drop-target {
+    outline: 2px dashed #0d6efd;
+    outline-offset: -2px;
+    background-color: #f0f6ff !important;
+}
+
+/* 多选操作提示小徽标 */
+#tree-multiselect-bar .btn {
+    font-size: 0.8rem;
+}
+
+.icon-table {
+    color: #0d6efd;
+}
+
+.icon-measure {
+    color: #fd7e14;
+}
+
+.icon-column {
+    color: #adb5bd;
+}
+
+.measure-cb {
+    margin-right: 8px !important;
+    cursor: pointer;
+}
+
+.tab-content {
+    background-color: #fff;
+}
+
+/* 修正 Bootstrap tab 在「带布局工具类的 pane」上的显示语义。
+   Bootstrap 用 `.tab-content > .tab-pane { display: none }` 隐藏非激活 pane，
+   但 `.d-flex { display: flex !important }` 会盖掉它 —— 于是带 d-flex 的 pane
+   （#tab-query / #tab-html）即使未激活也依然 display:flex 并占满一屏高度，
+   把后面追加的 pane 顶出 `.tab-content{overflow:hidden}` 的可视区，表现为整块空白。
+   这里显式恢复「非激活即隐藏」，选择器权重高于单个 .d-flex（两者同为 !important 时按权重决胜）。 */
+.tab-content > .tab-pane:not(.active) {
+    display: none !important;
+}
+
+/* =========================================
+   HTML 度量值编辑器 —— 源码区（差异 / 源码）
+   结构：#html-source-panel = [拖拽条][正文][底部工具条]
+   · 正文高度由拖拽条控制（内联 style.height，JS 侧钳制上下限）
+   · 底部工具条常驻不折叠，否则折叠后就再也打不开了
+   ========================================= */
+.html-resizer {
+    height: 8px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: ns-resize;
+    background: #f1f3f5;
+    border-bottom: 1px solid #dee2e6;
+    touch-action: none;   /* 否则触摸/指针拖动会被滚动/手势抢走 */
+    user-select: none;
+}
+
+.html-resizer:hover { background: #e9ecef; }
+.html-resizer:active { background: #dee2e6; }
+
+.html-resizer-grip {
+    width: 46px;
+    height: 3px;
+    border-radius: 2px;
+    background: #adb5bd;
+}
+
+.html-resizer:hover .html-resizer-grip { background: #868e96; }
+
+/* 源码 textarea 与 diff 视图共用同一块盒子：都用绝对定位铺满，
+   避免「两个都在流里」时互相顶高、或切换时高度跳动。 */
+.html-source-ta {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+    resize: none;
+    background: #fff;
+    color: #24292f;
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    tab-size: 4;
+    white-space: pre;
+    overflow: auto;
+}
+
+/* git diff 风格：双行号 + +/- 符号 + 行底色 */
+.html-diff {
+    position: absolute;
+    inset: 0;
+    overflow: auto;
+    background: #fff;
+    color: #24292f;
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+.html-diff .df-line {
+    display: flex;
+    white-space: pre;
+    min-width: max-content;
+}
+
+.html-diff .df-no {
+    flex: 0 0 auto;
+    width: 38px;
+    padding: 0 6px;
+    text-align: right;
+    color: #8c959f;
+    background: #f6f8fa;
+    border-right: 1px solid #eaeef2;
+    user-select: none;
+}
+
+.html-diff .df-sign {
+    flex: 0 0 auto;
+    width: 18px;
+    text-align: center;
+    user-select: none;
+}
+
+.html-diff .df-text {
+    flex: 1 1 auto;
+    padding-right: 10px;
+}
+
+.html-diff .df-eq .df-text { color: #57606a; }
+.html-diff .df-add { background: #e6ffec; }
+.html-diff .df-add .df-no { background: #ccffd8; }
+.html-diff .df-add .df-text { color: #0a3622; }
+.html-diff .df-del { background: #ffebe9; }
+.html-diff .df-del .df-no { background: #ffd7d5; }
+.html-diff .df-del .df-text { color: #67201c; }
+
+.html-diff .df-fold { cursor: pointer; background: #f6f8fa; color: #57606a; }
+.html-diff .df-fold:hover { background: #eaeef2; }
+.html-diff .df-fold .df-text { font-style: italic; }
+
+.html-diff .df-empty { padding: 14px 12px; color: #8c959f; }
+
+/* 左右分栏（side-by-side）：节点 .html-diff 上挂 .df-side 时启用。 */
+.html-diff.df-side { display: block; }
+.html-diff.df-side .df-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 1px minmax(0, 1fr);
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    border-bottom: 1px solid #f1f3f5;
+}
+.html-diff.df-side .df-cell {
+    display: grid;
+    grid-template-columns: 38px 38px 14px minmax(0, 1fr);
+    padding: 1px 6px;
+    white-space: pre-wrap;            /* 长行自动换行，避免横向溢出 */
+    word-break: break-all;
+    min-width: 0;
+}
+.html-diff.df-side .df-cell .df-no {
+    padding: 0 4px;
+    text-align: right;
+    color: #8c959f;
+    background: rgba(140, 149, 159, 0.07);
+}
+.html-diff.df-side .df-cell .df-sign {
+    text-align: center;
+    color: #8c959f;
+    font-weight: 600;
+}
+.html-diff.df-side .df-cell .df-text {
+    padding-left: 4px;
+    color: #24292f;
+    min-width: 0;
+}
+.html-diff.df-side .df-row .df-mid {
+    background: #e9ecef;
+}
+.html-diff.df-side .df-row.df-eq .df-cell       { background: #ffffff; }
+.html-diff.df-side .df-row.df-eq .df-cell .df-text { color: #24292f; }
+.html-diff.df-side .df-row.df-add .df-cell       { background: #e6ffec; }
+.html-diff.df-side .df-row.df-add .df-cell .df-no { background: #ccffd8; }
+.html-diff.df-side .df-row.df-add .df-cell .df-text { color: #0a3622; }
+.html-diff.df-side .df-row.df-del .df-cell       { background: #ffebe9; }
+.html-diff.df-side .df-row.df-del .df-cell .df-no { background: #ffd7d5; }
+.html-diff.df-side .df-row.df-del .df-cell .df-text { color: #67201c; }
+.html-diff.df-side .df-row.df-fold { cursor: pointer; }
+.html-diff.df-side .df-row.df-fold .df-cell { background: #f6f8fa; grid-column: 1 / -1; }
+.html-diff.df-side .df-row.df-fold .df-cell .df-text { font-style: italic; color: #57606a; }
+.html-diff.df-side .df-empty { grid-column: 1 / -1; border-bottom: 0; }
+
+/* 选中并标为删除：临时视觉标记（真删除靠样式覆盖块） */
+.html-sel.html-deleted {
+    outline: 2px dashed #dc3545 !important;
+    outline-offset: -2px;
+    background: rgba(220, 53, 69, 0.08) !important;
+}
+
+/* 分组标题旁的 ? 图标（.html-group-help）与面板底部独立「使用说明」图标（.html-group-help-lg） */
+.html-group-help,
+.html-group-help-lg {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    font-size: 10px;
+    color: #6c757d;
+    background: #e9ecef;
+    cursor: help;
+    margin-left: 6px;
+    user-select: none;
+}
+.html-group-help:hover,
+.html-group-help-lg:hover { background: #dee2e6; color: #495057; }
+
+/* 使用说明是整行入口（图标 + 文案都能触发提示），图标略大一点更像入口 */
+.html-group-help-lg { width: 16px; height: 16px; font-size: 11px; margin-left: 0; }
+.html-help-trigger { cursor: help; }
+
+/* 长提示（使用说明）放宽行宽并左对齐，否则会被压成一条窄柱难以阅读。
+   用 .tooltip-inner.xxx 提高优先级，避免被 bootstrap 自带的 --bs-tooltip-max-width（200px）压回去 */
+.tooltip-inner.html-tip-wide { max-width: 360px; text-align: left; line-height: 1.65; }
+
+/* 删除选中元素按钮 —— 用边框轮廓色提醒是危险动作 */
+.html-delete-btn {
+    color: #dc3545;
+    border: 1px solid #dc3545;
+    background: #fff;
+}
+.html-delete-btn:hover { background: #dc3545; color: #fff; }
+.html-delete-btn:disabled { opacity: 0.4; cursor: not-allowed; background: #fff; color: #dc3545; }
+
+/* Bootstrap tooltip 在浅底场景下的可读性 */
+.tooltip-inner {
+    max-width: 280px;
+    text-align: left;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+#prop-expr {
+    max-height: 400px;
+    overflow-y: auto;
+    font-size: 0.85rem;
+}
+
+#lineage-scroll-area {
+    position: relative;
+    overflow: hidden;
+    background-image: radial-gradient(#e9ecef 1px, transparent 1px);
+    background-size: 20px 20px;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    box-sizing: border-box;
+}
+
+#lineage-scroll-area:active {
+    cursor: grabbing;
+}
+
+/* 血缘节点：可点击 / 可右键 */
+#lineage-scroll-area g.node {
+    cursor: pointer;
+}
+
+/* 血缘「全部度量值」切换按钮：明确的选中态（避免默认 outline 与工具类冲突导致填充异常） */
+#btn-lineage-show-all {
+    transition: background-color .15s ease, color .15s ease, box-shadow .15s ease;
+}
+#btn-lineage-show-all.active {
+    background-color: #0d6efd;
+    border-color: #0d6efd;
+    color: #fff;
+    box-shadow: 0 0 0 0.15rem rgba(13, 110, 253, .25);
+}
+#btn-lineage-show-all.active .bi {
+    color: #fff;
+}
+
+/* 血缘节点右键上下文菜单 */
+.lineage-ctx-menu {
+    position: fixed;
+    z-index: 2000;
+    min-width: 190px;
+    background: #fff;
+    border: 1px solid rgba(0, 0, 0, 0.15);
+    border-radius: 8px;
+    box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
+    padding: 4px;
+}
+.lineage-ctx-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 13px;
+    color: #212529;
+    white-space: nowrap;
+}
+.lineage-ctx-item:hover {
+    background: #f1f3f5;
+}
+.lineage-ctx-item i {
+    font-size: 0.95em;
+    color: #0d6efd;
+}
+.lineage-ctx-desc {
+    padding: 8px 12px 10px;
+    margin: 2px 2px 4px;
+    border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+    font-size: 12.5px;
+    line-height: 1.5;
+    color: #495057;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-width: 280px;
+}
+
+#mermaid-container {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: 0 0;
+    overflow: visible;
+    text-align: center;
+    transition: none;
+}
+
+.hover-shadow {
+    transition: box-shadow 0.2s;
+}
+
+.hover-shadow:hover {
+    box-shadow: 0 .5rem 1rem rgba(0, 0, 0, .15) !important;
+}
+
+/* =========================================
+   3. 函数市场 (Store View)
+   ========================================= */
+.store-container {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 15px;
+}
+
+.store-toolbar {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 10px;
+    background: white;
+    padding: 8px;
+    border-radius: 6px;
+    border: 1px solid #dee2e6;
+}
+
+.store-main {
+    flex: 1;
+    display: flex;
+    gap: 10px;
+    overflow: hidden;
+}
+
+.store-list-panel {
+    flex: 7;
+    background: white;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+}
+
+.table-container {
+    flex: 1;
+    overflow: auto;
+}
+
+.table thead th {
+    position: sticky;
+    top: 0;
+    background: #f1f3f5;
+    z-index: 1;
+    border-bottom: 2px solid #dee2e6;
+}
+
+.table-hover tbody tr {
+    cursor: pointer;
+}
+
+.table-hover tbody tr.selected {
+    background-color: #e7f1ff;
+}
+
+.store-detail-panel {
+    flex: 3;
+    min-width: 0;          /* 关键：允许在长代码行时收缩，避免详情面板被横向撑宽 */
+    background: white;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    display: flex;
+    flex-direction: column;
+}
+
+.detail-header {
+    padding: 10px;
+    border-bottom: 1px solid #dee2e6;
+    background: #f8f9fa;
+    font-weight: bold;
+    color: #495057;
+}
+
+.detail-body {
+    padding: 15px;
+    overflow-y: auto;
+    flex: 1;
+    font-size: 0.9rem;
+    color: #333;
+    line-height: 1.6;
+}
+
+.store-actions {
+    margin-top: 10px;
+    padding: 10px;
+    background: white;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+/* =========================================
+   4. Markdown 内容样式
+   ========================================= */
+.markdown-content {
+    line-height: 1.45;
+    color: #2c3e50;
+}
+
+.markdown-content h1,
+.markdown-content h2,
+.markdown-content h3,
+.markdown-content h4 {
+    font-weight: bold;
+    margin-top: 0.6rem;
+    margin-bottom: 0.3rem;
+    color: #333;
+}
+
+.markdown-content h1 {
+    font-size: 1.25rem;
+}
+
+.markdown-content h2 {
+    font-size: 1.1rem;
+}
+
+.markdown-content h3 {
+    font-size: 1rem;
+}
+
+.markdown-content h4 {
+    font-size: 0.95rem;
+}
+
+.markdown-content p {
+    margin-bottom: 0.25rem;
+}
+
+.markdown-content ul,
+.markdown-content ol {
+    padding-left: 1.2rem;
+    margin-bottom: 0.25rem;
+}
+
+.markdown-content li {
+    margin-bottom: 0.1rem;
+}
+
+.markdown-content hr {
+    border: 0;
+    border-top: 1px solid #dee2e6;
+    margin: 10px 0;
+}
+
+.markdown-content code {
+    background: #f1f3f5;
+    padding: 2px 4px;
+    border-radius: 3px;
+    font-family: Consolas, monospace;
+    color: #d63384;
+    font-size: 0.9em;
+}
+
+.markdown-content pre {
+    background: #212529;
+    color: #f8f9fa;
+    padding: 8px 10px;
+    border-radius: 5px;
+    overflow-x: auto;
+    margin-bottom: 0.3rem;
+}
+
+.markdown-content pre code {
+    background: transparent;
+    color: inherit;
+    padding: 0;
+}
+
+.markdown-content blockquote {
+    border-left: 4px solid #e9ecef;
+    padding-left: 1rem;
+    color: #6c757d;
+    margin-bottom: 0.5rem;
+}
+
+/* =========================================
+   5. 智能对话 (Chat View) - 精简布局，让 shinychat 自行管理
+   ========================================= */
+/* 聊天页面 — 由内联 style 控制 flex，这里只做兜底 */
+#page-chat:not(.d-none) {
+    display: flex !important;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0 !important;
+}
+
+#page-chat > .d-flex {
+    flex: 1;
+    min-height: 0 !important;
+}
+
+/* 右侧面板：header + shinychat + bottom bar */
+.chat-right-panel {
+    display: flex;
+    flex-direction: column;
+    background: white;
+    min-height: 0 !important;
+    /* 对话界面边距：避免内容贴边，视觉更舒适 */
+    padding: 0.75rem 1rem;
+}
+
+/* 每轮消息下方的 token 计数徽章：低调、不抢视线 */
+.token-per-bubble {
+    display: block;
+    text-align: right;
+    margin-top: 2px;
+    font-size: 0.65rem;
+    line-height: 1.2;
+    opacity: 0.5;
+    color: var(--bs-secondary-color, #6c757d);
+    user-select: none;
+    pointer-events: none;
+}
+
+.message {
+    margin-bottom: 15px;
+    display: flex;
+    flex-direction: column;
+    max-width: 90%;
+    min-width: 0;
+    /* 【新增】允许消息容器在空间不足时被压缩 */
+}
+
+.message.user {
+    align-self: flex-end;
+    align-items: flex-end;
+}
+
+.message.ai {
+    align-self: flex-start;
+    align-items: flex-start;
+}
+
+.bubble {
+    padding: 8px 12px;
+    border-radius: 12px;
+    position: relative;
+    word-wrap: break-word;
+    word-break: break-word;
+    /* 【新增】强制打断过长的连续英文/数字或路径 */
+    overflow-wrap: break-word;
+    /* 【新增】控制文本溢出断行 */
+    max-width: 100%;
+    /* 【新增】保证气泡不会超出 .message 允许的最大宽度 */
+    min-width: 0;
+    /* 【新增】防止内部宽元素撑破气泡 */
+    overflow-x: auto;
+    /* 【新增】当内部出现不可被压缩的代码块/表格时，提供局部横向滚动条 */
+    font-size: 0.95rem;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.user .bubble {
+    background: #0d6efd;
+    color: white;
+    border-bottom-right-radius: 2px;
+}
+
+.ai .bubble {
+    background: #f1f3f5;
+    color: #212529;
+    border-bottom-left-radius: 2px;
+    border: 1px solid #dee2e6;
+}
+
+.ai-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+    font-size: 0.75rem;
+    color: #6c757d;
+    font-weight: bold;
+    margin-left: 5px;
+    width: 100%;
+}
+
+.btn-copy-msg {
+    cursor: pointer;
+    color: #adb5bd;
+    transition: all 0.2s;
+    font-size: 0.9rem;
+    padding: 0 5px;
+}
+
+.btn-copy-msg:hover {
+    color: #0d6efd;
+}
+
+.typing-cursor::after {
+    content: '▋';
+    display: inline-block;
+    color: #0d6efd;
+    animation: blink 1s infinite;
+    vertical-align: baseline;
+    margin-left: 2px;
+}
+
+@keyframes blink {
+
+    0%,
+    100% {
+        opacity: 1;
+    }
+
+    50% {
+        opacity: 0;
+    }
+}
+
+.fade-in {
+    animation: fadeIn 0.3s ease-in;
+}
+
+@keyframes fadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(5px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+.code-block-wrapper {
+    margin: 8px 0;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #282c34;
+    border: 1px solid #dee2e6;
+    max-width: 100%;
+    /* 【新增】限制代码块的最大宽度 */
+    min-width: 0;
+    /* 【新增】允许代码块区域自适应缩小 */
+}
+
+.code-header {
+    background: #21252b;
+    color: #abb2bf;
+    padding: 5px 10px;
+    font-size: 0.75rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-family: Consolas, monospace;
+    user-select: none;
+}
+
+.code-lang {
+    text-transform: uppercase;
+    font-weight: bold;
+    color: #61afef;
+}
+
+.btn-copy-code {
+    cursor: pointer;
+    color: #abb2bf;
+    transition: color 0.2s;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.btn-copy-code:hover {
+    color: white;
+}
+
+pre {
+    margin: 0;
+    padding: 10px;
+    overflow-x: auto;
+    color: #abb2bf;
+    font-family: 'Consolas', monospace;
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+.bubble table {
+    width: 100%;
+    margin-bottom: 0.3rem;
+    border-collapse: collapse;
+    background-color: #fff;
+    font-size: 0.9em;
+    border: 1px solid #dee2e6;
+}
+
+.bubble th,
+.bubble td {
+    padding: 0.3rem 0.5rem;
+    border: 1px solid #dee2e6;
+    vertical-align: middle;
+}
+
+.bubble th {
+    background-color: #f1f3f5;
+    font-weight: bold;
+    text-align: left;
+}
+
+.bubble tbody tr:nth-of-type(odd) {
+    background-color: rgba(0, 0, 0, 0.015);
+}
+
+/* =========================================
+   7. DAX 查询结果表格（工具结果自定义展示）
+   ========================================= */
+.dax-table-wrapper {
+    max-width: 100%;
+    overflow-x: auto;
+    margin: 6px 0;
+    border-radius: 6px;
+}
+
+.dax-result-table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.85rem;
+    background: #ffffff;
+    border: 1px solid #dee2e6;
+    border-radius: 6px;
+    overflow: hidden;
+}
+
+.dax-result-table th,
+.dax-result-table td {
+    padding: 6px 10px;
+    border: 1px solid #e9ecef;
+    text-align: left;
+    white-space: nowrap;
+    color: #212529;
+}
+
+.dax-result-table thead th {
+    background: #f1f3f5;
+    color: #495057;
+    font-weight: 600;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+}
+
+.dax-result-table tbody tr:nth-of-type(even) {
+    background: #f8f9fa;
+}
+
+.dax-result-table tbody tr:hover {
+    background: #e7f1ff;
+}
+
+.dax-table-count {
+    margin-top: 4px;
+    font-size: 0.75rem;
+    color: #868e96;
+}
+
+/* =========================================
+   5.1 工具结果展示层优化（智能对话）
+   - nxs-mermaid-wrap：模型结构图等 mermaid 容器
+   - 深浅主题均可用（优先跟随 shinychat 变量）
+   ========================================= */
+.nxs-mermaid-wrap {
+    overflow-x: auto;
+    padding: 8px;
+    border-radius: 6px;
+    background: var(--bs-body-bg, #ffffff);
+}
+
+.nxs-mermaid-wrap pre.mermaid {
+    margin: 0;
+    background: transparent;
+    text-align: center;
+}
+
+.nxs-mermaid-wrap pre.mermaid:not([data-processed]) {
+    /* 渲染前的源码兜底：可读性略优于空白 */
+    white-space: pre-wrap;
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+
+.nxs-mermaid-wrap pre.mermaid svg {
+    max-width: 100%;
+    height: auto;
+}
+
+.nxs-mermaid-wrap .nxs-mermaid-meta {
+    margin-top: 4px;
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color, #868e96);
+    text-align: center;
+}
+
+.nxs-mermaid-wrap pre.mermaid.nxs-mermaid-failed {
+    white-space: pre-wrap;
+    text-align: left;
+    font-size: 0.75rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+
+/* 工具卡内的 markdown 内容（搜索结果 / 概要卡片）与表格风格对齐 */
+.shiny-tool-card .shiny-tool-result__result p,
+.shiny-chat-tool-call-row__detail .shiny-tool-result__result p {
+    margin-block: 0.35em;
+}
+
+/* =========================================
+   6. 思考过程折叠组件
+   ========================================= */
+details.thinking-process {
+    background-color: #fcfcfc;
+    border: 1px solid #e9ecef;
+    border-radius: 6px;
+    margin-bottom: 8px;
+    font-size: 0.85rem;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.02);
+}
+
+details.thinking-process summary {
+    cursor: pointer;
+    padding: 6px 10px;
+    color: #6c757d;
+    font-weight: 600;
+    list-style: none;
+    background-color: #f8f9fa;
+    border-radius: 6px;
+    transition: background 0.2s;
+    user-select: none;
+    display: flex;
+    align-items: center;
+}
+
+details.thinking-process summary:hover {
+    background-color: #e9ecef;
+    color: #495057;
+}
+
+details.thinking-process summary::-webkit-details-marker {
+    display: none;
+}
+
+details.thinking-process summary::before {
+    content: "▶";
+    font-size: 0.7em;
+    display: inline-block;
+    margin-right: 8px;
+    transition: transform 0.2s;
+}
+
+details.thinking-process[open] summary::before {
+    transform: rotate(90deg);
+}
+
+details.thinking-process[open] summary {
+    border-bottom: 1px solid #e9ecef;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.thinking-content {
+    padding: 10px;
+    color: #495057;
+    font-family: Consolas, monospace;
+    max-height: 400px;
+    overflow-y: auto;
+    background-color: #fff;
+    border-bottom-left-radius: 6px;
+    border-bottom-right-radius: 6px;
+}
+
+details.tool-card summary {
+    list-style: none;
+    /* 隐藏 WebKit 的默认箭头 */
+}
+
+details.tool-card summary::-webkit-details-marker {
+    display: none;
+}
+
+details.tool-card summary::before {
+    content: "▶";
+    font-size: 0.8em;
+    display: inline-block;
+    margin-right: 8px;
+    transition: transform 0.2s;
+    color: #6c757d;
+}
+
+details.tool-card[open] summary::before {
+    transform: rotate(90deg);
+}
+
+details.tool-card[open] summary {
+    border-bottom: 1px solid inherit;
+}
+
+/* =========================================
+   7. 文章与看板
+   ========================================= */
+.article-card {
+    background: white;
+    border-radius: 8px;
+    border: 1px solid #dee2e6;
+    transition: all 0.2s ease;
+    cursor: pointer;
+    overflow: hidden;
+    position: relative;
+}
+
+.article-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    border-color: #0d6efd;
+}
+
+.article-cover {
+    width: 140px;
+    height: 100px;
+    object-fit: cover;
+    background-color: #e9ecef;
+}
+
+.article-new-badge {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    background-color: #dc3545;
+    color: white;
+    font-size: 0.7rem;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-weight: bold;
+    box-shadow: 0 2px 4px rgba(220, 53, 69, 0.3);
+}
+
+.article-date {
+    font-size: 0.8rem;
+    color: #adb5bd;
+}
+
+#dashboard-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+#dashboard-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+#dashboard-tabs .nav-link {
+    border: none;
+    color: #6c757d;
+    padding: 8px 16px;
+    border-radius: 4px 4px 0 0;
+    cursor: pointer;
+    position: relative;
+    flex: 0 0 auto;
+}
+
+#dashboard-tabs .nav-link:hover {
+    color: #0d6efd;
+    background-color: #f8f9fa;
+}
+
+#dashboard-tabs .nav-link.active {
+    color: #0d6efd;
+    background-color: #f8f9fa;
+    border-bottom: 2px solid #0d6efd;
+    font-weight: 500;
+}
+
+/* =========================================
+   9. 工具执行审批弹窗
+   ========================================= */
+.tool-approval-modal {
+    border-radius: 14px;
+}
+
+.tool-approval-head {
+    background: linear-gradient(135deg, #fd7e14 0%, #f76707 100%);
+    color: #fff;
+}
+
+.tool-approval-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.2);
+    font-size: 1.2rem;
+}
+
+.tool-approval-toolname {
+    font-family: Consolas, "SFMono-Regular", monospace;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: #0d6efd;
+    background: #e7f1ff !important;
+    border-color: #b6d4fe !important;
+    padding: 0.35em 0.8em;
+}
+
+.tool-approval-doc {
+    margin-bottom: 0.5rem;
+    line-height: 1.45;
+}
+
+.tool-approval-args-wrap {
+    background: #f8f9fa;
+    border: 1px solid #e9ecef;
+    border-radius: 10px;
+    padding: 0.6rem 0.75rem 0.75rem;
+}
+
+.tool-approval-args {
+    background: #1f2430;
+    color: #d6dae5;
+    font-family: Consolas, "SFMono-Regular", monospace;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    max-height: 220px;
+    overflow: auto;
+    padding: 0.7rem 0.85rem;
+    border-radius: 8px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    margin: 0;
+}
+
+.tool-approval-remember {
+    background: #f8f9fa;
+    border: 1px solid #e9ecef;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+
+.tool-approval-remember:hover {
+    background: #eef6ff;
+    border-color: #b6d4fe;
+}
+
+.tool-approval-remember .form-check-input {
+    cursor: pointer;
+}
+
+#toolApprovalModal .modal-footer .btn {
+    min-width: 110px;
+    font-weight: 600;
+}
+
+#dashboard-tabs .tab-badge {
+    position: absolute;
+    top: 4px;
+    right: 2px;
+    width: 6px;
+    height: 6px;
+    background-color: #dc3545;
+    border-radius: 50%;
+}
+
+/* =========================================
+   .form-range —— 把浏览器默认的隐形 track 在所有引擎上画出来。
+   Bootstrap 的 .form-range 在 WebView2 / Edge 上常渲染成「只剩 thumb」，
+   因为它没有覆盖默认 webkit/moz 的伪元素样式。
+   通用兜底：固定高度的灰底 track + 灰色圆 thumb + 白边/阴影，
+   跨 Chrome / Firefox / Edge / WebView2 都能看见，蓝色用准静态色（不靠 Bootstrap 主题 token）。
+   ========================================= */
+.form-range {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 20px;                  /* 给 thumb 留出上下边距 */
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    cursor: pointer;
+}
+
+.form-range::-webkit-slider-runnable-track {
+    height: 4px;
+    background: #d1d5db;
+    border-radius: 999px;
+    border: 0;
+}
+
+.form-range::-moz-range-track {
+    height: 4px;
+    background: #d1d5db;
+    border-radius: 999px;
+    border: 0;
+}
+
+.form-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 14px;
+    width: 14px;
+    border-radius: 50%;
+    background: #4b5563;           /* 灰中带深，避免与「删除 / 错误」红色冲突 */
+    border: 2px solid #ffffff;
+    margin-top: -5px;              /* 让 thumb 居中对齐 4px 的 track */
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    cursor: pointer;
+}
+
+.form-range::-moz-range-thumb {
+    height: 14px;
+    width: 14px;
+    border-radius: 50%;
+    background: #4b5563;
+    border: 2px solid #ffffff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+    cursor: pointer;
+}
+
+.form-range:focus { outline: none; }
+.form-range:focus::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgba(75, 85, 99, 0.25); }
+.form-range:focus::-moz-range-thumb { box-shadow: 0 0 0 3px rgba(75, 85, 99, 0.25); }
+
+.form-range:disabled::-webkit-slider-thumb { background: #adb5bd; cursor: not-allowed; }
+.form-range:disabled::-moz-range-thumb { background: #adb5bd; cursor: not-allowed; }
+
+
+/* =========================================
+   8. 血缘关系图增强特效
+   ========================================= */
+#mermaid-container .node {
+    cursor: pointer !important;
+    transition: filter 0.2s ease;
+}
+
+/* 去除 transform，仅使用纯粹光影避免抖动 */
+#mermaid-container .node:hover {
+    filter: brightness(0.9) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.25));
+}
+
+/* =========================================
+   9. 技能（Skill）管理
+   ========================================= */
+.skill-card {
+    border-left: 3px solid #0d6efd !important;
+    transition: box-shadow 0.15s, transform 0.15s;
+}
+.skill-card:hover {
+    box-shadow: 0 0.25rem 0.75rem rgba(13, 110, 253, 0.18) !important;
+}
+.skill-card .badge.bg-primary-subtle {
+    font-family: Consolas, "SFMono-Regular", monospace;
+}
+
+/* 轻量 toast 提示 */
+.nexus-toast {
+    position: fixed;
+    bottom: 28px;
+    left: 50%;
+    transform: translateX(-50%) translateY(20px);
+    background: rgba(33, 37, 41, 0.92);
+    color: #fff;
+    padding: 0.5rem 1rem;
+    border-radius: 8px;
+    font-size: 0.88rem;
+    z-index: 2000;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+    max-width: 80vw;
+}
+.nexus-toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+}
+
+/* =========================================
+   10. 对话附件上传条（＋ 上传 / 粘贴图片）
+   ========================================= */
+#nexus-attach-bar {
+    font-size: 0.8rem;
+}
+
+.nexus-attach-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #f1f3f5;
+    border: 1px solid #dee2e6;
+    border-radius: 8px;
+    padding: 3px 4px 3px 6px;
+    max-width: 240px;
+}
+
+.nexus-attach-thumb {
+    width: 28px;
+    height: 28px;
+    object-fit: cover;
+    border-radius: 4px;
+    background: #dee2e6;
+    flex-shrink: 0;
+}
+
+.nexus-attach-fileicon {
+    font-size: 1.1rem;
+    color: #868e96;
+    flex-shrink: 0;
+}
+
+.nexus-attach-name {
+    font-size: 0.78rem;
+    color: #495057;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 150px;
+}
+
+.nexus-attach-remove {
+    border: none;
+    background: transparent;
+    color: #868e96;
+    font-size: 1.15rem;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 2px;
+    flex-shrink: 0;
+}
+
+.nexus-attach-remove:hover {
+    color: #dc3545;
+}
+
+/* ============ 聊天气泡内的附件（发送 / 历史恢复） ============ */
+.nexus-msg-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.nexus-msg-attachment {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 240px;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.65);
+    border: 1px solid rgba(0, 0, 0, 0.08);
+    font-size: 0.8rem;
+    color: inherit;
+    text-decoration: none;
+    overflow: hidden;
+}
+
+.nexus-msg-attachment--file {
+    cursor: pointer;
+}
+
+.nexus-msg-attachment--file:hover {
+    background: rgba(13, 110, 253, 0.08);
+    border-color: rgba(13, 110, 253, 0.4);
+}
+
+.nexus-msg-attachment .bi {
+    font-size: 1.1rem;
+    color: #6c757d;
+    flex-shrink: 0;
+}
+
+.nexus-msg-attname {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.nexus-msg-attachment--image {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 4px;
+    max-width: 220px;
+}
+
+.nexus-msg-img {
+    max-width: 100%;
+    max-height: 180px;
+    border-radius: 6px;
+    object-fit: cover;
+    display: block;
+}
+
+.nexus-msg-attachment--image .nexus-msg-attname {
+    margin-top: 4px;
+    text-align: center;
+    font-size: 0.72rem;
+    color: #6c757d;
+}
+
+/* ============ @ 提及下拉菜单 ============ */
+/* @ 提及下拉：复用 dax-ac-menu 的视觉语言（卡片 / 项 / 高亮配色一致） */
+.nexus-mention-menu {
+    position: fixed;
+    z-index: 1090;
+    width: 400px;
+    max-width: 480px;
+    max-height: 320px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    background: #ffffff;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(20, 38, 76, 0.18);
+    padding: 4px;
+}
+
+.nexus-mention-item {
+    display: block;
+    padding: 4px 8px;
+    border: 1px solid #eceef1;
+    border-bottom: none;
+    cursor: pointer;
+    color: #212529;
+    background-color: #ffffff;
+}
+.nexus-mention-item:last-child {
+    border-bottom: 1px solid #eceef1;
+}
+.nexus-mention-item:not(.active):hover {
+    background-color: #f5f7fa;
+    color: #212529;
+}
+/* 选中项：与 dax-ac-menu 完全一致（柔和浅蓝底 + 深蓝文字 + 蓝边） */
+.nexus-mention-item.active,
+.nexus-mention-item.active:hover,
+.nexus-mention-item:focus,
+.nexus-mention-item:active,
+.nexus-mention-item:focus-visible {
+    background-color: #eef4ff;
+    color: #0b4fa3;
+    border-color: #c5dbff;
+    box-shadow: none;
+}
+
+/* 项首行：图标 + 名称 + 类型徽章（与 dax-ac-menu 项布局一致） */
+.nexus-mention-row {
+    display: flex;
+    align-items: center;
+}
+.nexus-mention-item .bi {
+    flex-shrink: 0;
+    font-size: 0.95rem;
+}
+.nexus-mention-name {
+    font-weight: 600;
+    font-size: 13px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* 类型徽章：复用 Bootstrap .badge 观感（浅底描边），与 dax-ac-menu 的 category pill 一致 */
+.nexus-mention-type {
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 5px;
+    flex-shrink: 0;
+    font-weight: 600;
+    line-height: 1.5;
+    letter-spacing: 0.5px;
+    background: #f1f3f5;
+    color: #555;
+    border: 1px solid #e3e6ea;
+}
+
+.nexus-mention-desc {
+    color: #6c757d;
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 1px;
+}
+/* 高亮项展开描述（与 dax-ac-menu.active .dax-ac-desc 一致） */
+.nexus-mention-item.active .nexus-mention-desc {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+}
+
+.nexus-mention-empty {
+    padding: 12px;
+    color: #888;
+    font-size: 13px;
+    text-align: center;
+}
+
+/* ===== DAX 代码补全浮窗 ===== */
+.dax-ac-desc {
+    font-size: 0.72rem;
+    color: #6c757d;
+    margin-top: 1px;
+    margin-left: 1.5rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Tab 补全函数后浮出的「参数 + 示例」提示卡（精简补全列表，补全后才展示） */
+.dax-fn-hint {
+    position: fixed;
+    z-index: 1080;
+    background: #ffffff;
+    border: 1px solid #d7dce3;
+    border-top: 3px solid #2f6fed;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(20, 38, 76, 0.18);
+    font-size: 0.78rem;
+    max-height: 340px;
+    overflow-y: auto;
+}
+.dax-fn-hint .fn-hint-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 10px;
+    background: #f3f7ff;
+    border-bottom: 1px solid #e6ecf5;
+}
+.dax-fn-hint .fn-hint-title code {
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: #2f6fed;
+}
+.dax-fn-hint .fn-hint-close {
+    border: none;
+    background: transparent;
+    font-size: 1.1rem;
+    line-height: 1;
+    color: #8a9099;
+    cursor: pointer;
+    padding: 0 2px;
+}
+.dax-fn-hint .fn-hint-close:hover { color: #d23f3f; }
+.dax-fn-hint .fn-hint-body { padding: 8px 10px; }
+.dax-fn-hint .fn-hint-desc { color: #4a5160; margin-bottom: 6px; line-height: 1.45; }
+.dax-fn-hint .fn-hint-row { margin-bottom: 6px; }
+.dax-fn-hint .fn-hint-row:last-child { margin-bottom: 0; }
+.dax-fn-hint .fn-hint-label {
+    display: inline-block;
+    font-size: 0.66rem;
+    color: #ffffff;
+    background: #2f6fed;
+    border-radius: 3px;
+    padding: 1px 6px;
+    margin-right: 6px;
+    vertical-align: middle;
+}
+.dax-fn-hint .fn-hint-syntax {
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 0.76rem;
+    color: #0b4fa3;
+    background: #eef4ff;
+    border-radius: 4px;
+    padding: 2px 6px;
+    word-break: break-word;
+}
+.dax-fn-hint .fn-hint-example {
+    margin: 4px 0 0 0;
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 0.74rem;
+    color: #2a2f3a;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: #f6f8fb;
+    border: 1px solid #e6ecf5;
+    border-radius: 5px;
+    padding: 6px 8px;
+}
+/* 高亮项展开时，描述由单行省略改为完整换行显示 */
+.dax-ac-menu .list-group-item.active .dax-ac-desc {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+}
+
+/* 补全浮窗配色：浅底 + 深色可读文字，避免蓝底灰字的视疲劳 */
+.dax-ac-menu .list-group-item {
+    color: #212529;
+    background-color: #ffffff;
+    border-color: #eceef1;
+}
+.dax-ac-menu .list-group-item .dax-ac-desc {
+    color: #6c757d;
+}
+.dax-ac-menu .list-group-item:not(.active):hover {
+    background-color: #f5f7fa;
+    color: #212529;
+}
+/* 选中项：柔和浅蓝底 + 深蓝文字（高对比、不刺眼），并屏蔽 Bootstrap 默认蓝底 */
+.dax-ac-menu .list-group-item.active,
+.dax-ac-menu .list-group-item.active:hover,
+.dax-ac-menu .list-group-item:focus,
+.dax-ac-menu .list-group-item:active,
+.dax-ac-menu .list-group-item:focus-visible {
+    background-color: #eef4ff;
+    color: #0b4fa3;
+    border-color: #c5dbff;
+    box-shadow: none;
+}
+
+/* 文件夹 / 格式字符串 自定义下拉补全（复用 dax-ac-menu 浅底配色） */
+.ff-ac-menu {
+    position: fixed;
+    background: #ffffff;
+    border: 1px solid #d7dce3;
+    border-top: 3px solid #2f6fed;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(20, 38, 76, 0.18);
+    padding: 4px;
+    z-index: 1200;
+}
+.ff-ac-menu .list-group-item {
+    border: none;
+    border-radius: 6px;
+    color: #212529;
+    background: transparent;
+    margin-bottom: 2px;
+}
+.ff-ac-menu .list-group-item:last-child { margin-bottom: 0; }
+.ff-ac-menu .list-group-item:not(.active):hover {
+    background-color: #f5f7fa;
+    color: #212529;
+}
+.ff-ac-menu .list-group-item.active,
+.ff-ac-menu .list-group-item.active:hover {
+    background-color: #eef4ff;
+    color: #0b4fa3;
+    box-shadow: none;
+}
+.ff-ac-hl {
+    background: #fff3bf;
+    color: inherit;
+    border-radius: 3px;
+    padding: 0 1px;
+}
+
+/* 血缘关系自定义工具提示（替换原生 SVG <title>） */
+.lineage-tooltip {
+    position: fixed;
+    z-index: 3000;
+    max-width: 360px;
+    background: #ffffff;
+    border: 1px solid #d7dce3;
+    border-top: 3px solid #2f6fed;
+    border-radius: 8px;
+    box-shadow: 0 10px 30px rgba(20, 38, 76, 0.22);
+    padding: 10px 12px;
+    font-size: 0.78rem;
+    color: #2a2f3a;
+    pointer-events: none;
+}
+.lineage-tooltip .lt-head {
+    font-weight: 700;
+    font-size: 0.9rem;
+    color: #0b4fa3;
+    display: flex;
+    align-items: center;
+}
+.lineage-tooltip .lt-sub {
+    color: #6c757d;
+    font-size: 0.72rem;
+    margin-bottom: 6px;
+}
+.lineage-tooltip .lt-sec { margin-top: 6px; }
+.lineage-tooltip .lt-label {
+    display: inline-block;
+    font-size: 0.64rem;
+    color: #ffffff;
+    background: #2f6fed;
+    border-radius: 3px;
+    padding: 1px 6px;
+    margin-bottom: 3px;
+}
+.lineage-tooltip .lt-desc {
+    color: #4a5160;
+    line-height: 1.45;
+    max-height: 120px;
+    overflow: auto;
+}
+.lineage-tooltip .lt-code {
+    font-family: Consolas, 'Courier New', monospace;
+    font-size: 0.72rem;
+    color: #2a2f3a;
+    background: #f6f8fb;
+    border: 1px solid #e6ecf5;
+    border-radius: 5px;
+    padding: 6px 8px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 140px;
+    overflow: auto;
+    margin: 0;
+}
+
+/* ===== 问候语预设问题卡片 ===== */
+.nexus-suggestion-list {
+    list-style: none;
+    padding: 0;
+    margin: 16px 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.nexus-suggestion-item {
+    border: 1px solid #e3e6ea;
+    border-radius: 10px;
+    padding: 10px 14px;
+    cursor: pointer;
+    background: #fff;
+    transition: border-color .15s ease, background-color .15s ease, box-shadow .15s ease;
+}
+
+.nexus-suggestion-item:hover {
+    border-color: #0d6efd;
+    background: #f5f9ff;
+    box-shadow: 0 2px 8px rgba(13, 110, 253, .10);
+}
+
+.nexus-suggestion-item:active {
+    background: #eaf2ff;
+}
+
+.nexus-suggestion-title {
+    font-weight: 600;
+    color: #1a1a1a;
+    font-size: 0.95rem;
+    line-height: 1.4;
+}
+
+.nexus-suggestion-body {
+    color: #6c757d;
+    font-size: 0.82rem;
+    margin-top: 3px;
+    line-height: 1.4;
+}
+
+/* 追问建议卡片（AI 回复末尾原生生成） */
+.nexus-followup-list {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+    padding-top: 12px;
+    border-top: 1px solid #e9ecef;
+}
+
+.nexus-followup-item {
+    display: inline-block;
+    cursor: pointer;
+    padding: 6px 14px;
+    border-radius: 16px;
+    background: #e9ecef;
+    color: #495057;
+    font-size: 0.82rem;
+    border: 1px solid #dee2e6;
+    transition: all .15s ease;
+    max-width: 300px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nexus-followup-item:hover {
+    background: #dee2e6;
+    border-color: #adb5bd;
+}
+
+/* ===================== DAX 语法高亮（参考 DaxStudio DAX.xshd） ===================== */
+/* overlay 布局：透明 textarea 在上层输入，彩色 <pre> 在下层展示并随滚动同步 */
+.dax-hl-backdrop {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    z-index: 1;
+    margin: 0;
+    pointer-events: none;
+    overflow: hidden;
+    background: #f8f9fa;            /* 浅色编辑器底（同 bg-light），token 配色走 dax-hl-light */
+    color: #212529;                 /* 默认前景（未被 token 包裹的字符） */
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: break-word;
+    /* 字体/行高/padding/border 由 JS 从 textarea 复制以保证字符级对齐 */
+}
+.dax-hl-input {
+    position: relative;
+    z-index: 2;
+    background: transparent !important;   /* 透出底层 backdrop 的背景与彩色 token */
+    color: transparent !important;        /* 文字透明，仅保留光标 */
+    caret-color: #212529;
+}
+
+/* Dark 主题 token 配色（可编辑 DAX 编辑器，深色底，取自 DAX.xshd Dark 组） */
+.dax-hl-dark .tok-comment    { color: #86C573; }
+.dax-hl-dark .tok-string     { color: #E44444; }
+.dax-hl-dark .tok-identifier { color: #FFFFFF; }
+.dax-hl-dark .tok-operator   { color: #FFFFFF; }
+.dax-hl-dark .tok-parameter  { color: #DECD06; }
+.dax-hl-dark .tok-function   { color: #0095FF; }
+.dax-hl-dark .tok-kword      { color: #0095FF; font-weight: bold; }
+.dax-hl-dark .tok-number     { color: #EE7F18; }
+.dax-hl-dark .tok-paren      { color: #636363; }
+.dax-hl-dark .tok-xmla       { color: #808080; font-style: italic; }
+
+/* Light 主题 token 配色（DAX 函数参考页示例，浅色底，取自 DAX.xshd Light 组） */
+.dax-hl-light .tok-comment    { color: #39A03B; }
+.dax-hl-light .tok-string     { color: #D93124; }
+.dax-hl-light .tok-identifier { color: #333333; }
+.dax-hl-light .tok-operator   { color: #333333; }
+.dax-hl-light .tok-parameter  { color: #DC419D; }
+.dax-hl-light .tok-function   { color: #035ACA; }
+.dax-hl-light .tok-kword      { color: #035ACA; font-weight: bold; }
+.dax-hl-light .tok-number     { color: #EE7F18; }
+.dax-hl-light .tok-paren      { color: #808080; }
+.dax-hl-light .tok-xmla       { color: #808080; font-style: italic; }
+
+.nexus-followup-item:active {
+    background: #c6cdd4;
+}
+
+/* =========================================
+   函数市场 - 详情面板「函数列表」折叠卡
+   ========================================= */
+.fn-container {
+    margin-top: 14px;
+}
+
+.fn-section-title {
+    font-weight: 600;
+    font-size: 0.95rem;
+    color: #495057;
+    margin: 12px 0 8px;
+    padding-bottom: 4px;
+    border-bottom: 1px dashed #dee2e6;
+}
+
+.fn-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.fn-card {
+    border: 1px solid #e3e6ea;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #fafbfc;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.fn-card-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    cursor: pointer;
+    user-select: none;
+    background: #f1f3f5;
+}
+
+.fn-card-header:hover {
+    background: #e9ecef;
+}
+
+.fn-caret {
+    color: #868e96;
+    font-size: 0.8rem;
+    width: 12px;
+    text-align: center;
+}
+
+.fn-name {
+    font-weight: 600;
+    color: #1971c2;
+    font-family: Consolas, Monaco, "Courier New", monospace;
+    font-size: 0.85rem;
+    word-break: break-all;
+}
+
+.fn-sig-inline {
+    color: #868e96;
+    font-size: 0.72rem;
+    font-family: Consolas, Monaco, "Courier New", monospace;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    text-align: right;
+}
+
+.fn-card-body {
+    padding: 10px;
+    border-top: 1px solid #e3e6ea;
+    background: #fff;
+}
+
+.fn-doc {
+    margin-bottom: 8px;
+    font-size: 0.85rem;
+    color: #495057;
+}
+
+.fn-doc p {
+    margin-bottom: 0.4rem;
+}
+
+.fn-code {
+    background: #1e1e1e;
+    color: #d4d4d4;
+    padding: 10px;
+    border-radius: 4px;
+    font-size: 0.78rem;
+    line-height: 1.45;
+    overflow-x: auto;
+    max-height: 340px;
+    overflow-y: auto;
+    font-family: Consolas, Monaco, "Courier New", monospace;
+    white-space: pre;
+    max-width: 100%;
+    margin: 0;
+}
+
+/* 函数卡：库函数内嵌的 HTML 度量值效果预览（sandbox iframe） */
+.fn-preview {
+    margin: 0 0 10px;
+    border: 1px solid #d9e2ec;
+    border-radius: 6px;
+    overflow: hidden;
+    background: #fff;
+}
+.fn-preview-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 9px;
+    background: #f1f5fb;
+    border-bottom: 1px solid #d9e2ec;
+}
+.fn-preview-label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: #1971c2;
+}
+.fn-preview-zoom {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font-size: 0.76rem;
+    color: #1971c2;
+}
+.fn-preview-zoom:hover { color: #0b5593; }
+.fn-preview-frame {
+    display: block;
+    width: 100%;
+    height: 220px;
+    border: 0;
+    background: #fff;
+}
+.fn-preview-frame--zoom {
+    height: min(72vh, 760px);
+}
+html[data-bs-theme="dark"] .fn-preview { border-color: #334155; background: #141821; }
+html[data-bs-theme="dark"] .fn-preview-bar { background: #1b2230; border-bottom-color: #334155; }
+html[data-bs-theme="dark"] .fn-preview-label,
+html[data-bs-theme="dark"] .fn-preview-zoom { color: #7ec1ff; }
+html[data-bs-theme="dark"] .fn-preview-frame { background: #141821; }
+
+.fn-loading {
+    padding: 8px 0;
+}
+
+/* ============================================================
+   批量操作 / 模型工具 页面样式优化
+   ============================================================ */
+
+/* 区块标题：左侧渐变色条 + 下边框，更精致 */
+#tab-batch h5,
+#tab-tools h5 {
+    position: relative;
+    padding-left: 13px;
+    margin-bottom: 18px;
+}
+#tab-batch h5::before,
+#tab-tools h5::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 3px;
+    bottom: 6px;
+    width: 4px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, #2f6fed, #5aa0ff);
+}
+
+/* 工具卡片：统一圆角、柔和阴影、hover 抬升（ID 前缀压过默认 .card） */
+#tab-batch .card,
+#tab-tools .card {
+    border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.04);
+    transition: transform .18s ease, box-shadow .18s ease;
+}
+#tab-batch .card:hover,
+#tab-tools .col-md-6 .card:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 10px 26px rgba(16, 24, 40, 0.12);
+}
+#tab-tools .col-md-12 .card:hover {
+    box-shadow: 0 10px 26px rgba(16, 24, 40, 0.12);
+}
+
+/* 模型工具卡片标题图标：同色系圆形徽章（currentColor 取 text-* 颜色） */
+#tab-tools .card-title i {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    margin-right: 9px;
+    background: color-mix(in srgb, currentColor 14%, #ffffff);
+    vertical-align: -2px;
+}
+
+/* 批量规则行：左侧强调条 + hover 浅蓝底（ID 前缀压过内联 .batch-rule-item） */
+#batch-rules-container .batch-rule-item {
+    background: #fff;
+    border: 1px solid #e6e9ef;
+    border-left: 3px solid #2f6fed;
+    border-radius: 10px;
+    padding: 12px 30px 12px 14px;
+    margin-bottom: 10px;
+    position: relative;
+    transition: box-shadow .15s ease, background .15s ease, border-color .15s ease;
+}
+#batch-rules-container .batch-rule-item:hover {
+    background: #fafbff;
+    box-shadow: 0 3px 14px rgba(47, 111, 237, 0.10);
+}
+#batch-rules-container .batch-rule-item .rule-arrow {
+    color: #adb5bd;
+    font-size: 1.05rem;
+}
+/* 删除按钮：常态淡、hover 红放大，避免常态刺眼 */
+#batch-rules-container .batch-rule-delete {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    cursor: pointer;
+    color: #dc3545;
+    opacity: .5;
+    font-size: 1.05rem;
+    transition: opacity .15s ease, transform .15s ease;
+}
+#batch-rules-container .batch-rule-item:hover .batch-rule-delete {
+    opacity: .8;
+}
+#batch-rules-container .batch-rule-delete:hover {
+    opacity: 1;
+    transform: scale(1.12);
+}
+
+/* 添加规则按钮：虚线风格 */
+.batch-add-btn {
+    border-style: dashed !important;
+    border-color: #9db8f0 !important;
+    color: #2f6fed !important;
+}
+.batch-add-btn:hover {
+    background: #eef3ff !important;
+}
+
+/* 执行处理按钮：hover 阴影增强 */
+#btn-batch-exec:not(:disabled):hover {
+    box-shadow: 0 5px 16px rgba(220, 53, 69, 0.30);
+}
+
+/* ===================== 查询生成器 (Query Builder) ===================== */
+.qb-zone {
+    min-height: 96px;
+    border: 2px dashed #c4ccd8;
+    border-radius: 8px;
+    background: #fff;
+    padding: 8px;
+    transition: border-color .15s, background .15s;
+}
+.qb-zone.qb-drag {
+    border-color: #0d6efd;
+    background: #eef4ff;
+}
+.qb-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: flex-start;
+}
+.qb-empty {
+    color: #9aa4b2;
+    font-size: 13px;
+    text-align: center;
+    width: 100%;
+    padding: 22px 0;
+    user-select: none;
+}
+.qb-chip, .qb-filter-chip, .qb-order-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    background: #eef3ff;
+    border: 1px solid #c9d8ff;
+    border-radius: 6px;
+    padding: 3px 4px 3px 8px;
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+.qb-chip-meas {
+    background: #eafaf1;
+    border-color: #b6e6c8;
+}
+.qb-chip-ref {
+    font-family: Consolas, 'Courier New', monospace;
+    color: #1f3a5f;
+    white-space: nowrap;
+}
+.qb-chip-x {
+    border: none;
+    background: transparent;
+    color: #8a93a3;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 2px;
+    border-radius: 4px;
+}
+.qb-chip-x:hover {
+    color: #dc3545;
+    background: rgba(220, 53, 69, .12);
+}
+.qb-filter-chip select.qb-filter-op,
+.qb-filter-chip input.qb-filter-val {
+    font-size: 12px;
+    height: 26px;
+    padding: 1px 4px;
+}
+.qb-filter-chip input.qb-filter-val {
+    width: 96px;
+}
+.qb-order-chip .qb-dir-btn {
+    border: 1px solid #c9d8ff;
+    background: #fff;
+    color: #5a6b85;
+    font-size: 11px;
+    padding: 1px 7px;
+    border-radius: 4px;
+    cursor: pointer;
+}
+.qb-order-chip .qb-dir-btn.active {
+    background: #0d6efd;
+    border-color: #0d6efd;
+    color: #fff;
+}
+
+/* 补全项第一行内联的「所属表」次级文字（仅度量值/列），第二行只放描述 */
+.nexus-mention-table-inline,
+.dax-ac-table-inline {
+    font-size: 11px;
+    font-weight: 400;
+    letter-spacing: 0.2px;
+}
+
+/* ===== DAX 编辑器内查找 / 替换面板（Ctrl+F / Ctrl+H） ===== */
+.dax-find-panel {
+    position: fixed;
+    top: 70px;
+    right: 26px;
+    width: 360px;
+    max-width: calc(100vw - 40px);
+    background: #ffffff;
+    border: 1px solid #c9d8ff;
+    border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(20, 40, 80, 0.18);
+    z-index: 4000;
+    font-size: 13px;
+    color: #1f2a3d;
+}
+.dax-find-panel.d-none { display: none; }
+.dax-find-panel .fp-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #eef1f6;
+}
+.dax-find-panel .fp-title { font-weight: 600; }
+.dax-find-panel .fp-close {
+    margin-left: auto;
+    border: none;
+    background: transparent;
+    font-size: 20px;
+    line-height: 1;
+    color: #6b7689;
+    cursor: pointer;
+    padding: 0 4px;
+}
+.dax-find-panel .fp-close:hover { color: #d33; }
+.dax-find-panel .fp-body { padding: 10px 12px; }
+.dax-find-panel .fp-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+.dax-find-panel .fp-text {
+    flex: 1;
+    min-width: 0;
+}
+.dax-find-panel .fp-status {
+    margin-left: 0;
+    color: #6b7689;
+    white-space: nowrap;
+    font-size: 12px;
+}
+.dax-find-panel .fp-opts {
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin: 4px 0 8px;
+    color: #44506a;
+}
+.dax-find-panel .fp-opts label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
+    font-weight: 400;
+}
+.dax-find-panel .fp-actions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.dax-find-panel .fp-actions .btn { font-size: 12px; }
+
+/* =========================================
+   思考块 / 工具块 默认折叠（点击展开）
+   接管 shinychat 0.7.0 的 data-expanded / aria-expanded 行为，
+   用我们自己的 data-x-expanded 属性做唯一真相源，!important 保证
+   在 bundle 自动展开（流式时）与 React 重渲染下仍保持默认折叠。
+   ========================================= */
+
+/* ---- 思考块：默认折叠（display:none），点击展开（display:grid） ----
+   注意：不能用 bundle 那套 grid-template-rows:0fr 技法——grid item 默认
+   min-height:auto 会被内容顶开导致 0fr 失效，而外层无 overflow:hidden 时
+   max-height:0 也会泄漏内容，结果永远折叠不掉。改成硬切换 display 与工具块
+   一致，彻底摆脱该陷阱。唯一真相源仍是我们控制的 data-x-expanded。 */
+.shiny-chat-thinking-content { display: none !important; }
+.shiny-chat-thinking-content-inner { padding-block: 0 !important; }
+/* chevron 默认收起方向 */
+.shiny-chat-thinking-disclosure { transform: rotate(-90deg) !important; }
+/* 展开态：由我们控制的 data-x-expanded 决定 */
+.shiny-chat-thinking[data-x-expanded] > .shiny-chat-thinking-content,
+.shiny-chat-thinking[data-x-expanded] .shiny-chat-thinking-content {
+    display: grid !important;
+}
+.shiny-chat-thinking[data-x-expanded] .shiny-chat-thinking-content-inner {
+    max-height: 33dvh !important;
+    overflow-y: auto !important;
+    padding-block: .25rem !important;
+}
+.shiny-chat-thinking[data-x-expanded] .shiny-chat-thinking-disclosure { transform: rotate(0) !important; }
+
+/* ---- 工具块（0.7.0/0.7.1）：React 用 [hidden] 控制 body 显隐，
+   用 [aria-expanded] 控制 chevron 旋转——这些在 upstream CSS 中已经正确实现，
+   我们不接管（不再写 !important 强制 display:none，也不再控制 chevron），
+   避免 0.7.1 时强制 hidden 失效导致点击展开后仍看不到 body 的问题。 ---- */
+
+/* =========================================
+   时间智能 · 度量值选择器（分组 + 搜索 + 全选匹配）
+   结构：.ti-mm-search / .ti-mm-bar / .ti-mm-list > .ti-mm-group
+   （由 model_funcs.js 的 _tiRenderMeasureMenu 生成）
+   ========================================= */
+.ti-measure-menu { padding: 0; overflow: hidden; }
+.ti-mm-search {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    padding: .35rem .35rem .3rem;
+    background: #fff;
+    border-bottom: 1px solid #e9ecef;
+}
+.ti-mm-search .input-group-text { background: #fff; color: #8a94a6; border-right: 0; }
+.ti-mm-search .form-control,
+.ti-mm-search .form-control:focus { border-left: 0; box-shadow: none; }
+.ti-mm-search .btn { border-left: 0; color: #8a94a6; }
+
+.ti-mm-bar {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .2rem .5rem;
+    font-size: 11px;
+    color: #8a94a6;
+    background: #f8f9fa;
+    border-bottom: 1px solid #e9ecef;
+}
+.ti-mm-actions { display: flex; gap: .5rem; margin-left: auto; }
+.ti-mm-link {
+    border: 0;
+    background: none;
+    padding: 0;
+    font-size: 11px;
+    color: #4a6cf7;
+    cursor: pointer;
+}
+.ti-mm-link:hover { text-decoration: underline; }
+
+.ti-mm-list { max-height: 260px; overflow: auto; padding-bottom: .25rem; }
+
+.ti-mm-group + .ti-mm-group { border-top: 1px solid #f1f3f5; }
+.ti-mm-group-head {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .3rem .5rem .25rem;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #fff;
+}
+.ti-mm-group-cb { margin: 0; flex-shrink: 0; cursor: pointer; }
+.ti-mm-group-name {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: .3rem;
+    min-width: 0;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #1f2a37;
+    cursor: pointer;
+    user-select: none;
+}
+.ti-mm-caret { font-size: 9px; color: #8a94a6; transform: rotate(90deg); transition: transform .15s ease; }
+.ti-mm-group.ti-mm-collapsed .ti-mm-caret { transform: rotate(0deg); }
+.ti-mm-group.ti-mm-collapsed > .ti-mm-items { display: none; }
+/* 搜索态：忽略折叠，把命中项摊开（不改动用户的折叠状态） */
+.ti-mm-list.ti-mm-searching .ti-mm-group.ti-mm-collapsed > .ti-mm-items { display: block; }
+.ti-mm-list.ti-mm-searching .ti-mm-group .ti-mm-caret { transform: rotate(90deg); }
+.ti-mm-table { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ti-mm-folder { font-weight: 400; color: #6b7686; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ti-mm-badge {
+    flex-shrink: 0;
+    font-size: 10px;
+    line-height: 1.5;
+    color: #8a94a6;
+    background: #f1f3f5;
+    border-radius: 999px;
+    padding: 0 .35rem;
+}
+.ti-mm-badge.ti-mm-badge-on { color: #fff; background: #4a6cf7; }
+
+.ti-mm-items { padding: 0 .5rem .3rem 1.6rem; }
+.ti-mm-item { display: flex; align-items: center; gap: .4rem; min-width: 0; margin: 0; padding: .1rem 0; }
+.ti-mm-item .form-check-input { margin: 0; flex-shrink: 0; }
+.ti-mm-item-name {
+    font-size: 12px;
+    color: #374151;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.ti-mm-item:hover .ti-mm-item-name { color: #4a6cf7; }
+
+.ti-mm-empty { padding: .7rem .5rem; font-size: 11.5px; color: #8a94a6; text-align: center; }
+
+/* ============================================================
+   压缩摘要卡片（chat.js renderCompactSummaryMarkdown）
+   ------------------------------------------------------------
+   原先由 chat.js 内联 style 写死 #f8f9fa/#dee2e6/#495057，夜间模式下会突兀发白。
+   改为语义类 + Bootstrap 主题变量：白天配色与原样式一致，夜间自动跟随深色。
+   ============================================================ */
+.nxs-compact-sep {
+    margin: 0 0 12px 0;
+    padding-top: 8px;
+    text-align: center;
+    font-size: .75rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+.nxs-compact-sep-top {
+    margin: 20px 0 0 0;
+    border-top: 3px solid var(--bs-secondary-color, #6c757d);
+}
+.nxs-compact-sep-bottom {
+    border-top: 2px dashed var(--bs-border-color, #adb5bd);
+}
+.nxs-compact-card {
+    margin: 8px 0;
+    padding: 12px 16px;
+    background: var(--bs-tertiary-bg, #f8f9fa);
+    border: 1px solid var(--bs-border-color, #dee2e6);
+    border-radius: 8px;
+}
+.nxs-compact-title {
+    margin-bottom: 8px;
+    font-weight: bold;
+    color: var(--bs-emphasis-color, #495057);
+}
+.nxs-compact-body {
+    font-size: .85rem;
+    line-height: 1.6;
+    color: var(--bs-body-color, #495057);
+}
+
+/* ==============================================
+   窄宽自适应：工具栏 / 操作栏 / 对话头部
+   （窄窗口下按钮文字不再被压成竖排单字）
+   ============================================== */
+.store-toolbar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+.store-toolbar .btn,
+.store-toolbar label.btn {
+    white-space: nowrap;
+}
+.store-toolbar .input-group {
+    flex: 1 1 220px;
+    min-width: 180px;
+    max-width: 460px;
+}
+.store-toolbar .store-path-group {
+    flex: 1 1 260px;
+    max-width: 480px;
+}
+.store-actions {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+.store-actions .btn,
+.store-actions .btn-group {
+    white-space: nowrap;
+}
+/* 对话头部：空间不足时整组换行，而不是把按钮文字拆行 */
+.chat-header-bar {
+    flex-wrap: wrap;
+    row-gap: 6px;
+}
+.chat-header-bar > * {
+    min-width: 0;
+}
+.chat-header-bar .btn {
+    white-space: nowrap;
+}
+.chat-header-bar .form-check-label {
+    white-space: nowrap;
+}
+
+/* @ 提及菜单里的函数库条目状态（未安装） */
+.nexus-mention-state {
+    margin-left: auto;
+    font-size: 11px;
+    line-height: 1;
+    padding: 2px 6px;
+    border-radius: 999px;
+    border: 1px solid var(--bs-warning-border-subtle, #ffe69c);
+    background: var(--bs-warning-bg-subtle, #fff3cd);
+    color: var(--bs-warning-text-emphasis, #664d03);
+    white-space: nowrap;
+}
+
+/* 函数卡上的「编辑/删除」操作（本地库） */
+.fn-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex: 0 0 auto;
+    opacity: .55;
+    transition: opacity .15s ease;
+}
+
+.fn-card-header:hover .fn-actions,
+.fn-actions:focus-within {
+    opacity: 1;
+}
+
+.fn-actions .btn {
+    padding: 0 2px;
+    font-size: .9rem;
+    line-height: 1;
+    color: var(--bs-secondary-color, #6c757d);
+    text-decoration: none;
+}
+
+.fn-actions .btn:hover {
+    color: var(--bs-primary, #0d6efd);
+}
+
+.fn-actions .btn.text-danger:hover {
+    color: var(--bs-danger, #dc3545) !important;
+}
+
+/* ==============================================
+   环境自检面板（设置 → 通用）
+   ============================================== */
+.selfcheck-item {
+    padding: 2px 0;
+    line-height: 1.5;
+}
+.selfcheck-item .bi {
+    font-size: 12px;
+}
+
+/* ==============================================
+   窄宽自适应：DAX 函数参考 / 模型视图工具条
+   （补 .daxref-toolbar / .model-view-toolbar，窄窗口下整行换行，
+     避免按钮文字被压成竖排单字；.btn-group 内部保持横排不换行）
+   ============================================== */
+.daxref-toolbar,
+.model-view-toolbar {
+    flex-wrap: wrap;
+    row-gap: 8px;
+}
+.daxref-toolbar .btn,
+.model-view-toolbar .btn,
+.daxref-toolbar label.btn,
+.model-view-toolbar label.btn {
+    white-space: nowrap;
+}
+
+/* ===== 上下文用量条（B3）：当前上下文 / 模型窗口 + 自动压缩阈值刻度 ===== */
+.ctx-usage { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ctx-usage-bar { position: relative; display: inline-block; width: 72px; height: 6px;
+  border-radius: 999px; background: var(--bs-secondary-bg, #e9ecef); overflow: hidden; vertical-align: middle; }
+.ctx-usage-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px;
+  background: var(--bs-primary, #0d6efd); transition: width .3s ease; }
+.ctx-usage-bar.ctx-warn .ctx-usage-fill { background: var(--bs-warning, #ffc107); }
+.ctx-usage-bar.ctx-danger .ctx-usage-fill { background: var(--bs-danger, #dc3545); }
+.ctx-usage-thr { position: absolute; top: -2px; bottom: -2px; width: 1px;
+  background: var(--bs-secondary-color, #6c757d); opacity: .65; }
+.ctx-usage-pct { font-variant-numeric: tabular-nums; opacity: .85; }
+
+/* ===== 【第3批】发送失败卡片：错误标记 + 重试/关闭 ===== */
+.nexus-error-card {
+  border: 1px solid var(--bs-danger-border-subtle, #f1aeb5);
+  background: var(--bs-danger-bg-subtle, #fff5f5);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 6px 0;
+  max-width: 100%;
+}
+.nexus-error-card .nexus-error-text {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--bs-danger-text-emphasis, #842029);
+  word-break: break-word;
+}
+.nexus-error-card .nexus-error-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+html[data-bs-theme="dark"] .nexus-error-card {
+  border-color: var(--nx-danger, #f16b78);
+  background: #2a1c1f;
+}
+html[data-bs-theme="dark"] .nexus-error-card .nexus-error-text {
+  color: #ffb3ba;
+}

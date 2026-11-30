@@ -1,0 +1,1096 @@
+/* ============================================================================
+   Nexus 深色主题 —— 外壳 + 通用控件（theme-dark-core.css）
+   ----------------------------------------------------------------------------
+   作用范围：除「聊天页 / DAX 编辑器输入区 / HTML 度量值编辑器细节」之外的所有界面
+   （外壳、侧边栏、模型视图、案例看板、函数市场、精选文章、关于/帮助、弹层、
+   通用表单控件、浮层菜单等）。聊天页与编辑器输入区由 theme-dark-chat.css 负责。
+
+   书写约定（重要）：
+   1. 每一条规则的选择器都以 html[data-bs-theme="dark"] 开头，
+      —— 白天模式（light）下本文件一行都不命中，零影响。
+   2. 颜色只引用 theme-dark-tokens.css 的 --nx-* 令牌或 Bootstrap 的 --bs-* 变量；
+      仅功能性配色（焦点环 / 悬停阴影 / 选中描边等）使用 rgba()。
+   3. 覆盖 Bootstrap 工具类（.bg-light / .bg-white / .text-dark …）必须带 !important
+      —— Bootstrap 这些工具类本身就是 !important，且部分元素还带内联 style。
+   4. 不使用 @media，保持规则顺序与特异性可推演。
+   5. 纯 CSS，不含任何 JS。
+
+   规则组：
+     A. 全局 / 外壳
+     B. 侧边栏导航
+     C. Bootstrap 工具类与基础组件重映射
+     D. 模型视图页（树 / 属性面板 / 血缘）
+     E. 案例看板 / 函数市场 / 精选文章 / 关于 / 帮助
+     F. 弹层与浮层（modal / offcanvas / dropdown / toast / tooltip / popover）
+     G. 表单控件
+     H. 杂项（技能卡 / 批量规则 / 查询生成器 / 时间智能菜单 / 查找面板）
+   ============================================================================ */
+
+/* ============================================================
+   A. 全局 / 外壳
+   ============================================================ */
+
+html[data-bs-theme="dark"] body {
+    background-color: var(--nx-bg);
+    color: var(--nx-text);
+}
+
+html[data-bs-theme="dark"] #main-wrapper {
+    background-color: var(--nx-bg);
+}
+
+html[data-bs-theme="dark"] #content {
+    background: var(--nx-bg);
+}
+
+html[data-bs-theme="dark"] #sidebar {
+    background: var(--nx-surface);
+    border-right-color: var(--nx-border) !important;
+}
+
+html[data-bs-theme="dark"] #sidebar-header {
+    border-bottom-color: var(--nx-border) !important;
+}
+
+/* 侧边栏底部「Power BI 连接」区块（index 里是 bg-light） */
+html[data-bs-theme="dark"] #sidebar-bottom {
+    background-color: var(--nx-surface-2) !important;
+    border-top-color: var(--nx-border) !important;
+}
+
+/* 跨在侧边栏右边缘的折叠按钮 */
+html[data-bs-theme="dark"] #sidebar-toggle {
+    color: var(--nx-text-2);
+    background: var(--nx-surface-2);
+    border-color: var(--nx-border-strong) !important;
+}
+html[data-bs-theme="dark"] #sidebar-toggle:hover {
+    background: var(--nx-hover);
+    color: var(--nx-text);
+}
+
+/* ============================================================
+   B. 侧边栏导航
+   ============================================================ */
+
+html[data-bs-theme="dark"] .nav-link {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .nav-link:hover {
+    background-color: var(--nx-hover);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .nav-link.active {
+    background-color: var(--nx-primary-bg);
+    color: var(--nx-primary);
+    border-right-color: var(--nx-primary);
+}
+/* 「系统设置」导航项自带 border-top */
+html[data-bs-theme="dark"] .nav-link.border-top {
+    border-top-color: var(--nx-border) !important;
+}
+
+/* ============================================================
+   C. Bootstrap 工具类与基础组件重映射
+   ============================================================ */
+
+/* --- 背景工具类 --- */
+html[data-bs-theme="dark"] .bg-white {
+    background-color: var(--nx-surface) !important;
+}
+html[data-bs-theme="dark"] .bg-body {
+    background-color: var(--nx-bg) !important;
+}
+html[data-bs-theme="dark"] .bg-light,
+html[data-bs-theme="dark"] .bg-body-secondary {
+    background-color: var(--nx-surface-2) !important;
+}
+html[data-bs-theme="dark"] .bg-body-tertiary {
+    background-color: var(--nx-surface-3) !important;
+}
+/* 浅底徽章（badge text-bg-light） */
+html[data-bs-theme="dark"] .text-bg-light {
+    color: var(--nx-text) !important;
+    background-color: var(--nx-surface-2) !important;
+}
+
+/* --- 文字工具类 --- */
+html[data-bs-theme="dark"] .text-dark {
+    color: var(--nx-text) !important;
+}
+html[data-bs-theme="dark"] .text-body {
+    color: var(--nx-text) !important;
+}
+html[data-bs-theme="dark"] .text-muted,
+html[data-bs-theme="dark"] .text-body-secondary {
+    color: var(--nx-text-muted) !important;
+}
+html[data-bs-theme="dark"] .text-secondary {
+    color: var(--nx-text-2) !important;
+}
+html[data-bs-theme="dark"] .text-primary {
+    color: var(--nx-primary) !important;
+}
+/* 彩色底 + text-dark 的组合（如授权弹窗的 bg-warning 头部、daxref 的 bg-info 徽章）
+   在深色下必须保持深色文字，否则亮底浅字对比度不足 */
+html[data-bs-theme="dark"] .bg-warning.text-dark,
+html[data-bs-theme="dark"] .bg-info.text-dark,
+html[data-bs-theme="dark"] .bg-success.text-dark,
+html[data-bs-theme="dark"] .bg-warning .text-dark,
+html[data-bs-theme="dark"] .bg-info .text-dark {
+    color: var(--bs-dark) !important;
+}
+
+/* --- 按钮 --- */
+html[data-bs-theme="dark"] .btn-light {
+    background-color: var(--nx-surface-2) !important;
+    border-color: var(--nx-border) !important;
+    color: var(--nx-text) !important;
+}
+html[data-bs-theme="dark"] .btn-light:hover,
+html[data-bs-theme="dark"] .btn-light:focus,
+html[data-bs-theme="dark"] .btn-light:active {
+    background-color: var(--nx-surface-3) !important;
+    border-color: var(--nx-border-strong) !important;
+    color: var(--nx-text) !important;
+}
+html[data-bs-theme="dark"] .btn-outline-secondary {
+    color: var(--nx-text-2) !important;
+    border-color: var(--nx-border-strong) !important;
+}
+html[data-bs-theme="dark"] .btn-outline-secondary:hover,
+html[data-bs-theme="dark"] .btn-outline-secondary:focus,
+html[data-bs-theme="dark"] .btn-outline-secondary:active {
+    background-color: var(--nx-surface-3) !important;
+    border-color: var(--nx-border-strong) !important;
+    color: var(--nx-text) !important;
+}
+
+/* --- 边框工具类（默认灰边，随后恢复彩色边框） --- */
+html[data-bs-theme="dark"] .border,
+html[data-bs-theme="dark"] .border-top,
+html[data-bs-theme="dark"] .border-bottom,
+html[data-bs-theme="dark"] .border-start,
+html[data-bs-theme="dark"] .border-end {
+    border-color: var(--nx-border) !important;
+}
+html[data-bs-theme="dark"] .border-secondary {
+    border-color: var(--nx-border-strong) !important;
+}
+html[data-bs-theme="dark"] .border-primary {
+    border-color: var(--nx-primary) !important;
+}
+html[data-bs-theme="dark"] .border-warning {
+    border-color: var(--nx-warning) !important;
+}
+html[data-bs-theme="dark"] .border-danger {
+    border-color: var(--nx-danger) !important;
+}
+html[data-bs-theme="dark"] .border-success {
+    border-color: var(--nx-success) !important;
+}
+
+/* --- 表格（函数市场 / 帮助页 / 查询结果） --- */
+html[data-bs-theme="dark"] .table {
+    --bs-table-bg: transparent;
+    --bs-table-color: var(--nx-text);
+    --bs-table-border-color: var(--nx-border);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .table > :not(caption) > * > * {
+    color: var(--nx-text);
+    border-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .table thead th {
+    background: var(--nx-surface-2) !important;
+    color: var(--nx-text-2) !important;
+    border-bottom-color: var(--nx-border) !important;
+}
+html[data-bs-theme="dark"] .table-hover tbody tr:hover {
+    --bs-table-hover-bg: var(--nx-hover);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .table-hover tbody tr.selected {
+    background-color: var(--nx-primary-bg) !important;
+}
+
+/* --- 列表组 --- */
+html[data-bs-theme="dark"] .list-group {
+    --bs-list-group-bg: var(--nx-surface);
+    --bs-list-group-color: var(--nx-text);
+    --bs-list-group-border-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .list-group-item {
+    background-color: var(--nx-surface);
+    color: var(--nx-text);
+    border-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .list-group-item-action:hover,
+html[data-bs-theme="dark"] .list-group-item-action:focus {
+    background-color: var(--nx-hover);
+    color: var(--nx-text);
+}
+
+/* --- 卡片 --- */
+html[data-bs-theme="dark"] .card {
+    --bs-card-bg: var(--nx-surface);
+    --bs-card-color: var(--nx-text);
+    --bs-card-border-color: var(--nx-border);
+    background-color: var(--nx-surface);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .card-header,
+html[data-bs-theme="dark"] .card-footer {
+    background-color: transparent;
+    border-color: var(--nx-border);
+}
+
+/* --- 折叠面板（工具权限侧边栏用 accordion） --- */
+html[data-bs-theme="dark"] .accordion {
+    --bs-accordion-bg: var(--nx-surface);
+    --bs-accordion-color: var(--nx-text);
+    --bs-accordion-border-color: var(--nx-border);
+    --bs-accordion-btn-color: var(--nx-text);
+    --bs-accordion-btn-bg: var(--nx-surface);
+    --bs-accordion-active-bg: var(--nx-surface-2);
+    --bs-accordion-active-color: var(--nx-text);
+    --bs-accordion-btn-focus-box-shadow: none;
+}
+html[data-bs-theme="dark"] .accordion-item {
+    background-color: var(--nx-surface);
+    border-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .accordion-button {
+    background-color: var(--nx-surface);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .accordion-button:not(.collapsed) {
+    background-color: var(--nx-surface-2);
+    color: var(--nx-text);
+}
+
+/* --- 标签页 --- */
+html[data-bs-theme="dark"] .nav-tabs {
+    border-bottom-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .nav-tabs .nav-link {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .nav-tabs .nav-link:hover {
+    color: var(--nx-text);
+    background-color: var(--nx-hover);
+    border-color: transparent;
+}
+html[data-bs-theme="dark"] .nav-tabs .nav-link.active {
+    color: var(--nx-primary);
+    background-color: var(--nx-surface);
+    border-color: var(--nx-border) var(--nx-border) var(--nx-surface);
+}
+/* style.css 里 .tab-content { background:#fff } */
+html[data-bs-theme="dark"] .tab-content {
+    background-color: var(--nx-surface);
+}
+html[data-bs-theme="dark"] hr {
+    border-color: var(--nx-border);
+}
+
+/* ============================================================
+   D. 模型视图页
+   ============================================================ */
+
+/* 左侧树面板 */
+html[data-bs-theme="dark"] #model-left-panel {
+    background-color: var(--nx-surface-2) !important;
+    border-right-color: var(--nx-border) !important;
+}
+html[data-bs-theme="dark"] #model-tree-container {
+    background-color: var(--nx-surface) !important;
+    color: var(--nx-text);
+}
+
+/* 树 / 属性面板里的输入框前缀（input-group-text.bg-light） */
+html[data-bs-theme="dark"] .input-group-text {
+    background-color: var(--nx-surface-2) !important;
+    border-color: var(--nx-border) !important;
+    color: var(--nx-text-muted) !important;
+}
+
+/* --- 树形控件 --- */
+html[data-bs-theme="dark"] .tree-toggler {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .tree-toggler:hover {
+    background-color: var(--nx-hover);
+}
+html[data-bs-theme="dark"] .tree-folder-toggler:hover {
+    background-color: var(--nx-hover);
+}
+/* 表头被 JS 选中时会写内联 background-color:#e7f1ff，必须 !important 覆盖 */
+html[data-bs-theme="dark"] #model-tree-container .tree-toggler[style*="background-color"] {
+    background-color: var(--nx-primary-bg) !important;
+    color: var(--nx-primary) !important;
+}
+html[data-bs-theme="dark"] .tree-item {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .tree-item:hover {
+    background-color: var(--nx-hover);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .tree-item.active {
+    background-color: var(--nx-primary-bg);
+    border-left-color: var(--nx-primary);
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .tree-item.tree-selected {
+    background-color: var(--nx-primary-bg-2);
+    border-left-color: var(--nx-primary);
+    color: var(--nx-primary);
+}
+/* 拖放目标高亮（原本是浅绿底） */
+html[data-bs-theme="dark"] .tree-folder-toggler.tree-drop-target,
+html[data-bs-theme="dark"] .tree-toggler.tree-drop-target {
+    background-color: rgba(76, 201, 138, 0.18) !important;
+    outline-color: var(--nx-success);
+}
+/* 度量值可拖入的 DAX 输入框高亮 */
+html[data-bs-theme="dark"] .dax-drop-target {
+    background-color: var(--nx-primary-bg) !important;
+    outline-color: var(--nx-primary);
+}
+/* 图标配色 */
+html[data-bs-theme="dark"] .icon-table {
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .icon-measure {
+    color: var(--nx-warning);
+}
+html[data-bs-theme="dark"] .icon-column {
+    color: var(--nx-text-faint);
+}
+
+/* 左右分栏拖拽条 */
+html[data-bs-theme="dark"] .splitter {
+    background: var(--nx-surface-3);
+}
+html[data-bs-theme="dark"] .splitter:hover,
+html[data-bs-theme="dark"] .splitter.active {
+    background: var(--nx-primary);
+}
+
+/* --- 属性面板（概览 tab） --- */
+html[data-bs-theme="dark"] #prop-desc,
+html[data-bs-theme="dark"] #prop-folder,
+html[data-bs-theme="dark"] #prop-format {
+    background-color: var(--nx-surface-2) !important;
+    border-color: var(--nx-border) !important;
+    color: var(--nx-text);
+}
+/* DAX 表达式区（概览 tab 的只读展示 + 编辑框 / 新增度量值 / DAX 查询编辑器）
+   —— 2026-11-12 按用户反馈调整：夜间那一块浅色太突兀，改为融入面板深色。
+
+   1) 只读展示 #prop-expr 与同面板的 #prop-desc / #prop-folder / #prop-format 一致，
+      走 --nx-surface-2 深底 + --nx-text 亮字。但 model_funcs.js 是
+      applyDaxHighlight(el, txt, 'light') 渲染的，容器带 .dax-hl-light，
+      token 是深灰字（#333333 等），只换底色就会「深灰压深底」看不清。
+      故下面用 ID 特异性把 #prop-expr 内的 .tok-* 重映射为 style.css 里已有的
+      DAX.xshd Dark 组（与 .dax-hl-dark 同值）——纯 CSS、零 JS 改动、白天零影响，
+      也无需处理主题切换时重新高亮。
+   2) 三个可编辑框是 overlay 高亮方案：上层 textarea 由 style.css 的 .dax-hl-input
+      置为 transparent（只留光标），下层 .dax-hl-backdrop 才是真正的底 + 彩色文字。
+      2026-11-20 按用户反馈改判：原先编辑区保持浅色 #f8f9fa（浅色编辑岛），但双击
+      编辑时白底、Ctrl+S 收起后变成深底预览，一夜之间两套配色来回跳，反而更扎眼。
+      现在编辑区也走深色：backdrop 换成 --nx-surface-2，token 用 Dark 组（见下方
+      .dax-hl-backdrop.dax-hl-light 的重映射）；这里的 textarea 必须继续
+      transparent，否则不透明底会盖住下层高亮层。
+   3) #prop-desc-edit 是纯文本、无 overlay，照常深色化。 */
+html[data-bs-theme="dark"] #prop-expr {
+    background-color: var(--nx-surface-2) !important;
+    border-color: var(--nx-border) !important;
+    color: var(--nx-text) !important;        /* 未被 token 包裹的裸词 / 空格 / 标点 */
+}
+/* 深底上的 DAX token：与 style.css 的 .dax-hl-dark（DAX.xshd Dark 组）同值。
+   括号 #636363 在 --nx-surface-2 上对比度偏低，单独提亮到 --nx-text-muted。 */
+html[data-bs-theme="dark"] #prop-expr .tok-comment    { color: #86C573; }
+html[data-bs-theme="dark"] #prop-expr .tok-string     { color: #E44444; }
+html[data-bs-theme="dark"] #prop-expr .tok-identifier { color: #FFFFFF; }
+html[data-bs-theme="dark"] #prop-expr .tok-operator   { color: #FFFFFF; }
+html[data-bs-theme="dark"] #prop-expr .tok-parameter  { color: #DECD06; }
+html[data-bs-theme="dark"] #prop-expr .tok-function   { color: #0095FF; }
+html[data-bs-theme="dark"] #prop-expr .tok-kword      { color: #0095FF; font-weight: bold; }
+html[data-bs-theme="dark"] #prop-expr .tok-number     { color: #EE7F18; }
+html[data-bs-theme="dark"] #prop-expr .tok-paren      { color: var(--nx-text-muted); }
+html[data-bs-theme="dark"] #prop-expr .tok-xmla       { color: #808080; font-style: italic; }
+html[data-bs-theme="dark"] #prop-expr-edit,
+html[data-bs-theme="dark"] #new-measure-expr,
+html[data-bs-theme="dark"] #dax-query-input {
+    background-color: transparent !important;   /* 露出下层 backdrop 的底色与彩色 token */
+    color: transparent !important;               /* 同 .dax-hl-input：只保留光标 */
+    caret-color: var(--nx-text);                 /* ID 特异性高于 .dax-hl-input，这里也得跟着换亮色 */
+    border-color: var(--nx-border-strong) !important;
+}
+/* 纯文本编辑框（无高亮 overlay），照常深色化 */
+html[data-bs-theme="dark"] #prop-desc-edit {
+    background-color: var(--nx-surface-2) !important;
+    color: var(--nx-text) !important;
+    border-color: var(--nx-border) !important;
+}
+/* overlay 编辑器的「真正底色」在 .dax-hl-backdrop（style.css 里写死 #f8f9fa + .dax-hl-light 深灰 token）。
+   夜间把底与 token 一起换成 Dark 组，编辑态与只读态 #prop-expr 才是同一套观感。
+   白天零影响：所有规则都以 html[data-bs-theme="dark"] 开头。 */
+html[data-bs-theme="dark"] .dax-hl-backdrop {
+    background: var(--nx-surface-2);
+    color: var(--nx-text);
+}
+/* token 值与 style.css 的 .dax-hl-dark 一致；括号单独提亮（#636363 在深底上对比度不足） */
+html[data-bs-theme="dark"] .dax-hl-backdrop.dax-hl-light .tok-comment    { color: #86C573; }
+html[data-bs-theme="dark"] .dax-hl-backdrop.dax-hl-light .tok-string     { color: #E44444; }
+html[data-bs-theme="dark"] .dax-hl-backdrop.dax-hl-light .tok-identifier { color: #FFFFFF; }
+html[data-bs-theme="dark"] .dax-hl-backdrop.dax-hl-light .tok-operator   { color: #FFFFFF; }
+html[data-bs-theme="dark"] .dax-hl-backdrop.dax-hl-light .tok-parameter  { color: #DECD06; }
+html[data-bs-theme="dark"] .dax-hl-backdrop.dax-hl-light .tok-function   { color: #0095FF; }
+html[data-bs-theme="dark"] .dax-hl-backdrop.dax-hl-light .tok-kword      { color: #0095FF; font-weight: bold; }
+html[data-bs-theme="dark"] .dax-hl-backdrop.dax-hl-light .tok-number     { color: #EE7F18; }
+html[data-bs-theme="dark"] .dax-hl-backdrop.dax-hl-light .tok-paren      { color: var(--nx-text-muted); }
+html[data-bs-theme="dark"] .dax-hl-backdrop.dax-hl-light .tok-xmla       { color: #808080; font-style: italic; }
+/* 光标：style.css 的 .dax-hl-input 是 #212529（浅底上的深光标），深底上要反过来 */
+html[data-bs-theme="dark"] .dax-hl-input {
+    caret-color: var(--nx-text);
+}
+
+/* --- 血缘图 --- */
+html[data-bs-theme="dark"] #lineage-scroll-area {
+    background-color: var(--nx-surface);
+    /* 点阵背景：原 #e9ecef 点 → 深色边框色 */
+    background-image: radial-gradient(var(--nx-border) 1px, transparent 1px);
+}
+/* 深色底上原本 brightness(0.9) 的悬停会越变越暗，改为提亮 */
+html[data-bs-theme="dark"] #mermaid-container .node:hover {
+    filter: brightness(1.15) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.55));
+}
+
+/* Mermaid 血缘图节点配色。
+   后端 pbip.py/tom_handler.py 的 _render_lineage_mermaid 用 classDef 写死了浅色
+   （target #e7f1ff / normal #ffffff / columnnode #fef9e7），mermaid 会把它们编译成
+   svg 内联 <style> 里的 `#mermaid-xxx .target>*{fill:...!important}`。
+   这里必须用「更高特异性的 !important」才能压过去（多一个 id + 两个类）。 */
+html[data-bs-theme="dark"] #mermaid-container .node.target > rect,
+html[data-bs-theme="dark"] #mermaid-container .node.target > path,
+html[data-bs-theme="dark"] #mermaid-container .node.target > polygon,
+html[data-bs-theme="dark"] #mermaid-container .node.target > circle,
+html[data-bs-theme="dark"] #mermaid-container .node.target > ellipse {
+    fill: var(--nx-primary-bg-2) !important;
+    stroke: var(--nx-primary) !important;
+}
+html[data-bs-theme="dark"] #mermaid-container .node.normal > rect,
+html[data-bs-theme="dark"] #mermaid-container .node.normal > path,
+html[data-bs-theme="dark"] #mermaid-container .node.normal > polygon,
+html[data-bs-theme="dark"] #mermaid-container .node.normal > circle,
+html[data-bs-theme="dark"] #mermaid-container .node.normal > ellipse {
+    fill: var(--nx-surface-2) !important;
+    stroke: var(--nx-border-strong) !important;
+}
+/* 列节点：浅色下是暖黄（#fef9e7），深色下改成低饱和紫，避免大片黄色（用户明确不喜欢黄/橙） */
+html[data-bs-theme="dark"] #mermaid-container .node.columnnode > rect,
+html[data-bs-theme="dark"] #mermaid-container .node.columnnode > path,
+html[data-bs-theme="dark"] #mermaid-container .node.columnnode > polygon,
+html[data-bs-theme="dark"] #mermaid-container .node.columnnode > circle,
+html[data-bs-theme="dark"] #mermaid-container .node.columnnode > ellipse {
+    fill: #2a2438 !important;
+    stroke: #8b7ab8 !important;
+}
+html[data-bs-theme="dark"] #mermaid-container .node.target .nodeLabel,
+html[data-bs-theme="dark"] #mermaid-container .node.target span,
+html[data-bs-theme="dark"] #mermaid-container .node.target p {
+    color: var(--nx-text) !important;
+    fill: var(--nx-text) !important;
+}
+html[data-bs-theme="dark"] #mermaid-container .node.normal .nodeLabel,
+html[data-bs-theme="dark"] #mermaid-container .node.normal span,
+html[data-bs-theme="dark"] #mermaid-container .node.normal p {
+    color: var(--nx-text) !important;
+    fill: var(--nx-text) !important;
+}
+html[data-bs-theme="dark"] #mermaid-container .node.columnnode .nodeLabel,
+html[data-bs-theme="dark"] #mermaid-container .node.columnnode span,
+html[data-bs-theme="dark"] #mermaid-container .node.columnnode p {
+    color: #d8cff0 !important;
+    fill: #d8cff0 !important;
+}
+/* 子图（按显示文件夹分组）底色：mermaid 由 themeVariables 推导出暖棕，改成中性深色 */
+html[data-bs-theme="dark"] #mermaid-container .cluster rect {
+    fill: var(--nx-surface) !important;
+    stroke: var(--nx-border) !important;
+}
+html[data-bs-theme="dark"] #mermaid-container .cluster-label text,
+html[data-bs-theme="dark"] #mermaid-container .cluster-label span,
+html[data-bs-theme="dark"] #mermaid-container .cluster span {
+    fill: var(--nx-text-2) !important;
+    color: var(--nx-text-2) !important;
+}
+html[data-bs-theme="dark"] .lineage-ctx-menu {
+    background: var(--nx-surface);
+    border-color: var(--nx-border);
+    box-shadow: var(--nx-shadow);
+}
+html[data-bs-theme="dark"] .lineage-ctx-item {
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .lineage-ctx-item:hover {
+    background: var(--nx-hover);
+}
+html[data-bs-theme="dark"] .lineage-ctx-item i {
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .lineage-ctx-desc {
+    color: var(--nx-text-2);
+    border-bottom-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .lineage-tooltip {
+    background: var(--nx-surface);
+    border-color: var(--nx-border);
+    border-top-color: var(--nx-primary);
+    color: var(--nx-text);
+    box-shadow: var(--nx-shadow);
+}
+html[data-bs-theme="dark"] .lineage-tooltip .lt-head {
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .lineage-tooltip .lt-sub {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .lineage-tooltip .lt-label {
+    background: var(--nx-primary);
+    color: #fff;
+}
+html[data-bs-theme="dark"] .lineage-tooltip .lt-desc {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .lineage-tooltip .lt-code {
+    background: var(--nx-code-bg);
+    border-color: var(--nx-code-border);
+    color: var(--nx-text);
+}
+
+/* DAX 查询结果网格（index.html 头部内联 <style> 定义） */
+html[data-bs-theme="dark"] .dax-query-grid {
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .dax-query-grid th {
+    border-bottom-color: var(--nx-border-strong) !important;
+}
+html[data-bs-theme="dark"] .dax-query-grid tbody tr:nth-of-type(odd) {
+    background-color: var(--nx-surface-2) !important;
+}
+html[data-bs-theme="dark"] .dax-query-grid tbody tr:hover {
+    background-color: var(--nx-primary-bg) !important;
+}
+
+/* ============================================================
+   E. 案例看板 / 函数市场 / 精选文章 / 关于 / 帮助
+   ============================================================ */
+
+/* 精选文章 / 关于页的滚动容器（index.html 里内联 background-color:#f8f9fa） */
+html[data-bs-theme="dark"] #page-articles .flex-grow-1[style*="#f8f9fa"],
+html[data-bs-theme="dark"] #page-about .flex-grow-1[style*="#f8f9fa"] {
+    background-color: var(--nx-bg) !important;
+}
+/* 帮助页的 .help-wrap 由页内 <style> 设成 #f8f9fa */
+html[data-bs-theme="dark"] .help-wrap {
+    background: var(--nx-bg) !important;
+}
+
+/* --- 文章卡片 --- */
+html[data-bs-theme="dark"] .article-card {
+    background: var(--nx-surface);
+    border-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .article-card:hover {
+    border-color: var(--nx-primary);
+    box-shadow: var(--nx-shadow-sm);
+}
+html[data-bs-theme="dark"] .article-cover {
+    background-color: var(--nx-surface-3);
+}
+html[data-bs-theme="dark"] .article-new-badge {
+    background-color: var(--nx-danger);
+    color: #fff;
+    box-shadow: var(--nx-shadow-sm);
+}
+html[data-bs-theme="dark"] .article-date {
+    color: var(--nx-text-faint);
+}
+html[data-bs-theme="dark"] .hover-shadow:hover {
+    box-shadow: var(--nx-shadow) !important;
+}
+
+/* --- 函数市场 --- */
+html[data-bs-theme="dark"] .store-toolbar,
+html[data-bs-theme="dark"] .store-list-panel,
+html[data-bs-theme="dark"] .store-detail-panel,
+html[data-bs-theme="dark"] .store-actions {
+    background: var(--nx-surface);
+    border-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .detail-header {
+    background: var(--nx-surface-2);
+    border-bottom-color: var(--nx-border);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .detail-body {
+    color: var(--nx-text);
+}
+/* 详情面板里的「函数列表」折叠卡（style.css 里 .fn-* 全是硬编码浅色） */
+html[data-bs-theme="dark"] .fn-section-title {
+    color: var(--nx-text-2);
+    border-bottom-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .fn-card {
+    background: var(--nx-surface-2);
+    border-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .fn-card-header {
+    background: var(--nx-surface-3);
+}
+html[data-bs-theme="dark"] .fn-card-header:hover {
+    background: var(--nx-hover);
+}
+html[data-bs-theme="dark"] .fn-card-body {
+    background: var(--nx-surface);
+    border-top-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .fn-name {
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .fn-caret,
+html[data-bs-theme="dark"] .fn-sig-inline {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .fn-doc {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .fn-code {
+    background: var(--nx-code-bg);
+    color: var(--nx-text);
+}
+
+/* --- Markdown 内容（函数详情 / 预览弹窗） --- */
+html[data-bs-theme="dark"] .markdown-content {
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .markdown-content h1,
+html[data-bs-theme="dark"] .markdown-content h2,
+html[data-bs-theme="dark"] .markdown-content h3,
+html[data-bs-theme="dark"] .markdown-content h4 {
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .markdown-content hr {
+    border-top-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .markdown-content code {
+    background: var(--nx-code-bg);
+    color: var(--bs-code-color);
+}
+html[data-bs-theme="dark"] .markdown-content pre {
+    background: var(--nx-code-bg);
+    color: var(--nx-text);
+    border: 1px solid var(--nx-code-border);
+}
+html[data-bs-theme="dark"] .markdown-content pre code {
+    background: transparent;
+    color: inherit;
+}
+html[data-bs-theme="dark"] .markdown-content blockquote {
+    border-left-color: var(--nx-border-strong);
+    color: var(--nx-text-muted);
+}
+
+/* --- 案例看板页签 --- */
+html[data-bs-theme="dark"] #dashboard-tabs .nav-link {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] #dashboard-tabs .nav-link:hover {
+    color: var(--nx-primary);
+    background-color: var(--nx-hover);
+}
+html[data-bs-theme="dark"] #dashboard-tabs .nav-link.active {
+    color: var(--nx-primary);
+    background-color: var(--nx-surface);
+    border-bottom-color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .table-container {
+    background: transparent;
+}
+
+/* --- 帮助页细节（页内 <style> 用 --bs-* 变量，这里补齐仍偏亮的部分） --- */
+html[data-bs-theme="dark"] #page-help .kbd-key {
+    background-color: var(--nx-surface-2);
+    border-color: var(--nx-border);
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] #page-help .help-tip {
+    background-color: var(--nx-surface-2);
+    border-color: var(--nx-border);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] #page-help .help-scroll::-webkit-scrollbar-thumb {
+    background: var(--nx-surface-3);
+    border-color: var(--nx-bg);
+}
+html[data-bs-theme="dark"] #page-help table {
+    --bs-table-bg: transparent;
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] #page-help code {
+    color: var(--bs-code-color);
+}
+
+/* ============================================================
+   F. 弹层与浮层
+   ============================================================ */
+
+/* --- Modal --- */
+html[data-bs-theme="dark"] .modal-content {
+    background-color: var(--nx-surface) !important;
+    color: var(--nx-text);
+    border-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .modal-header,
+html[data-bs-theme="dark"] .modal-footer {
+    border-color: var(--nx-border);
+}
+/* 预览弹窗顶部描述区（内联 background:#fcfcfc） */
+html[data-bs-theme="dark"] #previewDescriptionContainer {
+    background-color: var(--nx-surface-2) !important;
+    border-bottom-color: var(--nx-border) !important;
+}
+
+/* --- Offcanvas（工具权限面板） --- */
+html[data-bs-theme="dark"] .offcanvas {
+    background-color: var(--nx-surface);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .offcanvas-header {
+    border-bottom-color: var(--nx-border) !important;
+}
+
+/* --- 下拉菜单 --- */
+html[data-bs-theme="dark"] .dropdown-menu {
+    background-color: var(--nx-surface);
+    border-color: var(--nx-border);
+    box-shadow: var(--nx-shadow);
+}
+html[data-bs-theme="dark"] .dropdown-item {
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .dropdown-item:hover,
+html[data-bs-theme="dark"] .dropdown-item:focus {
+    background-color: var(--nx-hover);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .dropdown-item.active,
+html[data-bs-theme="dark"] .dropdown-item:active {
+    background-color: var(--nx-primary-bg);
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .dropdown-divider {
+    border-top-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .dropdown-header {
+    color: var(--nx-text-muted);
+}
+
+/* --- 轻量 toast（style.css 里是深灰半透明，深色下换成分层面板色） --- */
+html[data-bs-theme="dark"] .nexus-toast {
+    background: var(--nx-surface-3);
+    color: var(--nx-text);
+    border: 1px solid var(--nx-border);
+    box-shadow: var(--nx-shadow);
+}
+
+/* --- Tooltip / Popover（用 Bootstrap 自定义属性统一改） --- */
+html[data-bs-theme="dark"] .tooltip {
+    --bs-tooltip-bg: var(--nx-surface-3);
+    --bs-tooltip-color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .tooltip-inner {
+    background-color: var(--nx-surface-3);
+    color: var(--nx-text);
+    border: 1px solid var(--nx-border);
+}
+html[data-bs-theme="dark"] .popover {
+    --bs-popover-bg: var(--nx-surface);
+    --bs-popover-border-color: var(--nx-border);
+    --bs-popover-header-bg: var(--nx-surface-2);
+    --bs-popover-header-color: var(--nx-text);
+    --bs-popover-body-color: var(--nx-text);
+}
+
+/* --- 工具执行审批弹窗 --- */
+html[data-bs-theme="dark"] .tool-approval-modal {
+    background-color: var(--nx-surface);
+}
+html[data-bs-theme="dark"] .tool-approval-toolname {
+    background-color: var(--nx-primary-bg) !important;
+    border-color: var(--nx-primary) !important;
+    color: var(--nx-primary) !important;
+}
+html[data-bs-theme="dark"] .tool-approval-args-wrap {
+    background-color: var(--nx-surface-2);
+    border-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .tool-approval-args {
+    background-color: var(--nx-code-bg);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .tool-approval-remember {
+    background-color: var(--nx-surface-2);
+    border-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .tool-approval-remember:hover {
+    background-color: var(--nx-primary-bg);
+    border-color: var(--nx-primary);
+}
+
+/* ============================================================
+   G. 表单控件
+   ============================================================ */
+
+html[data-bs-theme="dark"] .form-control,
+html[data-bs-theme="dark"] .form-select {
+    background-color: var(--nx-surface-2);
+    border-color: var(--nx-border);
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .form-control:focus,
+html[data-bs-theme="dark"] .form-select:focus {
+    background-color: var(--nx-surface-2);
+    border-color: var(--nx-primary);
+    color: var(--nx-text);
+    box-shadow: 0 0 0 0.2rem var(--nx-primary-bg);
+}
+html[data-bs-theme="dark"] .form-control::placeholder {
+    color: var(--nx-text-faint);
+}
+html[data-bs-theme="dark"] .form-control:disabled,
+html[data-bs-theme="dark"] .form-select:disabled {
+    background-color: var(--nx-surface-3);
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .form-check-input {
+    background-color: var(--nx-surface-2);
+    border-color: var(--nx-border-strong);
+}
+html[data-bs-theme="dark"] .form-check-input:checked {
+    background-color: var(--nx-primary);
+    border-color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .form-switch .form-check-input:not(:checked) {
+    background-color: var(--nx-surface-3);
+}
+html[data-bs-theme="dark"] .form-label {
+    color: var(--nx-text-2);
+}
+
+/* 滑块（.form-range）—— style.css 里 track 用 #d1d5db、thumb 用深灰+白边，
+   深色底上白边过于刺眼，这里换成令牌色 */
+html[data-bs-theme="dark"] .form-range::-webkit-slider-runnable-track {
+    background: var(--nx-border-strong);
+}
+html[data-bs-theme="dark"] .form-range::-moz-range-track {
+    background: var(--nx-border-strong);
+}
+html[data-bs-theme="dark"] .form-range::-webkit-slider-thumb {
+    background: var(--nx-text-muted);
+    border-color: var(--nx-surface);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+html[data-bs-theme="dark"] .form-range::-moz-range-thumb {
+    background: var(--nx-text-muted);
+    border-color: var(--nx-surface);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+html[data-bs-theme="dark"] .form-range:focus::-webkit-slider-thumb {
+    box-shadow: 0 0 0 3px var(--nx-primary-bg);
+}
+html[data-bs-theme="dark"] .form-range:focus::-moz-range-thumb {
+    box-shadow: 0 0 0 3px var(--nx-primary-bg);
+}
+html[data-bs-theme="dark"] .form-range:disabled::-webkit-slider-thumb {
+    background: var(--nx-text-faint);
+}
+html[data-bs-theme="dark"] .form-range:disabled::-moz-range-thumb {
+    background: var(--nx-text-faint);
+}
+
+/* ============================================================
+   H. 杂项
+   ============================================================ */
+
+/* --- 技能卡 --- */
+html[data-bs-theme="dark"] .skill-card {
+    background-color: var(--nx-surface);
+    border-left-color: var(--nx-primary) !important;
+}
+html[data-bs-theme="dark"] .skill-card:hover {
+    box-shadow: 0 0.25rem 0.75rem rgba(77, 148, 255, 0.28) !important;
+}
+
+/* --- 批量替换规则行（.batch-rule-item 内联 white 底 + #dee2e6 边框） --- */
+html[data-bs-theme="dark"] .batch-rule-item {
+    background: var(--nx-surface) !important;
+    border-color: var(--nx-border) !important;
+}
+html[data-bs-theme="dark"] #batch-rules-container .batch-rule-item {
+    background: var(--nx-surface) !important;
+    border-color: var(--nx-border) !important;
+    border-left-color: var(--nx-primary) !important;
+}
+html[data-bs-theme="dark"] #batch-rules-container .batch-rule-item:hover {
+    background: var(--nx-surface-2) !important;
+    box-shadow: var(--nx-shadow-sm);
+}
+html[data-bs-theme="dark"] .batch-rule-item .rule-arrow {
+    color: var(--nx-text-faint);
+}
+html[data-bs-theme="dark"] .batch-add-btn {
+    border-color: var(--nx-primary) !important;
+    color: var(--nx-primary) !important;
+}
+html[data-bs-theme="dark"] .batch-add-btn:hover {
+    background: var(--nx-primary-bg) !important;
+}
+
+/* --- 查询生成器（query_builder） --- */
+html[data-bs-theme="dark"] .qb-zone {
+    background: var(--nx-surface);
+    border-color: var(--nx-border-strong);
+}
+html[data-bs-theme="dark"] .qb-zone.qb-drag {
+    background: var(--nx-primary-bg);
+    border-color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .qb-empty {
+    color: var(--nx-text-faint);
+}
+html[data-bs-theme="dark"] .qb-chip,
+html[data-bs-theme="dark"] .qb-filter-chip,
+html[data-bs-theme="dark"] .qb-order-chip {
+    background: var(--nx-primary-bg);
+    border-color: var(--nx-border-strong);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .qb-chip-meas {
+    background: rgba(76, 201, 138, 0.16);
+    border-color: rgba(76, 201, 138, 0.45);
+}
+html[data-bs-theme="dark"] .qb-chip-ref {
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .qb-chip-x {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .qb-chip-x:hover {
+    color: var(--nx-danger);
+    background: rgba(241, 107, 120, 0.16);
+}
+html[data-bs-theme="dark"] .qb-order-chip .qb-dir-btn {
+    background: var(--nx-surface-2);
+    border-color: var(--nx-border-strong);
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .qb-order-chip .qb-dir-btn.active {
+    background: var(--nx-primary);
+    border-color: var(--nx-primary);
+    color: #fff;
+}
+
+/* --- 时间智能 · 度量值选择器（style.css 尾部 .ti-mm-*，硬编码浅色） --- */
+html[data-bs-theme="dark"] .ti-measure-menu {
+    background-color: var(--nx-surface);
+    border-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .ti-mm-search {
+    background-color: var(--nx-surface);
+    border-bottom-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .ti-mm-search .input-group-text {
+    background-color: var(--nx-surface) !important;
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .ti-mm-search .btn {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .ti-mm-bar {
+    background-color: var(--nx-surface-2);
+    border-bottom-color: var(--nx-border);
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .ti-mm-link {
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .ti-mm-group + .ti-mm-group {
+    border-top-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .ti-mm-group-head {
+    background-color: var(--nx-surface);
+}
+html[data-bs-theme="dark"] .ti-mm-group-name {
+    color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .ti-mm-caret {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .ti-mm-folder {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .ti-mm-badge {
+    background-color: var(--nx-surface-3);
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .ti-mm-badge.ti-mm-badge-on {
+    background-color: var(--nx-primary);
+    color: #fff;
+}
+html[data-bs-theme="dark"] .ti-mm-item-name {
+    color: var(--nx-text-2);
+}
+html[data-bs-theme="dark"] .ti-mm-item:hover .ti-mm-item-name {
+    color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .ti-mm-empty {
+    color: var(--nx-text-muted);
+}
+
+/* --- DAX 编辑器查找 / 替换面板（.dax-find-panel） --- */
+html[data-bs-theme="dark"] .dax-find-panel {
+    background-color: var(--nx-surface);
+    border-color: var(--nx-border-strong);
+    color: var(--nx-text);
+    box-shadow: var(--nx-shadow);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-head {
+    border-bottom-color: var(--nx-border);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-close,
+html[data-bs-theme="dark"] .dax-find-panel .fp-status {
+    color: var(--nx-text-muted);
+}
+html[data-bs-theme="dark"] .dax-find-panel .fp-opts {
+    color: var(--nx-text-2);
+}
+
+/* --- 补全项里「所属表」次级文字（仅调色，不动布局） --- */
+html[data-bs-theme="dark"] .dax-ac-table-inline {
+    color: var(--nx-text-faint);
+}
+
+/* --- 品牌 Logo 夜间适配 ---------------------------------------------------
+   logo.svg 的文字/路径是 fill:#333333（深灰），在夜间深底上几乎看不见。
+   用 invert 把深灰翻成浅色，再用 hue-rotate(180deg) 把三个半透明品牌圆环
+   （浅蓝/紫/浅红）的色相转回原来的视觉区间，最后略微提亮并加饱和避免发灰。
+   仅影响夜间模式，白天完全不变。 */
+html[data-bs-theme="dark"] #sidebar-logo,
+html[data-bs-theme="dark"] #about-logo {
+    filter: invert(1) hue-rotate(180deg) brightness(1.1) saturate(1.05);
+}

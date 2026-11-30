@@ -1,0 +1,102 @@
+//! 应用共享状态：配置缓存、HTTP 客户端、PBI 连接、流式对话控制。
+
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
+
+use serde_json::Value;
+
+use crate::core::config::Config;
+
+pub struct AppState {
+    pub config: Mutex<Config>,
+    pub http: reqwest::Client,
+    /// 已构建的聊天客户端缓存：profile_id -> 客户端配置快照
+    pub chat_clients: Mutex<HashMap<String, Value>>,
+    /// 已连接的 Power BI 本地实例
+    pub pbi: Mutex<Option<Value>>,
+    /// 递增的对话代数，用于取消旧流
+    pub chat_generation: AtomicU64,
+    /// 最近一次「停止生成」请求针对的代数；>= 该代数的流在下一次读取时中止
+    pub abort_generation: AtomicU64,
+    /// 最近一次自诊断结果缓存
+    pub last_self_check: Mutex<Option<Value>>,
+    /// 会话 token 用量累计（conv_id -> usage）
+    pub token_usage: Mutex<HashMap<String, Value>>,
+    /// 实时模型树缓存（血缘/模型视图共用）：port:catalog -> {tree, saved_at 秒}
+    pub model_tree_cache: Mutex<Option<(String, Value, u64)>>,
+}
+
+/// 独立 HTTP 客户端（自更新等后台请求，不与聊天超时共用）。
+pub fn http_client_checked(timeout_secs: u64) -> Result<reqwest::Client, String> {
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(timeout_secs))
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+impl AppState {
+    pub fn new() -> Result<Self, String> {
+        let config = crate::core::config::load_config();
+        let timeout = crate::core::config::get_i64(&config, "http_timeout", 600).max(1) as u64;
+        // 远端 LLM 走系统代理（用户本机 7897）；NO_PROXY 补 localhost 兜底，
+        // 防止代理把 PBI 本地请求也劫持（XMLA 客户端已单独 no_proxy）。
+        let existing_noproxy = std::env::var("NO_PROXY").unwrap_or_default();
+        if !existing_noproxy.to_lowercase().contains("localhost") {
+            std::env::set_var(
+                "NO_PROXY",
+                if existing_noproxy.is_empty() {
+                    "localhost,127.0.0.1".to_string()
+                } else {
+                    format!("{existing_noproxy},localhost,127.0.0.1")
+                },
+            );
+        }
+        // reqwest 0.12 默认不读取系统代理；显式构造才能在需要代理的机器上
+        // （如本机 HTTPS_PROXY=127.0.0.1:7897）连通 Agnes / 远程 LLM。
+        // NO_PROXY 已在上文补好 localhost，库会自动遵守。
+        let mut builder =
+            reqwest::Client::builder().timeout(std::time::Duration::from_secs(timeout));
+        for key in [
+            "HTTPS_PROXY",
+            "https_proxy",
+            "HTTP_PROXY",
+            "http_proxy",
+            "ALL_PROXY",
+            "all_proxy",
+        ] {
+            if let Ok(v) = std::env::var(key) {
+                if v.trim().is_empty() {
+                    continue;
+                }
+                if let Ok(proxy) = reqwest::Proxy::all(v.trim()) {
+                    builder = builder.proxy(proxy);
+                }
+                break;
+            }
+        }
+        let http = builder.build().map_err(|e| e.to_string())?;
+        Ok(Self {
+            config: Mutex::new(config),
+            http,
+            chat_clients: Mutex::new(HashMap::new()),
+            pbi: Mutex::new(None),
+            chat_generation: AtomicU64::new(0),
+            abort_generation: AtomicU64::new(0),
+            last_self_check: Mutex::new(None),
+            token_usage: Mutex::new(HashMap::new()),
+            model_tree_cache: Mutex::new(None),
+        })
+    }
+
+    pub fn snapshot_config(&self) -> Config {
+        self.config
+            .lock()
+            .map(|c| c.clone())
+            .unwrap_or_else(|_| crate::core::config::defaults())
+    }
+
+    pub fn next_generation(&self) -> u64 {
+        self.chat_generation.fetch_add(1, Ordering::SeqCst) + 1
+    }
+}

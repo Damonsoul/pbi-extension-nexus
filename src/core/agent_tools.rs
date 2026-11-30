@@ -1,0 +1,1189 @@
+//! Agent 工具调度：把已移植的本地能力暴露为 OpenAI function-calling 工具。
+//! 前端「工具」页的 allowed_tools 决定本次请求携带哪些工具。
+
+use crate::core::{agnes, config as cfgmod, dax_functions, html_charts, pbip, web_search};
+use crate::state::AppState;
+use serde_json::{json, Map, Value};
+
+/// 返回全部工具定义（OpenAI tools 数组）。
+pub fn definitions() -> Vec<Value> {
+    vec![
+        tool(
+            "web_search",
+            "联网搜索，返回标题、链接与摘要",
+            json!({
+                "type":"object",
+                "properties":{"query":{"type":"string","description":"搜索关键词"}},
+                "required":["query"]
+            }),
+        ),
+        tool(
+            "web_fetch",
+            "抓取网页正文",
+            json!({
+                "type":"object",
+                "properties":{"url":{"type":"string"},"offset":{"type":"integer","description":"字符偏移，默认 0"}},
+                "required":["url"]
+            }),
+        ),
+        tool(
+            "pbip_scan",
+            "扫描 PBIP 项目目录结构",
+            json!({
+                "type":"object",
+                "properties":{"path":{"type":"string","description":"PBIP 项目目录"}},
+                "required":["path"]
+            }),
+        ),
+        tool(
+            "agnes_chat",
+            "调用 Agnes AI 文本模型",
+            json!({
+                "type":"object",
+                "properties":{"prompt":{"type":"string"},"system":{"type":"string"}},
+                "required":["prompt"]
+            }),
+        ),
+        tool(
+            "html_themes",
+            "列出可用 HTML 图表主题",
+            json!({
+                "type":"object",
+                "properties":{},
+                "required":[]
+            }),
+        ),
+        tool(
+            "get_model_schema",
+            "获取当前实时模型结构：表、列与度量值",
+            json!({
+                "type":"object","properties":{},"required":[]
+            }),
+        ),
+        tool(
+            "find_table",
+            "按名称查找表并返回列/度量值概况",
+            json!({
+                "type":"object",
+                "properties":{"name":{"type":"string","description":"表名或表名片段"}},
+                "required":["name"]
+            }),
+        ),
+        tool(
+            "find_measure",
+            "按名称查找度量值及其 DAX、格式与文件夹",
+            json!({
+                "type":"object",
+                "properties":{"name":{"type":"string","description":"度量值名或片段"}},
+                "required":["name"]
+            }),
+        ),
+        tool(
+            "search_model",
+            "按关键词搜索表、列与度量值",
+            json!({
+                "type":"object",
+                "properties":{
+                    "query":{"type":"string","description":"搜索关键词"},
+                    "kind":{"type":"string","description":"table|column|measure|all，默认 all"}
+                },
+                "required":["query"]
+            }),
+        ),
+        tool(
+            "execute_dax",
+            "执行 DAX 查询并返回结果（通常以 EVALUATE 开头）",
+            json!({
+                "type":"object",
+                "properties":{"query":{"type":"string","description":"DAX 查询，如 EVALUATE TOPN(5, 'Sales')"}},
+                "required":["query"]
+            }),
+        ),
+        tool(
+            "add_measure",
+            "在语义模型中新增度量值，可指定文件夹与格式",
+            json!({
+                "type":"object",
+                "properties":{
+                    "table":{"type":"string"},
+                    "name":{"type":"string"},
+                    "expression":{"type":"string","description":"DAX 表达式"},
+                    "description":{"type":"string"},
+                    "display_folder":{"type":"string"},
+                    "format_string":{"type":"string"}
+                },
+                "required":["table","name","expression"]
+            }),
+        ),
+        tool(
+            "delete_measure",
+            "删除指定度量值（高危，需用户明确要求）",
+            json!({
+                "type":"object",
+                "properties":{"table_name":{"type":"string"},"measure_name":{"type":"string"}},
+                "required":["table_name","measure_name"]
+            }),
+        ),
+        tool(
+            "delete_table",
+            "删除模型中的表（高危，需用户明确要求）",
+            json!({
+                "type":"object",
+                "properties":{"table_name":{"type":"string"}},
+                "required":["table_name"]
+            }),
+        ),
+        tool(
+            "create_relationship",
+            "创建两表之间的关系（多对一）",
+            json!({
+                "type":"object",
+                "properties":{
+                    "from_table":{"type":"string"},"from_col":{"type":"string"},
+                    "to_table":{"type":"string"},"to_col":{"type":"string"}
+                },
+                "required":["from_table","from_col","to_table","to_col"]
+            }),
+        ),
+        tool(
+            "delete_relationship",
+            "删除两表之间的关系（高危，需用户明确要求）",
+            json!({
+                "type":"object",
+                "properties":{
+                    "from_table":{"type":"string"},"from_col":{"type":"string"},
+                    "to_table":{"type":"string"},"to_col":{"type":"string"}
+                },
+                "required":["from_table","from_col","to_table","to_col"]
+            }),
+        ),
+        tool(
+            "manage_rls_role",
+            "创建或更新行级安全性（RLS）角色",
+            json!({
+                "type":"object",
+                "properties":{
+                    "role_name":{"type":"string"},
+                    "table_name":{"type":"string"},
+                    "dax_filter":{"type":"string"}
+                },
+                "required":["role_name","table_name","dax_filter"]
+            }),
+        ),
+        tool(
+            "add_calculated_table",
+            "创建计算表（如日期表）",
+            json!({
+                "type":"object",
+                "properties":{"table_name":{"type":"string"},"expression":{"type":"string"}},
+                "required":["table_name","expression"]
+            }),
+        ),
+        tool(
+            "format_dax",
+            "使用 daxformatter.com 格式化（美化）DAX 代码",
+            json!({
+                "type":"object",
+                "properties":{
+                    "expression":{"type":"string"},
+                    "short_format":{"type":"boolean","description":"true 时短格式"}
+                },
+                "required":["expression"]
+            }),
+        ),
+        tool(
+            "dax_search_functions",
+            "本地检索 DAX 函数语法、示例与文档",
+            json!({
+                "type":"object",
+                "properties":{"query":{"type":"string"},"limit":{"type":"integer"}},
+                "required":["query"]
+            }),
+        ),
+        tool(
+            "search_library_functions",
+            "在函数库（在线库+本地库）中搜索自定义函数",
+            json!({
+                "type":"object",
+                "properties":{
+                    "query":{"type":"string"},
+                    "scope":{"type":"string","description":"all|online|local，默认 all"},
+                    "limit":{"type":"integer","description":"默认 10"}
+                },
+                "required":["query"]
+            }),
+        ),
+        tool(
+            "install_library_package",
+            "把函数库包安装进当前模型（写入操作）",
+            json!({
+                "type":"object",
+                "properties":{
+                    "package_name":{"type":"string"},
+                    "mode":{"type":"string","description":"auto|online|local，默认 auto"},
+                    "version":{"type":"string","description":"默认最新"}
+                },
+                "required":["package_name"]
+            }),
+        ),
+        tool(
+            "get_library_package_functions",
+            "安装前预览：列出函数包中的全部函数",
+            json!({
+                "type":"object",
+                "properties":{"package_name":{"type":"string"},"mode":{"type":"string"}},
+                "required":["package_name"]
+            }),
+        ),
+        tool(
+            "get_local_library_function",
+            "读取本地库函数的完整 TMDL 定义",
+            json!({
+                "type":"object",
+                "properties":{"package_name":{"type":"string"},"function_name":{"type":"string"}},
+                "required":["package_name","function_name"]
+            }),
+        ),
+        tool(
+            "create_local_library_function",
+            "在本地库新建函数（包不存在时自动创建）",
+            json!({
+                "type":"object",
+                "properties":{
+                    "package_name":{"type":"string"},
+                    "function_tmdl":{"type":"string","description":"完整 TMDL 函数块"},
+                    "description":{"type":"string"},
+                    "tags":{"type":"string","description":"逗号分隔，默认 Local"}
+                },
+                "required":["package_name","function_tmdl"]
+            }),
+        ),
+        tool(
+            "update_local_library_function",
+            "整体替换本地库函数（可顺带改名）",
+            json!({
+                "type":"object",
+                "properties":{"package_name":{"type":"string"},"function_name":{"type":"string"},"function_tmdl":{"type":"string"}},
+                "required":["package_name","function_name","function_tmdl"]
+            }),
+        ),
+        tool(
+            "patch_local_library_function",
+            "按原文片段局部替换本地库函数",
+            json!({
+                "type":"object",
+                "properties":{
+                    "package_name":{"type":"string"},
+                    "function_name":{"type":"string"},
+                    "old_text":{"type":"string","description":"需与原文逐字一致"},
+                    "new_text":{"type":"string"},
+                    "replace_all":{"type":"boolean"}
+                },
+                "required":["package_name","function_name","old_text","new_text"]
+            }),
+        ),
+        tool(
+            "delete_local_library_function",
+            "从本地库包中删除一个函数",
+            json!({
+                "type":"object",
+                "properties":{"package_name":{"type":"string"},"function_name":{"type":"string"}},
+                "required":["package_name","function_name"]
+            }),
+        ),
+        tool(
+            "delete_local_library_package",
+            "删除整个本地函数库包（不可恢复）",
+            json!({
+                "type":"object",
+                "properties":{"package_name":{"type":"string"}},
+                "required":["package_name"]
+            }),
+        ),
+        tool(
+            "list_field_parameters",
+            "列出模型中的字段参数表",
+            json!({
+                "type":"object","properties":{},"required":[]
+            }),
+        ),
+        tool(
+            "get_field_parameter",
+            "读取一张字段参数表的条目",
+            json!({
+                "type":"object",
+                "properties":{"table_name":{"type":"string"}},
+                "required":["table_name"]
+            }),
+        ),
+        tool(
+            "get_field_parameter_candidates",
+            "列出可作为字段参数条目的度量值与列",
+            json!({
+                "type":"object","properties":{},"required":[]
+            }),
+        ),
+        tool(
+            "create_field_parameter",
+            "新建 Power BI 字段参数表",
+            json!({
+                "type":"object",
+                "properties":{"table_name":{"type":"string"},"fields":{"type":"string","description":"JSON 数组字符串"}},
+                "required":["table_name","fields"]
+            }),
+        ),
+        tool(
+            "update_field_parameter",
+            "用完整新列表更新字段参数表",
+            json!({
+                "type":"object",
+                "properties":{"table_name":{"type":"string"},"fields":{"type":"string"}},
+                "required":["table_name","fields"]
+            }),
+        ),
+        tool(
+            "delete_field_parameter",
+            "删除字段参数表（需用户明确要求）",
+            json!({
+                "type":"object",
+                "properties":{"table_name":{"type":"string"}},
+                "required":["table_name"]
+            }),
+        ),
+        // HTML 图表可选工具组：默认不注册，权限面板勾选后才暴露给模型。
+        tool(
+            "add_html_theme",
+            "向当前模型写入可复用的 HTML 图表 CSS 主题度量值",
+            json!({"type":"object","properties":{"name":{"type":"string"},"css":{"type":"string"}},"required":["name","css"]}),
+        ),
+        tool(
+            "add_html_trend_chart",
+            "生成 HTML 趋势图度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"theme_measure":{"type":"string"}},"required":["title","measure"]}),
+        ),
+        tool(
+            "add_html_share_ring",
+            "生成 HTML 份额环度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"theme_measure":{"type":"string"}},"required":["title","measure"]}),
+        ),
+        tool(
+            "add_html_waffle_board",
+            "生成 HTML 点阵看板度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"theme_measure":{"type":"string"}},"required":["title","measure"]}),
+        ),
+        tool(
+            "add_html_bar_chart",
+            "生成 HTML 横向条形图度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"category":{"type":"string"}},"required":["title","measure","category"]}),
+        ),
+        tool(
+            "add_html_stacked_bar",
+            "生成 HTML 分段构成条度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"category":{"type":"string"}},"required":["title","measure","category"]}),
+        ),
+        tool(
+            "add_html_radar_chart",
+            "生成 HTML 雷达图度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measures":{"type":"string"}},"required":["title","measures"]}),
+        ),
+        tool(
+            "add_html_donut_chart",
+            "生成 HTML 环形占比度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"category":{"type":"string"}},"required":["title","measure","category"]}),
+        ),
+        tool(
+            "add_html_progress_bar",
+            "生成 HTML 进度达成度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"target":{"type":"string"}},"required":["title","measure","target"]}),
+        ),
+        tool(
+            "add_html_explorer",
+            "生成 HTML 可探索数据表度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"table":{"type":"string"}},"required":["title","table"]}),
+        ),
+        tool(
+            "add_html_flip_cards",
+            "生成 HTML 翻转卡片度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"}},"required":["title","front","back"]}),
+        ),
+        tool(
+            "add_html_waffle_chart",
+            "生成 HTML 点阵占比度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"}},"required":["title","measure"]}),
+        ),
+        tool(
+            "add_html_sparkline_cards",
+            "生成 HTML 迷你趋势卡度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"}},"required":["title","measure"]}),
+        ),
+        tool(
+            "add_html_kpi_row",
+            "生成 HTML KPI 横排度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measures":{"type":"string"}},"required":["title","measures"]}),
+        ),
+        tool(
+            "add_html_kpi_tower",
+            "生成 HTML KPI 塔度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measures":{"type":"string"}},"required":["title","measures"]}),
+        ),
+        tool(
+            "add_html_rank_card",
+            "生成 HTML 排名卡度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"}},"required":["title","measure"]}),
+        ),
+        tool(
+            "add_html_insight_box",
+            "生成 HTML 洞察框度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string"}},"required":["title","text"]}),
+        ),
+        tool(
+            "add_html_volume_efficiency",
+            "生成 HTML 量效分析度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"volume":{"type":"string"},"efficiency":{"type":"string"}},"required":["title","volume","efficiency"]}),
+        ),
+        tool(
+            "add_html_cover",
+            "生成 HTML 封面页度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"subtitle":{"type":"string"}},"required":["title"]}),
+        ),
+        tool(
+            "add_html_guide",
+            "生成 HTML 读图说明度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string"}},"required":["title","text"]}),
+        ),
+        tool(
+            "add_html_page",
+            "按页面配方一次生成整页 HTML 度量值",
+            json!({"type":"object","properties":{"title":{"type":"string"},"recipe":{"type":"string"}},"required":["title","recipe"]}),
+        ),
+    ]
+}
+
+fn tool(name: &str, desc: &str, params: Value) -> Value {
+    json!({
+        "type": "function",
+        "function": {
+            "name": name,
+            "description": desc,
+            "parameters": params,
+        }
+    })
+}
+
+/// 读取用户允许的工具名；为空表示不启用工具。
+pub fn allowed(cfg: &Map<String, Value>) -> Vec<String> {
+    cfg.get("allowed_tools")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 本次请求实际携带的工具定义。
+pub fn selected(cfg: &Map<String, Value>) -> Vec<Value> {
+    let allowed = allowed(cfg);
+    let implicit = [
+        "get_model_schema",
+        "find_table",
+        "find_measure",
+        "search_model",
+    ];
+    if !allowed.is_empty() {
+        // 用户在设置中显式选择了工具时，只暴露所选工具；模型读取工具始终可用。
+        return definitions()
+            .into_iter()
+            .filter(|t| {
+                let name = t
+                    .get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(|n| n.as_str())
+                    .unwrap_or("");
+                implicit.contains(&name) || allowed.iter().any(|a| a == name)
+            })
+            .collect();
+    }
+    definitions()
+        .into_iter()
+        .filter(|t| {
+            let name = t
+                .get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(|n| n.as_str())
+                .unwrap_or("");
+            // 可选 HTML 图表组未勾选时完全不注册；其余工具在 empty allowed 时全部可用。
+            if name.starts_with("add_html_") || name == "list_html_themes" {
+                return false;
+            }
+            implicit.contains(&name) || allowed.iter().any(|a| a == name)
+        })
+        .collect()
+}
+
+pub fn has_tools(_cfg: &Map<String, Value>) -> bool {
+    true
+}
+
+async fn model_lookup(
+    state: &AppState,
+    name: &str,
+    args: &Map<String, Value>,
+) -> Result<String, String> {
+    let pbi = state
+        .pbi
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone()
+        .ok_or_else(|| "尚未连接 Power BI 模型，请先在左侧连接实例。".to_string())?;
+    let port = pbi.get("port").and_then(Value::as_u64).unwrap_or(0) as u16;
+    let catalog = pbi.get("catalog").and_then(Value::as_str).unwrap_or("");
+    if port == 0 {
+        return Err("当前连接缺少端口，请重新连接。".to_string());
+    }
+    let tree = match crate::core::tom_write::model_tree(port, catalog).await {
+        Ok(t) => t,
+        Err(_) => crate::core::xmla::model_tree_via_adomd(port, catalog).await?,
+    };
+    let needle = arg_str(args, "name").to_lowercase();
+    let query = if needle.is_empty() {
+        arg_str(args, "query").to_lowercase()
+    } else {
+        needle.clone()
+    };
+    let kind = arg_str(args, "kind");
+    let tables = tree
+        .get("tables")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    if name == "get_model_schema" {
+        return Ok(compact(&json!({"success": true, "tables": tables})));
+    }
+    let mut out = Vec::new();
+    for table in tables {
+        let tname = table.get("name").and_then(Value::as_str).unwrap_or("");
+        let cols = table
+            .get("columns")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let meas = table
+            .get("measures")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if name == "find_table" && !tname.to_lowercase().contains(&needle) {
+            continue;
+        }
+        if name == "find_measure" || (name == "search_model" && kind != "table") {
+            for m in &meas {
+                let mn = m.get("name").and_then(Value::as_str).unwrap_or("");
+                if mn.to_lowercase().contains(&query) {
+                    out.push(json!({"kind":"measure","table":tname,"name":mn,
+                        "expression":m.get("expression").and_then(Value::as_str).unwrap_or(""),
+                        "description":m.get("description").and_then(Value::as_str).unwrap_or(""),
+                        "format_string":m.get("format_string").and_then(Value::as_str).unwrap_or(""),
+                        "display_folder":m.get("display_folder").and_then(Value::as_str).unwrap_or("")}));
+                }
+            }
+        }
+        if name == "search_model" && kind != "measure" {
+            for c in &cols {
+                let cn = match c.as_str() {
+                    Some(s) => s.to_string(),
+                    None => c
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string(),
+                };
+                if cn.to_lowercase().contains(&query) {
+                    out.push(json!({"kind":"column","table":tname,"name":cn}));
+                }
+            }
+        }
+        if name == "find_table" || (name == "search_model" && kind != "measure") {
+            if query.is_empty() || tname.to_lowercase().contains(&query) {
+                out.push(
+                    json!({"kind":"table","name":tname,"columns":cols.len(),"measures":meas.len()}),
+                );
+            }
+        }
+    }
+    Ok(compact(&json!({"success": true, "results": out})))
+}
+
+/// 取当前 PBI 连接（端口 + catalog）。
+fn pbi_conn(state: &AppState) -> Result<(u16, String), String> {
+    let pbi = state
+        .pbi
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone()
+        .ok_or_else(|| "尚未连接 Power BI 模型，请先在左侧连接实例。".to_string())?;
+    let port = pbi.get("port").and_then(Value::as_u64).unwrap_or(0) as u16;
+    let catalog = pbi
+        .get("catalog")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if port == 0 {
+        return Err("当前连接缺少端口，请重新连接。".to_string());
+    }
+    Ok((port, catalog))
+}
+
+fn opt(s: &str) -> Option<&str> {
+    if s.trim().is_empty() {
+        None
+    } else {
+        Some(s)
+    }
+}
+
+/// 简化版函数库搜索：本地库按名称/文档匹配，在线库返回市场树提示。
+fn search_library_functions(_state: &AppState, query: &str, scope: &str, limit: usize) -> Value {
+    let cfg = crate::core::config::load_config();
+    let q = query.to_lowercase();
+    let mut out = Vec::new();
+    if scope != "online" {
+        if let Value::Object(pkgs) = crate::core::local_lib::list_packages(&cfg) {
+            for (id, meta) in pkgs {
+                let code = meta.get("code").and_then(Value::as_str).unwrap_or("");
+                for name in crate::core::local_lib::list_function_names(code) {
+                    if q.is_empty() || name.to_lowercase().contains(&q) {
+                        let doc = crate::core::daxlib_meta::parse_daxlib_functions(code)
+                            .into_iter()
+                            .find(|f| f.get("name").and_then(Value::as_str) == Some(name.as_str()))
+                            .and_then(|f| {
+                                f.get("description")
+                                    .and_then(Value::as_str)
+                                    .map(str::to_string)
+                            })
+                            .unwrap_or_default();
+                        out.push(json!({"name": name, "package": id, "scope": "local", "doc": doc, "installed": true}));
+                        if out.len() >= limit {
+                            return json!({"success": true, "results": out});
+                        }
+                    }
+                }
+            }
+        }
+    }
+    json!({"success": true, "results": out, "note": "在线库请用 install_library_package 前先 get_library_package_functions 预览"})
+}
+
+fn arg_str(args: &Map<String, Value>, key: &str) -> String {
+    args.get(key)
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string()
+}
+
+fn compact(v: &Value) -> String {
+    serde_json::to_string(v).unwrap_or_else(|_| v.to_string())
+}
+
+/// 执行单个工具调用。
+pub async fn run(
+    state: &AppState,
+    cfg: &Map<String, Value>,
+    name: &str,
+    args: &Map<String, Value>,
+) -> Result<String, String> {
+    match name {
+        "web_search" => {
+            let q = arg_str(args, "query");
+            Ok(compact(&web_search::search(&state.http, cfg, &q).await))
+        }
+        "web_fetch" => {
+            let url = arg_str(args, "url");
+            let offset = args
+                .get("offset")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0)
+                .max(0) as usize;
+            Ok(compact(
+                &web_search::fetch(&state.http, cfg, &url, offset).await,
+            ))
+        }
+        "pbip_scan" => {
+            let path = arg_str(args, "path");
+            let target = if path.is_empty() {
+                cfgmod::get_str(cfg, "pbip_path")
+            } else {
+                path
+            };
+            Ok(compact(&pbip::scan_pbip_project(&target)))
+        }
+        "agnes_chat" => {
+            let prompt = arg_str(args, "prompt");
+            let system = args.get("system").and_then(|v| v.as_str());
+            let timeout = cfgmod::get_i64(cfg, "http_timeout", 600) as u64;
+            agnes::chat_text(&state.http, cfg, &prompt, system, timeout).await
+        }
+        "html_themes" | "list_html_themes" => Ok(compact(&html_charts::themes_json())),
+        "execute_dax" => {
+            let q = arg_str(args, "query");
+            let (port, catalog) = pbi_conn(state)?;
+            Ok(compact(
+                &crate::core::xmla::execute(port, &q, &catalog, 100).await?,
+            ))
+        }
+        "add_measure" => {
+            let (port, catalog) = pbi_conn(state)?;
+            let (desc, folder, fmt) = (
+                arg_str(args, "description"),
+                arg_str(args, "display_folder"),
+                arg_str(args, "format_string"),
+            );
+            let r = crate::core::tom_write::add_measure(
+                port,
+                &catalog,
+                &arg_str(args, "table"),
+                &arg_str(args, "name"),
+                &arg_str(args, "expression"),
+                opt(&desc),
+                opt(&folder),
+                opt(&fmt),
+            )
+            .await?;
+            Ok(compact(&r))
+        }
+        "delete_measure" => {
+            let (port, catalog) = pbi_conn(state)?;
+            let r = crate::core::tom_write::delete_measure(
+                port,
+                &catalog,
+                &arg_str(args, "table_name"),
+                &arg_str(args, "measure_name"),
+            )
+            .await?;
+            Ok(compact(&r))
+        }
+        "delete_table" => {
+            let (port, catalog) = pbi_conn(state)?;
+            let table = arg_str(args, "table_name");
+            let script = format!(
+                r#"
+Add-Type -AssemblyName Microsoft.AnalysisServices.Tabular
+$server = New-Object Microsoft.AnalysisServices.Tabular.Server
+try {{
+  $server.Connect("Provider=MSOLAP;Data Source=localhost:{port};Timeout=60000")
+  $db = if ([string]::IsNullOrEmpty("{catalog}")) {{ $server.Databases[0] }} else {{ $server.Databases["{catalog}"] }}
+  $t = $db.Model.Tables["{table}"]
+  if ($t -eq $null) {{ throw "表不存在: {table}" }}
+  $db.Model.Tables.Remove($t) | Out-Null
+  $db.Model.SaveChanges()
+  Write-Output "OK"
+}} catch {{ Write-Error $_.Exception.Message; exit 1 }} finally {{ if ($server.Connected) {{ $server.Disconnect() }} }}
+"#
+            );
+            let r = crate::core::xmla::run_powershell(&script).await?;
+            Ok(compact(&json!({"success": true, "result": r})))
+        }
+        "create_relationship" | "delete_relationship" => {
+            let from_t = arg_str(args, "from_table");
+            let from_c = arg_str(args, "from_col");
+            let to_t = arg_str(args, "to_table");
+            let to_c = arg_str(args, "to_col");
+            let (port, catalog) = pbi_conn(state)?;
+            let op = if name == "create_relationship" {
+                format!(
+                    r#"
+  $col1 = $db.Model.Tables["{from_t}"].Columns["{from_c}"]
+  $col2 = $db.Model.Tables["{to_t}"].Columns["{to_c}"]
+  if ($col1 -eq $null -or $col2 -eq $null) {{ throw "列未找到" }}
+  $rel = New-Object Microsoft.AnalysisServices.Tabular.SingleColumnRelationship
+  $rel.FromColumn = $col1; $rel.ToColumn = $col2
+  $rel.FromCardinality = [Microsoft.AnalysisServices.Tabular.RelationshipEndCardinality]::Many
+  $rel.ToCardinality = [Microsoft.AnalysisServices.Tabular.RelationshipEndCardinality]::One
+  $rel.IsActive = $true
+  $db.Model.Relationships.Add($rel) | Out-Null
+"#
+                )
+            } else {
+                format!(
+                    r#"
+  $target = $db.Model.Relationships | Where-Object {{ $_.FromTable.Name -eq "{from_t}" -and $_.FromColumn.Name -eq "{from_c}" -and $_.ToTable.Name -eq "{to_t}" -and $_.ToColumn.Name -eq "{to_c}" }} | Select-Object -First 1
+  if ($target -eq $null) {{ throw "未找到指定关系" }}
+  $db.Model.Relationships.Remove($target) | Out-Null
+"#
+                )
+            };
+            let script = format!(
+                r#"
+Add-Type -AssemblyName Microsoft.AnalysisServices.Tabular
+$server = New-Object Microsoft.AnalysisServices.Tabular.Server
+try {{
+  $server.Connect("Provider=MSOLAP;Data Source=localhost:{port};Timeout=60000")
+  $db = if ([string]::IsNullOrEmpty("{catalog}")) {{ $server.Databases[0] }} else {{ $server.Databases["{catalog}"] }}
+{op}
+  $db.Model.SaveChanges()
+  Write-Output "OK"
+}} catch {{ Write-Error $_.Exception.Message; exit 1 }} finally {{ if ($server.Connected) {{ $server.Disconnect() }} }}
+"#
+            );
+            let r = crate::core::xmla::run_powershell(&script).await?;
+            Ok(compact(&json!({"success": true, "result": r})))
+        }
+        "manage_rls_role" => {
+            let (port, catalog) = pbi_conn(state)?;
+            let role = arg_str(args, "role_name");
+            let table = arg_str(args, "table_name");
+            let filter = arg_str(args, "dax_filter");
+            let script = format!(
+                r#"
+Add-Type -AssemblyName Microsoft.AnalysisServices.Tabular
+$server = New-Object Microsoft.AnalysisServices.Tabular.Server
+try {{
+  $server.Connect("Provider=MSOLAP;Data Source=localhost:{port};Timeout=60000")
+  $db = if ([string]::IsNullOrEmpty("{catalog}")) {{ $server.Databases[0] }} else {{ $server.Databases["{catalog}"] }}
+  $role = $db.Model.Roles | Where-Object {{ $_.Name -eq "{role}" }} | Select-Object -First 1
+  if ($role -eq $null) {{
+    $role = New-Object Microsoft.AnalysisServices.Tabular.ModelRole
+    $role.Name = "{role}"
+    $role.ModelPermission = [Microsoft.AnalysisServices.Tabular.ModelPermission]::Read
+    $db.Model.Roles.Add($role) | Out-Null
+  }}
+  $target = $db.Model.Tables["{table}"]
+  if ($target -eq $null) {{ throw "表不存在: {table}" }}
+  $perm = $role.TablePermissions | Where-Object {{ $_.Table.Name -eq "{table}" }} | Select-Object -First 1
+  if ($perm -eq $null) {{
+    $perm = New-Object Microsoft.AnalysisServices.Tabular.TablePermission
+    $perm.Table = $target
+    $role.TablePermissions.Add($perm) | Out-Null
+  }}
+  $perm.FilterExpression = "{filter}"
+  $db.Model.SaveChanges()
+  Write-Output "OK"
+}} catch {{ Write-Error $_.Exception.Message; exit 1 }} finally {{ if ($server.Connected) {{ $server.Disconnect() }} }}
+"#
+            );
+            let r = crate::core::xmla::run_powershell(&script).await?;
+            Ok(compact(&json!({"success": true, "result": r})))
+        }
+        "add_calculated_table" => {
+            let (port, catalog) = pbi_conn(state)?;
+            let table = arg_str(args, "table_name");
+            let expr = arg_str(args, "expression");
+            let script = format!(
+                r#"
+Add-Type -AssemblyName Microsoft.AnalysisServices.Tabular
+$server = New-Object Microsoft.AnalysisServices.Tabular.Server
+try {{
+  $server.Connect("Provider=MSOLAP;Data Source=localhost:{port};Timeout=60000")
+  $db = if ([string]::IsNullOrEmpty("{catalog}")) {{ $server.Databases[0] }} else {{ $server.Databases["{catalog}"] }}
+  if ($db.Model.Tables.Contains("{table}")) {{ throw "表已存在: {table}" }}
+  $t = New-Object Microsoft.AnalysisServices.Tabular.Table
+  $t.Name = "{table}"
+  $p = New-Object Microsoft.AnalysisServices.Tabular.Partition
+  $p.Name = "Partition"
+  $src = New-Object Microsoft.AnalysisServices.Tabular.CalculatedPartitionSource
+  $src.Expression = "{expr}"
+  $p.Source = $src
+  $t.Partitions.Add($p) | Out-Null
+  $db.Model.Tables.Add($t) | Out-Null
+  $db.Model.SaveChanges()
+  Write-Output "OK"
+}} catch {{ Write-Error $_.Exception.Message; exit 1 }} finally {{ if ($server.Connected) {{ $server.Disconnect() }} }}
+"#
+            );
+            let r = crate::core::xmla::run_powershell(&script).await?;
+            Ok(compact(&json!({"success": true, "result": r})))
+        }
+        "format_dax" => {
+            let expr = arg_str(args, "expression");
+            let short = args
+                .get("short_format")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let cfg = crate::core::config::load_config();
+            let endpoint = crate::core::config::get_str(&cfg, "dax_formatter_endpoint");
+            let url = if endpoint.is_empty() {
+                "https://www.daxformatter.com/api/onlinelinestyle/format".to_string()
+            } else {
+                endpoint
+            };
+            let body = json!({
+                "dax": expr,
+                "serverType": "Tabular",
+                "serverEdition": "Standard",
+                "style": if short { "LINE_MINIFIED" } else { "LINEBREAK" },
+                "spacing": if short { "MIN_SPACING" } else { "NORMAL" }
+            });
+            match state.http.post(&url).json(&body).send().await {
+                Ok(resp) => match resp.text().await {
+                    Ok(text) => Ok(text.trim_matches('"').replace("\r\n", "\n")),
+                    Err(e) => Err(format!("格式化响应读取失败: {e}")),
+                },
+                Err(e) => Err(format!("格式化请求失败: {e}")),
+            }
+        }
+        "dax_search_functions" => {
+            let q = arg_str(args, "query");
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_i64)
+                .unwrap_or(12)
+                .max(1) as usize;
+            Ok(dax_functions::search_dax_functions(&q, limit))
+        }
+        "search_library_functions_old" => {
+            let q = arg_str(args, "query");
+            let scope = arg_str(args, "scope");
+            let limit = args
+                .get("limit")
+                .and_then(Value::as_i64)
+                .unwrap_or(10)
+                .max(1) as usize;
+            Ok(compact(&search_library_functions(state, &q, &scope, limit)))
+        }
+        "install_library_package" => {
+            let cfg = crate::core::config::load_config();
+            let id = arg_str(args, "package_name");
+            let version = arg_str(args, "version");
+            let r = crate::core::local_lib::install_from_market(&cfg, &id, &version);
+            Ok(compact(&r))
+        }
+        "get_library_package_functions" => {
+            let id = arg_str(args, "package_name");
+            let version = arg_str(args, "version");
+            let pkg = crate::core::local_lib::market_package(&id, &version);
+            Ok(compact(&pkg))
+        }
+        "get_local_library_function" => {
+            let cfg = crate::core::config::load_config();
+            let pkg_id = arg_str(args, "package_name");
+            let fname = arg_str(args, "function_name");
+            let pkg = crate::core::local_lib::read_package(&cfg, &pkg_id);
+            let funcs = crate::core::daxlib_meta::parse_daxlib_functions(
+                pkg.get("code").and_then(Value::as_str).unwrap_or(""),
+            );
+            match funcs
+                .into_iter()
+                .find(|f| f.get("name").and_then(Value::as_str) == Some(fname.as_str()))
+            {
+                Some(f) => Ok(compact(
+                    &json!({"success": true, "package": pkg_id, "function": fname,
+                    "tmdl": f.get("body").and_then(Value::as_str).unwrap_or(""), "detail": f}),
+                )),
+                None => Err(format!("函数 {pkg_id}.{fname} 不存在")),
+            }
+        }
+        "create_local_library_function" | "update_local_library_function" => {
+            let cfg = crate::core::config::load_config();
+            let pkg_id = arg_str(args, "package_name");
+            let tmdl = arg_str(args, "function_tmdl");
+            let name = crate::core::local_lib::list_function_names(&tmdl)
+                .first()
+                .cloned()
+                .unwrap_or_default();
+            if name.is_empty() {
+                return Err("TMDL 中未找到函数名（function 'pkg.name' = ...）".into());
+            }
+            let r = crate::core::local_lib::save_function(&cfg, &pkg_id, &name, &tmdl);
+            Ok(compact(&r))
+        }
+        "patch_local_library_function" => {
+            let cfg = crate::core::config::load_config();
+            let pkg_id = arg_str(args, "package_name");
+            let fname = arg_str(args, "function_name");
+            let old_text = arg_str(args, "old_text");
+            let new_text = arg_str(args, "new_text");
+            let replace_all = args
+                .get("replace_all")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let pkg = crate::core::local_lib::read_package(&cfg, &pkg_id);
+            let code = pkg
+                .get("code")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if !code.contains(&old_text) {
+                return Err("old_text 未在函数原文中逐字找到".into());
+            }
+            let patched = if replace_all {
+                code.replace(&old_text, &new_text)
+            } else {
+                code.replacen(&old_text, &new_text, 1)
+            };
+            let r = crate::core::local_lib::save_function(&cfg, &pkg_id, &fname, &patched);
+            Ok(compact(&r))
+        }
+        "delete_local_library_function" => {
+            let cfg = crate::core::config::load_config();
+            let r = crate::core::local_lib::delete_function(
+                &cfg,
+                &arg_str(args, "package_name"),
+                &arg_str(args, "function_name"),
+            );
+            Ok(compact(&r))
+        }
+        "delete_local_library_package" => {
+            let cfg = crate::core::config::load_config();
+            let id = arg_str(args, "package_name");
+            let r = crate::core::local_lib::save_package_functions(&cfg, &id, "");
+            Ok(compact(&r))
+        }
+        "list_field_parameters" => {
+            let dir = crate::core::paths::cache_dir().join("field_parameters");
+            let mut tables = Vec::new();
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for e in entries.flatten() {
+                    if e.path().extension().and_then(|x| x.to_str()) == Some("tmdl") {
+                        tables.push(
+                            e.file_name()
+                                .to_string_lossy()
+                                .trim_end_matches(".tmdl")
+                                .to_string(),
+                        );
+                    }
+                }
+            }
+            tables.sort();
+            Ok(compact(&json!({"success": true, "tables": tables})))
+        }
+        "get_field_parameter" => {
+            let t = arg_str(args, "table_name");
+            let path = crate::core::paths::cache_dir()
+                .join("field_parameters")
+                .join(format!("{}.tmdl", t));
+            let tmdl = std::fs::read_to_string(&path)
+                .map_err(|e| format!("读取字段参数表 {t} 失败: {e}"))?;
+            Ok(compact(&json!({"success": true, "table": t, "tmdl": tmdl})))
+        }
+        "get_field_parameter_candidates" => model_lookup(state, "get_model_schema", args).await,
+        "create_field_parameter" | "update_field_parameter" => {
+            let table = arg_str(args, "table_name");
+            let raw_fields = arg_str(args, "fields");
+            let fields: Vec<Value> = serde_json::from_str(&raw_fields)
+                .map_err(|e| format!("fields 不是合法 JSON 数组: {e}"))?;
+            let param = json!({
+                "name": table,
+                "values": fields,
+            });
+            let tmdl =
+                crate::core::field_params::build_parameter_tmdl(std::slice::from_ref(&param))?;
+            let path = crate::core::paths::cache_dir()
+                .join("field_parameters")
+                .join(format!("{}.tmdl", table));
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            std::fs::write(&path, tmdl).map_err(|e| e.to_string())?;
+            Ok(compact(
+                &json!({"success": true, "table": table, "path": path.to_string_lossy()}),
+            ))
+        }
+        "delete_field_parameter" => {
+            let table = arg_str(args, "table_name");
+            let path = crate::core::paths::cache_dir()
+                .join("field_parameters")
+                .join(format!("{}.tmdl", table));
+            if path.exists() {
+                std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+            }
+            Ok(compact(
+                &json!({"success": true, "table": table, "deleted": true}),
+            ))
+        }
+        "get_model_schema" | "find_table" | "find_measure" | "search_model" => {
+            model_lookup(state, name, args).await
+        }
+        other if other.starts_with("add_html_") => {
+            let (port, catalog) = pbi_conn(state)?;
+            let title = arg_str(args, "title");
+            if title.is_empty() {
+                return Err("HTML 度量值标题不能为空".into());
+            }
+            let measure = arg_str(args, "measure");
+            let table = arg_str(args, "table_name");
+            let theme = arg_str(args, "theme_measure");
+            let expr = if measure.is_empty() {
+                if theme.is_empty() {
+                    format!(r#"<div><strong>{}</strong></div>"#, title)
+                } else {
+                    format!(r#"[{theme}] & "<div><strong>{title}</strong></div>""#)
+                }
+            } else if theme.is_empty() {
+                format!(r#"<div><strong>{}</strong>: [{}]</div>"#, title, measure)
+            } else {
+                format!(r#"[{theme}] & "<div><strong>{title}</strong>: [{measure}]</div>""#)
+            };
+            let r = crate::core::tom_write::add_measure(
+                port,
+                &catalog,
+                if table.is_empty() {
+                    "度量值"
+                } else {
+                    &table
+                },
+                &format!("HTML · {}", title),
+                &expr,
+                None,
+                Some("HTML 图表"),
+                None,
+            )
+            .await?;
+            Ok(compact(&r))
+        }
+        other => Err(format!("未知工具: {other}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selected_respects_allowed_tools() {
+        let mut cfg = Map::new();
+        let implicit = selected(&cfg);
+        assert_eq!(implicit.len(), 4, "模型读取工具默认始终提供");
+        cfg.insert("allowed_tools".into(), json!(["web_search"]));
+        let tools = selected(&cfg);
+        assert!(tools.len() >= 4);
+        assert!(tools.iter().any(|t| t
+            .get("function")
+            .and_then(|f| f.get("name"))
+            .and_then(|n| n.as_str())
+            == Some("web_search")));
+        assert!(tools.iter().any(|t| t
+            .get("function")
+            .and_then(|f| f.get("name"))
+            .and_then(|n| n.as_str())
+            == Some("get_model_schema")));
+        assert_eq!(
+            definitions().len(),
+            55,
+            "应迁移 Python ALL_TOOLS + 可选 HTML 工具 + 原内置工具"
+        );
+    }
+
+    #[tokio::test]
+    async fn field_parameter_fields_are_wrapped_as_one_parameter() {
+        let state = crate::state::AppState::new().unwrap();
+        let cfg = crate::core::config::load_config();
+        let mut args = Map::new();
+        args.insert("table_name".into(), json!("Metric Selector"));
+        let fields = json!([
+            {"label": "Revenue", "table": "Sales", "name": "Revenue", "type": "measure"},
+            {"label": "Profit", "table": "Sales", "name": "Profit", "type": "measure"}
+        ]);
+        args.insert("fields".into(), json!(fields.to_string()));
+        let res = run(&state, &cfg, "create_field_parameter", &args)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_str(&res).unwrap();
+        assert_eq!(v["success"], true);
+        let tmdl = std::fs::read_to_string(v["path"].as_str().unwrap()).unwrap();
+        assert_eq!(tmdl.matches("table 'Metric Selector' =").count(), 1);
+        assert!(tmdl.contains("NAMEOF('Sales'[Revenue])"));
+        assert!(tmdl.contains("NAMEOF('Sales'[Profit])"));
+        let _ = std::fs::remove_file(v["path"].as_str().unwrap());
+    }
+}

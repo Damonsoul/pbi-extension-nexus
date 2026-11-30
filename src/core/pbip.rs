@@ -1,0 +1,1912 @@
+//! PBIP 项目读写：TMDL 语义模型、PBIR 报表页面与主题应用（原 Python pbip.py 的纯 Rust 子集）。
+//! 所有写操作使用原子写，并由前端显式调用。
+
+use regex::Regex;
+use serde_json::{json, Map, Value};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+/// TMDL 关系/层级解析正则（编译一次，循环内复用）。
+static RE_REL_FROM: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)from\s+\['([^']+)'\]\s*\[([^\]]+)\]").unwrap());
+static RE_REL_TO: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)to\s+\['([^']+)'\]\s*\[([^\]]+)\]").unwrap());
+static RE_HIER_LEVEL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^Level\s+(\d+)\s*[:=]\s*(.*)$").unwrap());
+static RE_HIER_COLUMN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^(?:column|level)\s*[:=]\s*(.+)$").unwrap());
+
+fn read_text(path: &Path) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    if let Ok(s) = String::from_utf8(bytes.clone()) {
+        return Some(s.trim_start_matches('\u{feff}').to_string());
+    }
+    if bytes.len() >= 2 {
+        let units: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
+        if let Ok(s) = String::from_utf16(&units) {
+            return Some(s.trim_start_matches('\u{feff}').to_string());
+        }
+    }
+    None
+}
+
+fn indent_of(line: &str) -> usize {
+    let expanded = line.replace('\t', "    ");
+    expanded.len() - expanded.trim_start_matches(' ').len()
+}
+
+fn truthy(v: &str) -> bool {
+    matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes")
+}
+
+fn unquote(v: &str) -> String {
+    v.trim().trim_matches(|c| c == '"' || c == '\'').to_string()
+}
+
+fn parse_header(keyword: &str, header: &str) -> (String, Option<String>, Map<String, Value>) {
+    let re = Regex::new(&format!(r"(?i)^{}\s+(.*)$", regex::escape(keyword))).unwrap();
+    let rest = re
+        .captures(header)
+        .map(|c| c.get(1).unwrap().as_str().trim().to_string())
+        .unwrap_or_else(|| header[keyword.len()..].trim().to_string());
+    let name_re = Regex::new(r#"^(#\"[^\"]*\"|'[^']*'|\"[^\"]*\"|[^\s=]+)"#).unwrap();
+    let (name, after) = if let Some(c) = name_re.captures(&rest) {
+        let raw = c.get(1).unwrap().as_str();
+        (
+            unquote(raw.trim_start_matches('#')),
+            rest[c.get(1).unwrap().end()..].trim().to_string(),
+        )
+    } else {
+        (String::new(), String::new())
+    };
+    let mut props = Map::new();
+    let after = after.trim();
+    let mut inline = None;
+    if let Some(expr) = after.strip_prefix('=') {
+        inline = Some(expr.trim().to_string());
+    } else {
+        let prop_re = Regex::new(r"^([A-Za-z_]\w*)\s*[:=]\s*(.*)$").unwrap();
+        if let Some(c) = prop_re.captures(after) {
+            props.insert(
+                c.get(1).unwrap().as_str().to_ascii_lowercase(),
+                Value::String(unquote(c.get(2).unwrap().as_str())),
+            );
+        }
+    }
+    (name, inline, props)
+}
+
+fn prop(text: &str) -> Option<(String, String)> {
+    let re = Regex::new(r"^([A-Za-z_]\w*)\s*[:=]\s*(.*)$").unwrap();
+    re.captures(text.trim()).map(|c| {
+        (
+            c.get(1).unwrap().as_str().to_ascii_lowercase(),
+            unquote(c.get(2).unwrap().as_str()),
+        )
+    })
+}
+
+fn collect_subtree(
+    lines: &[String],
+    start: usize,
+    object_indent: usize,
+) -> (Vec<(usize, String)>, usize) {
+    let obj_re = Regex::new(r"(?i)^(table|model|relationship|culture|perspective|role|dataSource|annotation|calculationGroup|measure|column|partition|hierarchy|displayFolder)\b").unwrap();
+    let mut sub = Vec::new();
+    let mut i = start + 1;
+    while i < lines.len() {
+        let line = &lines[i];
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            i += 1;
+            continue;
+        }
+        let ind = indent_of(line);
+        if ind < object_indent {
+            break;
+        }
+        if ind == object_indent && obj_re.is_match(trimmed) {
+            break;
+        }
+        sub.push((ind, trimmed.to_string()));
+        i += 1;
+    }
+    (sub, i)
+}
+
+fn extract_value_block(sub: &[(usize, String)], marker: &str, marker_indent: usize) -> String {
+    let re = Regex::new(&format!(r"(?i)^{}\s*[:=]", regex::escape(marker))).unwrap();
+    let inline_re = Regex::new(&format!(r"(?i)^{}\s*[:=]\s*", regex::escape(marker))).unwrap();
+    let mut parts = Vec::new();
+    let mut started = false;
+    for (ind, text) in sub {
+        if !started {
+            if re.is_match(text) {
+                started = true;
+                let inline = inline_re.replace(text, "").to_string();
+                if !inline.trim().is_empty() {
+                    parts.push(inline.trim().to_string());
+                }
+            }
+            continue;
+        }
+        if *ind <= marker_indent {
+            break;
+        }
+        parts.push(text.clone());
+    }
+    parts.join("\n").trim().to_string()
+}
+
+/// 解析单个 TMDL 文件，字段与原版 parse_tmdl_file 对齐。
+pub fn parse_tmdl_file(path: &Path) -> Value {
+    let content = match read_text(path) {
+        Some(c) => c,
+        None => {
+            return json!({"file": path.to_string_lossy(), "error": "无法读取文件"});
+        }
+    };
+    let pstr = path.to_string_lossy().to_string();
+    let name = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let mut out = json!({
+        "file": pstr,
+        "name": name,
+        "tables": [], "tables_full": [], "measures": [], "columns": [],
+        "hierarchies": [], "relationships": [], "annotations": {},
+    });
+    let lines: Vec<String> = content
+        .split('\n')
+        .map(|s| s.trim_end_matches('\r').to_string())
+        .collect();
+    let top_re = Regex::new(r"(?i)^(table|model|relationship|culture|perspective|role|dataSource|annotation|calculationGroup)\b").unwrap();
+    let in_re = Regex::new(
+        r"(?i)^(measure|column|partition|hierarchy|calculationGroup|annotation|displayFolder)\b",
+    )
+    .unwrap();
+    let measure_props = [
+        "formatstring",
+        "displayfolder",
+        "ishidden",
+        "lineagetag",
+        "description",
+        "annotation",
+        "detailrows",
+    ];
+    let column_props = [
+        "datatype",
+        "datatypetype",
+        "ishidden",
+        "formatstring",
+        "summarizeby",
+        "sourcecolumn",
+        "lineagetag",
+        "displayfolder",
+        "description",
+        "expression",
+    ];
+    let mut current_table: Option<String> = None;
+    let mut table_indent: isize = -1;
+    let mut i = 0usize;
+    while i < lines.len() {
+        let raw = &lines[i];
+        let stripped = raw.trim();
+        if stripped.is_empty() {
+            i += 1;
+            continue;
+        }
+        let ind = indent_of(raw) as isize;
+        if ind == 0 && top_re.is_match(stripped) {
+            let low = stripped.to_ascii_lowercase();
+            if low.starts_with("table") {
+                let (n, inline, props) = parse_header("table", stripped);
+                current_table = Some(n.clone());
+                table_indent = ind;
+                let hidden = props
+                    .get("ishidden")
+                    .and_then(|v| v.as_str())
+                    .map(truthy)
+                    .unwrap_or(false);
+                let mut tbl = json!({"name": n, "isHidden": hidden, "source": ""});
+                if let Some(expr) = inline {
+                    tbl["source"] = Value::String(expr);
+                }
+                out["tables"].as_array_mut().unwrap().push(Value::String(n));
+                out["tables_full"].as_array_mut().unwrap().push(tbl);
+                i += 1;
+                continue;
+            } else if low.starts_with("relationship") {
+                let (sub, end) = collect_subtree(&lines, i, ind as usize);
+                let txt = format!(
+                    "{}\n{}",
+                    stripped,
+                    sub.iter()
+                        .map(|(_, s)| s.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                );
+                let re = &*RE_REL_FROM;
+                let to_re = &*RE_REL_TO;
+                if let (Some(f), Some(t)) = (re.captures(&txt), to_re.captures(&txt)) {
+                    out["relationships"].as_array_mut().unwrap().push(json!({
+                        "fromTable": f.get(1).unwrap().as_str(),
+                        "fromColumn": f.get(2).unwrap().as_str(),
+                        "toTable": t.get(1).unwrap().as_str(),
+                        "toColumn": t.get(2).unwrap().as_str(),
+                    }));
+                }
+                i = end;
+                continue;
+            } else {
+                let (sub, end) = collect_subtree(&lines, i, ind as usize);
+                for (_, text) in sub {
+                    if let Some((k, v)) = prop(&text) {
+                        if k == "annotation" {
+                            if let Some((key, val)) = v.split_once('=') {
+                                out["annotations"][key.trim()] = Value::String(unquote(val));
+                            }
+                        }
+                    }
+                }
+                i = end;
+                continue;
+            }
+        }
+        if let Some(ref table) = current_table {
+            if ind > table_indent && in_re.is_match(stripped) {
+                let low = stripped.to_ascii_lowercase();
+                let object_indent = ind as usize;
+                if low.starts_with("measure") {
+                    let (n, inline, mut props) = parse_header("measure", stripped);
+                    let (sub, end) = collect_subtree(&lines, i, object_indent);
+                    for (_, text) in &sub {
+                        if let Some((k, v)) = prop(text) {
+                            if measure_props.contains(&k.as_str()) {
+                                props.insert(k, Value::String(v));
+                            }
+                        }
+                    }
+                    let expr = if let Some(e) = inline {
+                        e
+                    } else {
+                        let block = extract_value_block(&sub, "expression", object_indent + 1);
+                        if block.is_empty() {
+                            sub.iter()
+                                .filter(|(_, s)| {
+                                    prop(s)
+                                        .map(|(k, _)| !measure_props.contains(&k.as_str()))
+                                        .unwrap_or(true)
+                                })
+                                .map(|(_, s)| s.clone())
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                                .trim()
+                                .to_string()
+                        } else {
+                            block
+                        }
+                    };
+                    let get = |k: &str| {
+                        props
+                            .get(k)
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string()
+                    };
+                    out["measures"].as_array_mut().unwrap().push(json!({
+                        "name": n, "table": table, "expression": expr,
+                        "isHidden": truthy(&get("ishidden")),
+                        "formatString": get("formatstring"),
+                        "displayFolder": get("displayfolder"),
+                        "lineageTag": get("lineagetag"),
+                        "description": get("description"),
+                        "file": "",
+                    }));
+                    i = end;
+                    continue;
+                } else if low.starts_with("column") {
+                    let (n, _inline, mut props) = parse_header("column", stripped);
+                    let (sub, end) = collect_subtree(&lines, i, object_indent);
+                    let mut expr_parts = Vec::new();
+                    for (_, text) in &sub {
+                        if let Some((k, v)) = prop(text) {
+                            if column_props.contains(&k.as_str()) {
+                                if k == "expression" {
+                                    expr_parts.push(v);
+                                } else {
+                                    props.insert(k, Value::String(v));
+                                }
+                            }
+                        } else if !text.is_empty() {
+                            expr_parts.push(text.clone());
+                        }
+                    }
+                    let get = |k: &str| {
+                        props
+                            .get(k)
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("")
+                            .to_string()
+                    };
+                    let dt = if get("datatypetype").is_empty() {
+                        get("datatype")
+                    } else {
+                        get("datatypetype")
+                    };
+                    out["columns"].as_array_mut().unwrap().push(json!({
+                        "name": n, "table": table, "type": dt,
+                        "isHidden": truthy(&get("ishidden")),
+                        "formatString": get("formatstring"),
+                        "summarizeBy": get("summarizeby"),
+                        "sourceColumn": get("sourcecolumn"),
+                        "expression": expr_parts.join("\n").trim(),
+                        "displayFolder": get("displayfolder"), "file": "",
+                    }));
+                    i = end;
+                    continue;
+                } else if low.starts_with("hierarchy") {
+                    let (n, _, _) = parse_header("hierarchy", stripped);
+                    let (sub, end) = collect_subtree(&lines, i, object_indent);
+                    let lvl_re = &*RE_HIER_LEVEL;
+                    let col_re = &*RE_HIER_COLUMN;
+                    let mut levels: Vec<Value> = Vec::new();
+                    for (_, text) in &sub {
+                        if let Some(c) = lvl_re.captures(text) {
+                            levels.push(json!({"ordinal": c.get(1).unwrap().as_str().parse::<i64>().unwrap_or(0), "column": unquote(c.get(2).unwrap().as_str())}));
+                        } else if let Some(c) = col_re.captures(text) {
+                            let col = unquote(c.get(1).unwrap().as_str());
+                            if let Some(last) = levels.last_mut() {
+                                if last["column"].as_str().unwrap_or("").is_empty() {
+                                    last["column"] = Value::String(col);
+                                }
+                            } else {
+                                levels.push(json!({"ordinal": levels.len() + 1, "column": col}));
+                            }
+                        }
+                    }
+                    if !n.is_empty() {
+                        out["hierarchies"]
+                            .as_array_mut()
+                            .unwrap()
+                            .push(json!({"name": n, "table": table, "levels": levels}));
+                    }
+                    i = end;
+                    continue;
+                } else if low.starts_with("partition") {
+                    let (sub, end) = collect_subtree(&lines, i, object_indent);
+                    let src = extract_value_block(&sub, "source", object_indent + 1);
+                    if !src.is_empty() {
+                        if let Some(tbl) =
+                            out["tables_full"].as_array_mut().and_then(|a| a.last_mut())
+                        {
+                            tbl["source"] = Value::String(src);
+                        }
+                    }
+                    i = end;
+                    continue;
+                } else {
+                    let (_, end) = collect_subtree(&lines, i, object_indent);
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+pub fn is_valid_pbip_path(path_str: &str) -> bool {
+    if path_str.is_empty() {
+        return false;
+    }
+    let p = Path::new(path_str);
+    if !p.is_dir() {
+        return false;
+    }
+    let entries = match fs::read_dir(p) {
+        Ok(e) => e,
+        Err(_) => return false,
+    };
+    let mut has_pbip = false;
+    let mut has_sm = false;
+    let mut has_report = false;
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if e.path().is_file() && name.ends_with(".pbip") {
+            has_pbip = true;
+        }
+        if e.path().is_dir() && name.ends_with(".SemanticModel") {
+            has_sm = true;
+        }
+        if e.path().is_dir() && name.ends_with(".Report") {
+            has_report = true;
+        }
+    }
+    has_pbip || has_sm || has_report
+}
+
+pub fn find_subdir_suffix(root: &Path, suffix: &str) -> Option<PathBuf> {
+    fs::read_dir(root).ok()?.flatten().find_map(|e| {
+        let p = e.path();
+        if p.is_dir() && e.file_name().to_string_lossy().ends_with(suffix) {
+            Some(p)
+        } else {
+            None
+        }
+    })
+}
+
+fn collect_with_suffix(dir: &Path, suffix: &str, out: &mut Vec<PathBuf>) {
+    if let Ok(entries) = fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                collect_with_suffix(&p, suffix, out);
+            } else if p.to_string_lossy().to_ascii_lowercase().ends_with(suffix) {
+                out.push(p);
+            }
+        }
+    }
+}
+
+fn rel_string(base: &Path, p: &Path) -> String {
+    p.strip_prefix(base)
+        .unwrap_or(p)
+        .to_string_lossy()
+        .replace('\\', "/")
+}
+
+pub fn scan_pbip_project(path_str: &str) -> Value {
+    if path_str.is_empty() {
+        return json!({"success": false, "error": "未配置 PBIP 路径"});
+    }
+    let root = Path::new(path_str);
+    if !root.is_dir() {
+        return json!({"success": false, "error": format!("路径不存在或不是目录: {}", path_str)});
+    }
+    let sm_dir = match find_subdir_suffix(root, ".SemanticModel") {
+        Some(d) => d,
+        None => return json!({"success": false, "error": "未找到 .SemanticModel 文件夹"}),
+    };
+    let def_dir = sm_dir.join("definition");
+    if !def_dir.is_dir() {
+        return json!({"success": false, "error": "未找到 definition/ 目录（TMDL 格式）"});
+    }
+    let mut files = Vec::new();
+    collect_with_suffix(&def_dir, ".tmdl", &mut files);
+    files.sort();
+    let mut tree_children = Vec::new();
+    let mut tables = Vec::new();
+    let mut measures = Vec::new();
+    let mut columns = Vec::new();
+    let mut hierarchies = Vec::new();
+    let mut relationships = Vec::new();
+    let mut tables_full = Vec::new();
+    for f in &files {
+        let parsed = parse_tmdl_file(f);
+        let fstr = f.to_string_lossy().to_string();
+        let mut children = Vec::new();
+        if let Some(arr) = parsed["tables_full"].as_array() {
+            for t in arr {
+                let mut node = json!({
+                    "name": t["name"].clone(), "type": "table", "path": fstr,
+                    "isHidden": t["isHidden"].clone(),
+                });
+                if !t["source"].as_str().unwrap_or("").is_empty() {
+                    node["source"] = t["source"].clone();
+                }
+                children.push(node);
+                tables.push(t["name"].clone());
+            }
+        }
+        if let Some(arr) = parsed["measures"].as_array() {
+            for m in arr {
+                let mut node = json!({
+                    "name": m["name"].clone(), "type": "measure", "path": fstr,
+                    "expression": m["expression"].clone(), "table": m["table"].clone(),
+                    "isHidden": m["isHidden"].clone(),
+                });
+                if !m["formatString"].as_str().unwrap_or("").is_empty() {
+                    node["formatString"] = m["formatString"].clone();
+                }
+                if !m["displayFolder"].as_str().unwrap_or("").is_empty() {
+                    node["displayFolder"] = m["displayFolder"].clone();
+                }
+                children.push(node);
+                measures.push(m.clone());
+            }
+        }
+        if let Some(arr) = parsed["columns"].as_array() {
+            for c in arr {
+                let mut node = json!({
+                    "name": c["name"].clone(), "type": "column", "path": fstr,
+                    "table": c["table"].clone(), "isHidden": c["isHidden"].clone(),
+                });
+                if !c["type"].as_str().unwrap_or("").is_empty() {
+                    node["dataType"] = c["type"].clone();
+                }
+                if !c["formatString"].as_str().unwrap_or("").is_empty() {
+                    node["formatString"] = c["formatString"].clone();
+                }
+                if !c["expression"].as_str().unwrap_or("").is_empty() {
+                    node["expression"] = c["expression"].clone();
+                }
+                children.push(node);
+                columns.push(c.clone());
+            }
+        }
+        if let Some(arr) = parsed["hierarchies"].as_array() {
+            for h in arr {
+                children.push(json!({
+                    "name": h["name"].clone(), "type": "hierarchy", "path": fstr,
+                    "table": h["table"].clone(), "levels": h["levels"].clone(),
+                }));
+                hierarchies.push(h.clone());
+            }
+        }
+        if let Some(arr) = parsed["relationships"].as_array() {
+            relationships.extend(arr.iter().cloned());
+        }
+        if let Some(arr) = parsed["tables_full"].as_array() {
+            tables_full.extend(arr.iter().cloned());
+        }
+        tree_children.push(json!({
+            "name": f.file_name().unwrap_or_default().to_string_lossy(),
+            "type": "tmdl", "path": fstr, "children": children,
+        }));
+    }
+    let summary = format!(
+        "扫描完成：{} 张表，{} 个度量值，{} 个列，{} 个层级，{} 个关系，{} 个 TMDL 文件",
+        tables.len(),
+        measures.len(),
+        columns.len(),
+        hierarchies.len(),
+        relationships.len(),
+        files.len()
+    );
+    json!({
+        "success": true,
+        "tree": {"name": root.file_name().unwrap_or_default().to_string_lossy(), "type": "folder", "path": root.to_string_lossy(), "children": tree_children},
+        "summary": summary, "tables": tables, "measures": measures, "columns": columns,
+        "hierarchies": hierarchies, "relationships": relationships, "tables_full": tables_full,
+    })
+}
+
+pub fn list_tmdl_files(path_str: &str) -> Value {
+    let root = Path::new(path_str);
+    let sm = match find_subdir_suffix(root, ".SemanticModel") {
+        Some(d) => d,
+        None => {
+            return json!({"success": false, "error": "未找到 .SemanticModel 文件夹", "files": []})
+        }
+    };
+    let def = sm.join("definition");
+    let mut files = Vec::new();
+    collect_with_suffix(&def, ".tmdl", &mut files);
+    files.sort();
+    let list: Vec<Value> = files.iter().map(|p| json!({"path": rel_string(&def, p), "name": p.file_name().unwrap_or_default().to_string_lossy()})).collect();
+    json!({"success": true, "files": list})
+}
+
+pub fn read_tmdl_file(path_str: &str, relative: &str) -> Value {
+    let root = Path::new(path_str);
+    let sm = match find_subdir_suffix(root, ".SemanticModel") {
+        Some(d) => d,
+        None => return json!({"success": false, "error": "未找到 .SemanticModel 文件夹"}),
+    };
+    let p = sm.join("definition").join(relative);
+    match read_text(&p) {
+        Some(content) => json!({"success": true, "path": relative, "content": content}),
+        None => json!({"success": false, "error": "无法读取 TMDL 文件"}),
+    }
+}
+
+pub fn write_tmdl_file(path_str: &str, relative: &str, content: &str) -> Value {
+    let root = Path::new(path_str);
+    let sm = match find_subdir_suffix(root, ".SemanticModel") {
+        Some(d) => d,
+        None => return json!({"success": false, "error": "未找到 .SemanticModel 文件夹"}),
+    };
+    let p = sm.join("definition").join(relative);
+    // TMDL 是纯文本而非 JSON，需原子写入原始内容（不能经过 write_json_atomic）。
+    let tmp = p.with_extension(format!(
+        "tmp.{}.{}",
+        std::process::id(),
+        uuid::Uuid::new_v4()
+    ));
+    match fs::write(&tmp, content) {
+        Ok(()) => match fs::rename(&tmp, &p) {
+            Ok(()) => json!({"success": true, "path": relative}),
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                json!({"success": false, "error": format!("写入失败: {}", e)})
+            }
+        },
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            json!({"success": false, "error": format!("写入失败: {}", e)})
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 离线度量值管理（TMDL 静态编辑，不依赖 TOM 实时连接）
+// ---------------------------------------------------------------------------
+
+use std::collections::HashSet;
+
+fn quote_dax_name(name: &str) -> String {
+    let needs_hash =
+        name.trim() != name || name.chars().any(|c| matches!(c, '\'' | '\n' | '\r' | '\t'));
+    if needs_hash {
+        format!("#\"{}\"", name.replace('"', "\\\""))
+    } else {
+        format!("'{}'", name.replace('\'', "''"))
+    }
+}
+
+fn tmdl_value(v: &str) -> String {
+    if matches!(v.trim(), "true" | "false") {
+        v.trim().to_ascii_lowercase()
+    } else {
+        format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\""))
+    }
+}
+
+fn tmdl_measure_indent(lines: &[String]) -> usize {
+    for line in lines {
+        let t = line.trim();
+        if t.to_ascii_lowercase().starts_with("measure ") {
+            return indent_of(line);
+        }
+    }
+    4
+}
+
+fn find_table_file(root: &Path, table: &str) -> Option<PathBuf> {
+    let sm = find_subdir_suffix(root, ".SemanticModel")?;
+    let def = sm.join("definition");
+    let mut files = Vec::new();
+    collect_with_suffix(&def, ".tmdl", &mut files);
+    for p in files {
+        if let Some(text) = read_text(&p) {
+            for line in text.lines() {
+                if indent_of(line) != 0 {
+                    continue;
+                }
+                let t = line.trim();
+                if t.to_ascii_lowercase().starts_with("table ") {
+                    let (n, _, _) = parse_header("table", t);
+                    if n.eq_ignore_ascii_case(table) {
+                        return Some(p);
+                    }
+                    break;
+                }
+            }
+        }
+    }
+    None
+}
+
+fn find_measure_range(lines: &[String], name: &str) -> Option<(usize, usize)> {
+    for i in 0..lines.len() {
+        let t = lines[i].trim();
+        if t.is_empty() || !t.to_ascii_lowercase().starts_with("measure ") {
+            continue;
+        }
+        let (n, _, _) = parse_header("measure", t);
+        if !n.eq_ignore_ascii_case(name) {
+            continue;
+        }
+        let ind = indent_of(&lines[i]);
+        let mut end = i + 1;
+        while end < lines.len() {
+            let s = &lines[end];
+            if s.trim().is_empty() {
+                end += 1;
+                continue;
+            }
+            if indent_of(s) <= ind {
+                break;
+            }
+            end += 1;
+        }
+        return Some((i, end));
+    }
+    None
+}
+
+fn measure_parts(
+    lines: &[String],
+    start: usize,
+    end: usize,
+) -> (String, String, Map<String, Value>) {
+    let (name, inline, mut props) = parse_header("measure", lines[start].trim());
+    let object_indent = indent_of(&lines[start]);
+    let sub: Vec<(usize, String)> = (start + 1..end)
+        .filter(|i| !lines[*i].trim().is_empty())
+        .map(|i| (indent_of(&lines[i]), lines[i].trim().to_string()))
+        .collect();
+    let keys = [
+        "formatstring",
+        "displayfolder",
+        "ishidden",
+        "description",
+        "lineagetag",
+        "detailrows",
+    ];
+    for (_, text) in &sub {
+        if let Some((k, v)) = prop(text) {
+            if keys.contains(&k.as_str()) {
+                props.insert(k, Value::String(v));
+            }
+        }
+    }
+    let expr = match inline {
+        Some(e) if !e.trim().is_empty() => e,
+        _ => {
+            let block = extract_value_block(&sub, "expression", object_indent + 1);
+            if block.is_empty() {
+                sub.iter()
+                    .filter(|(_, s)| {
+                        prop(s)
+                            .map(|(k, _)| !keys.contains(&k.as_str()))
+                            .unwrap_or(true)
+                    })
+                    .map(|(_, s)| s.clone())
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    .trim()
+                    .to_string()
+            } else {
+                block
+            }
+        }
+    };
+    (name, expr, props)
+}
+
+fn build_measure_block(
+    name: &str,
+    expr: &str,
+    props: &Map<String, Value>,
+    indent: usize,
+) -> Vec<String> {
+    let pad = " ".repeat(indent);
+    let mut out = Vec::new();
+    if expr.contains('\n') {
+        out.push(format!("{pad}measure {} =", quote_dax_name(name)));
+        for line in expr.lines() {
+            out.push(format!("{}    {}", pad, line));
+        }
+    } else {
+        out.push(format!(
+            "{pad}measure {} = {}",
+            quote_dax_name(name),
+            expr.trim()
+        ));
+    }
+    for key in [
+        "formatString",
+        "displayFolder",
+        "description",
+        "isHidden",
+        "lineageTag",
+    ] {
+        if let Some(v) = props.get(key).and_then(|v| v.as_str()) {
+            if !v.is_empty() {
+                out.push(format!("{}    {}: {}", pad, key, tmdl_value(v)));
+            }
+        }
+    }
+    out
+}
+
+fn apply_measure_overrides(
+    props: &mut Map<String, Value>,
+    desc: Option<&str>,
+    display_folder: Option<&str>,
+    format_string: Option<&str>,
+    is_hidden: Option<bool>,
+) {
+    for (key, val) in [
+        ("description", desc),
+        ("displayFolder", display_folder),
+        ("formatString", format_string),
+    ] {
+        match val {
+            Some(v) if !v.is_empty() => {
+                props.insert(key.into(), Value::String(v.to_string()));
+            }
+            Some(_) => {
+                props.remove(key);
+            }
+            None => {}
+        }
+    }
+    if let Some(v) = is_hidden {
+        props.insert("isHidden".into(), Value::String(v.to_string()));
+    }
+}
+
+fn split_lines(content: &str) -> Vec<String> {
+    content
+        .split('\n')
+        .map(|s| s.trim_end_matches('\r').to_string())
+        .collect()
+}
+
+fn join_lines(lines: &[String]) -> String {
+    let mut s = lines.join("\n");
+    if !s.ends_with('\n') {
+        s.push('\n');
+    }
+    s
+}
+
+fn tmdl_file_for(root: &Path, table: &str) -> Result<(PathBuf, String, Vec<String>), Value> {
+    let p = find_table_file(root, table)
+        .ok_or_else(|| json!({"success": false, "error": format!("未找到表 {}", table)}))?;
+    let sm = find_subdir_suffix(root, ".SemanticModel").unwrap();
+    let rel = rel_string(&sm.join("definition"), &p);
+    let text =
+        read_text(&p).ok_or_else(|| json!({"success": false, "error": "无法读取 TMDL 文件"}))?;
+    let lines = split_lines(&text);
+    Ok((p, rel, lines))
+}
+
+fn save_tmdl_lines(root: &Path, rel: &str, lines: &[String]) -> Result<(), Value> {
+    let r = write_tmdl_file(root.to_str().unwrap_or(""), rel, &join_lines(lines));
+    if r.get("success").and_then(|v| v.as_bool()) == Some(true) {
+        Ok(())
+    } else {
+        Err(r)
+    }
+}
+
+pub fn add_measure(
+    path_str: &str,
+    table: &str,
+    name: &str,
+    expr: &str,
+    desc: Option<&str>,
+    display_folder: Option<&str>,
+    format_string: Option<&str>,
+    is_hidden: Option<bool>,
+    force_update: bool,
+) -> Value {
+    let root = Path::new(path_str);
+    let (_, rel, mut lines) = match tmdl_file_for(root, table) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let existing = find_measure_range(&lines, name);
+    if existing.is_some() && !force_update {
+        return json!({"success": false, "msg": format!("度量值 {} 已存在", name)});
+    }
+    let indent = tmdl_measure_indent(&lines);
+    let mut props = Map::new();
+    let final_expr;
+    if let Some((s, e)) = existing {
+        let (_, old_expr, old_props) = measure_parts(&lines, s, e);
+        props = old_props;
+        final_expr = if expr.trim().is_empty() {
+            old_expr
+        } else {
+            expr.to_string()
+        };
+        let block = build_measure_block(name, &final_expr, &props, indent);
+        lines.splice(s..e, block);
+    } else {
+        final_expr = expr.to_string();
+    }
+    apply_measure_overrides(&mut props, desc, display_folder, format_string, is_hidden);
+    if existing.is_none() {
+        while lines.last().map(|s| s.trim().is_empty()).unwrap_or(false) {
+            lines.pop();
+        }
+        lines.extend(build_measure_block(name, &final_expr, &props, indent));
+    } else {
+        let (s, e) = find_measure_range(&lines, name).unwrap();
+        let block = build_measure_block(name, &final_expr, &props, indent);
+        lines.splice(s..e, block);
+    }
+    if let Err(e) = save_tmdl_lines(root, &rel, &lines) {
+        return e;
+    }
+    json!({"success": true, "msg": format!("已保存度量值 {}", name), "table": table, "file": rel})
+}
+
+pub fn delete_measure(path_str: &str, table: &str, name: &str) -> Value {
+    let root = Path::new(path_str);
+    let (_, rel, mut lines) = match tmdl_file_for(root, table) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    match find_measure_range(&lines, name) {
+        Some((s, e)) => {
+            lines.drain(s..e);
+            if let Err(e) = save_tmdl_lines(root, &rel, &lines) {
+                return e;
+            }
+            json!({"success": true, "msg": format!("已删除度量值 {}", name)})
+        }
+        None => json!({"success": false, "msg": format!("未找到度量值 {}", name)}),
+    }
+}
+
+pub fn batch_delete_measures(path_str: &str, measures: &[Value]) -> Value {
+    let root = Path::new(path_str);
+    let mut deleted = 0usize;
+    let mut failed = 0usize;
+    let mut by_table: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for m in measures {
+        let table = m.get("table").and_then(|v| v.as_str()).unwrap_or("");
+        let name = m.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        if table.is_empty() || name.is_empty() {
+            failed += 1;
+            continue;
+        }
+        by_table
+            .entry(table.to_string())
+            .or_default()
+            .push(name.to_string());
+    }
+    for (table, names) in by_table {
+        let (_, rel, mut lines) = match tmdl_file_for(root, &table) {
+            Ok(v) => v,
+            Err(_) => {
+                failed += names.len();
+                continue;
+            }
+        };
+        for name in names {
+            if let Some((s, e)) = find_measure_range(&lines, &name) {
+                lines.drain(s..e);
+                deleted += 1;
+            } else {
+                failed += 1;
+            }
+        }
+        if let Err(e) = save_tmdl_lines(root, &rel, &lines) {
+            return e;
+        }
+    }
+    json!({"success": failed == 0, "deleted": deleted, "failed": failed,
+           "msg": format!("已删除 {} 个度量值，失败 {} 个", deleted, failed)})
+}
+
+pub fn set_measures_folder(
+    path_str: &str,
+    measures: &[Value],
+    target_table: &str,
+    target_folder: &str,
+) -> Value {
+    let root = Path::new(path_str);
+    let mut changed = 0usize;
+    let mut by_table: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for m in measures {
+        let table = m.get("table").and_then(|v| v.as_str()).unwrap_or("");
+        let name = m.get("name").and_then(|v| v.as_str()).unwrap_or("");
+        if table.is_empty() || name.is_empty() || !table.eq_ignore_ascii_case(target_table) {
+            continue;
+        }
+        by_table
+            .entry(table.to_string())
+            .or_default()
+            .push(name.to_string());
+    }
+    for (table, names) in by_table {
+        let (_, rel, mut lines) = match tmdl_file_for(root, &table) {
+            Ok(v) => v,
+            Err(e) => return e,
+        };
+        let indent = tmdl_measure_indent(&lines);
+        for name in names {
+            if let Some((s, e)) = find_measure_range(&lines, &name) {
+                let (_, expr, mut props) = measure_parts(&lines, s, e);
+                props.insert(
+                    "displayFolder".into(),
+                    Value::String(target_folder.to_string()),
+                );
+                let block = build_measure_block(&name, &expr, &props, indent);
+                lines.splice(s..e, block);
+                changed += 1;
+            }
+        }
+        if let Err(e) = save_tmdl_lines(root, &rel, &lines) {
+            return e;
+        }
+    }
+    json!({"success": true, "changed": changed, "msg": format!("已移动 {} 个度量值", changed)})
+}
+
+pub fn update_measure(
+    path_str: &str,
+    table: &str,
+    item_type: &str,
+    old_name: &str,
+    new_name: &str,
+    expr: &str,
+    desc: Option<&str>,
+    format_string: Option<&str>,
+    display_folder: Option<&str>,
+) -> Value {
+    if !item_type.eq_ignore_ascii_case("measure") {
+        return json!({"success": false, "msg": "离线模式仅支持编辑度量值"});
+    }
+    let root = Path::new(path_str);
+    let (_, rel, mut lines) = match tmdl_file_for(root, table) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let (s, e) = match find_measure_range(&lines, old_name) {
+        Some(v) => v,
+        None => return json!({"success": false, "msg": format!("未找到度量值 {}", old_name)}),
+    };
+    let (_, old_expr, mut props) = measure_parts(&lines, s, e);
+    let final_name = if new_name.trim().is_empty() {
+        old_name.to_string()
+    } else {
+        new_name.to_string()
+    };
+    let final_expr = if expr.trim().is_empty() {
+        old_expr
+    } else {
+        expr.to_string()
+    };
+    apply_measure_overrides(&mut props, desc, display_folder, format_string, None);
+    let indent = tmdl_measure_indent(&lines);
+    let block = build_measure_block(&final_name, &final_expr, &props, indent);
+    lines.splice(s..e, block);
+    if let Err(e) = save_tmdl_lines(root, &rel, &lines) {
+        return e;
+    }
+    json!({"success": true, "msg": format!("已更新度量值 {}", final_name)})
+}
+
+fn all_measures(root: &Path) -> Vec<(String, String, String)> {
+    let mut out = Vec::new();
+    let sm = match find_subdir_suffix(root, ".SemanticModel") {
+        Some(d) => d,
+        None => return out,
+    };
+    let def = sm.join("definition");
+    let mut files = Vec::new();
+    collect_with_suffix(&def, ".tmdl", &mut files);
+    for p in files {
+        let text = match read_text(&p) {
+            Some(t) => t,
+            None => continue,
+        };
+        let lines = split_lines(&text);
+        let mut table = String::new();
+        for (i, line) in lines.iter().enumerate() {
+            let t = line.trim();
+            if indent_of(line) == 0 && t.to_ascii_lowercase().starts_with("table ") {
+                table = parse_header("table", t).0;
+            }
+            if t.to_ascii_lowercase().starts_with("measure ") {
+                let name = parse_header("measure", t).0;
+                let mut end = i + 1;
+                while end < lines.len() {
+                    let s = &lines[end];
+                    if s.trim().is_empty() {
+                        end += 1;
+                        continue;
+                    }
+                    if indent_of(s) <= indent_of(line) {
+                        break;
+                    }
+                    end += 1;
+                }
+                let (_, e, _) = measure_parts(&lines, i, end);
+                out.push((table.clone(), name, e));
+            }
+        }
+    }
+    out
+}
+
+pub fn get_measure_lineage(
+    path_str: &str,
+    table: &str,
+    measure: &str,
+    include_columns: bool,
+) -> Value {
+    let root = Path::new(path_str);
+    let (_, _, lines) = match tmdl_file_for(root, table) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let (s, e) = match find_measure_range(&lines, measure) {
+        Some(v) => v,
+        None => return json!({"success": false, "msg": format!("未找到度量值 {}", measure)}),
+    };
+    let (_, expr, _) = measure_parts(&lines, s, e);
+    let all = all_measures(root);
+    let known: HashSet<String> = all.iter().map(|(_, n, _)| n.to_ascii_lowercase()).collect();
+    let re = Regex::new(r"(?:'([^']+)'|([A-Za-z_][\w \u{4e00}-\u{9fff}]*))?\[([^\]]+)\]").unwrap();
+    let mut depends_measures = Vec::new();
+    let mut depends_columns = Vec::new();
+    let mut seen_m = HashSet::new();
+    let mut seen_c = HashSet::new();
+    for cap in re.captures_iter(&expr) {
+        let ref_table = cap
+            .get(1)
+            .or_else(|| cap.get(2))
+            .map(|m| m.as_str().trim())
+            .unwrap_or("");
+        let token = cap.get(3).unwrap().as_str().trim();
+        if known.contains(&token.to_ascii_lowercase()) {
+            if seen_m.insert(token.to_ascii_lowercase()) {
+                depends_measures.push(token.to_string());
+            }
+        } else if include_columns {
+            let key = format!("{}.{}", ref_table, token);
+            if seen_c.insert(key.to_lowercase()) {
+                depends_columns.push(json!({"table": ref_table, "column": token}));
+            }
+        }
+    }
+    let mut used_by = Vec::new();
+    let target = measure.to_ascii_lowercase();
+    for (t, n, e) in &all {
+        if n.eq_ignore_ascii_case(measure) {
+            continue;
+        }
+        if re.captures_iter(e).any(|c| {
+            c.get(3)
+                .unwrap()
+                .as_str()
+                .trim()
+                .eq_ignore_ascii_case(&target)
+        }) {
+            used_by.push(json!({"table": t, "measure": n}));
+        }
+    }
+    json!({"success": true, "table": table, "measure": measure,
+           "dependsOnMeasures": depends_measures, "dependsOnColumns": depends_columns,
+           "usedBy": used_by, "note": "基于 TMDL 静态引用扫描，非 TOM 实时血缘"})
+}
+
+fn report_definition(root: &Path) -> Option<PathBuf> {
+    let report = find_subdir_suffix(root, ".Report")?;
+    let def = report.join("definition");
+    if def.is_dir() {
+        Some(def)
+    } else {
+        None
+    }
+}
+
+pub fn list_report_pages(path_str: &str) -> Value {
+    let root = Path::new(path_str);
+    let def = match report_definition(root) {
+        Some(d) => d,
+        None => {
+            return json!({"success": false, "error": "未找到 .Report 文件夹或 definition/ 目录", "pages": []})
+        }
+    };
+    let pages_dir = def.join("pages");
+    let mut pages = Vec::new();
+    let mut order = Vec::new();
+    if let Some(s) = read_text(&pages_dir.join("pages.json")) {
+        if let Ok(v) = serde_json::from_str::<Value>(&s) {
+            order = v
+                .get("pageOrder")
+                .and_then(|x| x.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+        }
+    }
+    if let Ok(entries) = fs::read_dir(&pages_dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if !p.is_dir() {
+                continue;
+            }
+            let page_json = p.join("page.json");
+            let data: Value = read_text(&page_json)
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or(json!({}));
+            let display_name = data
+                .get("displayName")
+                .and_then(|v| v.as_str())
+                .unwrap_or_else(|| p.file_name().unwrap_or_default().to_str().unwrap_or(""))
+                .to_string();
+            let visibility = data
+                .get("visibility")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let mut visual_count = 0usize;
+            if let Ok(vs) = fs::read_dir(p.join("visuals")) {
+                for v in vs.flatten() {
+                    let vp = v.path();
+                    if (vp.is_dir() && vp.join("visual.json").is_file())
+                        || (vp.is_file() && vp.extension().map(|x| x == "json").unwrap_or(false))
+                    {
+                        visual_count += 1;
+                    }
+                }
+            }
+            pages.push(json!({
+                "name": data.get("name").and_then(|v| v.as_str()).unwrap_or_else(|| p.file_name().unwrap_or_default().to_str().unwrap_or("")),
+                "displayName": display_name,
+                "path": if page_json.exists() { rel_string(&def, &page_json) } else { String::new() },
+                "ordinal": data.get("ordinal").and_then(|v| v.as_i64()).unwrap_or(0),
+                "width": data.get("width").and_then(|v| v.as_i64()).unwrap_or(1280),
+                "height": data.get("height").and_then(|v| v.as_i64()).unwrap_or(720),
+                "displayOption": data.get("displayOption").and_then(|v| v.as_str()).unwrap_or("FitToPage"),
+                "visibility": visibility,
+                "is_hidden": visibility == "HiddenInViewMode",
+                "page_type": data.get("type").and_then(|v| v.as_str()).unwrap_or("Default"),
+                "visual_count": visual_count,
+            }));
+        }
+    }
+    if !order.is_empty() {
+        pages.sort_by_key(|p| {
+            order
+                .iter()
+                .position(|n| n == p["name"].as_str().unwrap_or(""))
+                .unwrap_or(9999)
+        });
+    } else {
+        pages.sort_by(|a, b| {
+            a["ordinal"]
+                .as_i64()
+                .unwrap_or(0)
+                .cmp(&b["ordinal"].as_i64().unwrap_or(0))
+                .then_with(|| {
+                    a["name"]
+                        .as_str()
+                        .unwrap_or("")
+                        .cmp(b["name"].as_str().unwrap_or(""))
+                })
+        });
+    }
+    json!({"success": true, "pages": pages})
+}
+
+pub fn list_page_visuals(path_str: &str, page_name: &str) -> Value {
+    let root = Path::new(path_str);
+    let def = match report_definition(root) {
+        Some(d) => d,
+        None => {
+            return json!({"success": false, "error": "未找到 .Report 文件夹或 definition/ 目录", "visuals": []})
+        }
+    };
+    let visuals_dir = def.join("pages").join(page_name).join("visuals");
+    let mut visuals = Vec::new();
+    if let Ok(entries) = fs::read_dir(&visuals_dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            let (vj_path, vid) =
+                if p.is_file() && p.extension().map(|x| x == "json").unwrap_or(false) {
+                    (
+                        Some(p.clone()),
+                        p.file_stem()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string(),
+                    )
+                } else if p.is_dir() && p.join("visual.json").is_file() {
+                    (
+                        Some(p.join("visual.json")),
+                        p.file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .to_string(),
+                    )
+                } else {
+                    (None, String::new())
+                };
+            let vj_path = match vj_path {
+                Some(v) => v,
+                None => continue,
+            };
+            let vj: Value = read_text(&vj_path)
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or(json!({}));
+            let is_group = vj.get("visualGroup").is_some() && vj.get("visual").is_none();
+            let visual = vj.get("visual");
+            let v_type = if is_group {
+                "group".to_string()
+            } else {
+                visual
+                    .and_then(|v| v.get("visualType"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            };
+            let title = visual
+                .and_then(|v| v.get("title"))
+                .and_then(|t| t.get("text"))
+                .and_then(|t| t.as_str())
+                .unwrap_or("")
+                .to_string();
+            let empty_pos = json!({});
+            let pos = vj.get("position").unwrap_or(&empty_pos);
+            let mut node = json!({
+                "name": vid, "type": v_type, "path": rel_string(&def, &vj_path),
+                "x": pos.get("x").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                "y": pos.get("y").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                "width": pos.get("width").and_then(|v| v.as_f64()).unwrap_or(0.0),
+                "height": pos.get("height").and_then(|v| v.as_f64()).unwrap_or(0.0),
+            });
+            if !title.is_empty() {
+                node["title"] = Value::String(title);
+            }
+            if is_group {
+                node["isGroup"] = Value::Bool(true);
+            }
+            visuals.push(node);
+        }
+    }
+    visuals.sort_by(|a, b| {
+        a["name"]
+            .as_str()
+            .unwrap_or("")
+            .cmp(b["name"].as_str().unwrap_or(""))
+    });
+    json!({"success": true, "visuals": visuals})
+}
+
+pub fn report_info(path_str: &str) -> Value {
+    let root = Path::new(path_str);
+    let report = find_subdir_suffix(root, ".Report");
+    let sm = find_subdir_suffix(root, ".SemanticModel");
+    let pbip = fs::read_dir(root).ok().and_then(|mut e| {
+        e.find_map(|x| {
+            let p = x.ok()?.path();
+            if p.is_file() && p.extension().map(|s| s == "pbip").unwrap_or(false) {
+                Some(p)
+            } else {
+                None
+            }
+        })
+    });
+    json!({
+        "success": true,
+        "root": root.to_string_lossy(),
+        "name": root.file_name().unwrap_or_default().to_string_lossy(),
+        "pbipFile": pbip.map(|p| p.to_string_lossy().to_string()),
+        "semanticModel": sm.map(|p| p.to_string_lossy().to_string()),
+        "report": report.map(|p| p.to_string_lossy().to_string()),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 报表主题（对应 Python pbip.apply_report_theme）
+// ---------------------------------------------------------------------------
+
+const BUILTIN_THEME_SAAS_IRIS: &str = include_str!("../../assets/themes/saas_iris.json");
+const BUILTIN_BASE_THEME_CY24SU10: &str = include_str!("../../assets/themes/cy24su10.json");
+const REPORT_VERSION: &str = r#"{"visual":"2.1.0","report":"2.1.0","page":"2.0.0"}"#;
+
+fn version_value() -> Value {
+    serde_json::from_str(REPORT_VERSION).unwrap_or(json!({}))
+}
+
+fn register_resource(data: &mut Value, package: &str, item: &Value) {
+    let packages = data
+        .as_object_mut()
+        .unwrap()
+        .entry("resourcePackages")
+        .or_insert_with(|| json!([]));
+    if !packages.is_array() {
+        *packages = json!([]);
+    }
+    let arr = packages.as_array_mut().unwrap();
+    let pkg = arr
+        .iter_mut()
+        .find(|p| p.get("name").and_then(|v| v.as_str()) == Some(package));
+    let pkg = match pkg {
+        Some(p) => p,
+        None => {
+            arr.push(json!({"name": package, "type": package, "items": []}));
+            arr.last_mut().unwrap()
+        }
+    };
+    let items = pkg
+        .as_object_mut()
+        .unwrap()
+        .entry("items")
+        .or_insert_with(|| json!([]));
+    if !items.is_array() {
+        *items = json!([]);
+    }
+    let items = items.as_array_mut().unwrap();
+    let name = item.get("name").and_then(|v| v.as_str()).unwrap_or("");
+    if !items
+        .iter()
+        .any(|i| i.get("name").and_then(|v| v.as_str()) == Some(name))
+    {
+        items.push(item.clone());
+    }
+}
+
+fn write_report_json(path: &Path, data: &Value) -> Result<(), String> {
+    crate::core::config::write_json_atomic(path, data)
+        .map_err(|e| format!("写入 report.json 失败: {e}"))
+}
+
+/// 应用 Power BI 主题到 PBIP 报表。theme_json 只允许覆盖合法颜色属性，
+/// visualStyles 始终使用内置 SaaS Iris 模板以确保报表可打开。
+pub fn apply_report_theme(
+    path_str: &str,
+    theme_json: Option<&str>,
+    theme_name: Option<&str>,
+    file_name: Option<&str>,
+    base_theme_json: Option<&str>,
+    apply_report_settings: bool,
+) -> Value {
+    let root = Path::new(path_str);
+    let report = match find_subdir_suffix(root, ".Report") {
+        Some(p) => p,
+        None => return json!({"success": false, "error": "未找到 .Report 文件夹"}),
+    };
+    let def = match report_definition(root) {
+        Some(d) => d,
+        None => return json!({"success": false, "error": "未找到 report definition/ 目录"}),
+    };
+    let report_json_path = def.join("report.json");
+    if !report_json_path.is_file() {
+        return json!({"success": false, "error": "report.json 不存在（请先创建报告页面）"});
+    }
+
+    let mut theme: Value = serde_json::from_str(BUILTIN_THEME_SAAS_IRIS).unwrap_or(json!({}));
+    if let Some(tj) = theme_json.filter(|s| !s.trim().is_empty()) {
+        let custom: Value = match serde_json::from_str(tj) {
+            Ok(v) => v,
+            Err(e) => {
+                return json!({"success": false, "error": format!("theme_json 不是合法 JSON: {e}")})
+            }
+        };
+        if !custom.is_object() {
+            return json!({"success": false, "error": "theme_json 必须是 JSON 对象"});
+        }
+        // 归一化常见错误属性名（AI 生成主题时常见）
+        let mut norm = custom.clone();
+        let map = {
+            let m = norm.as_object_mut().unwrap();
+            [
+                ("colors", "dataColors"),
+                ("backgroundColor", "background"),
+                ("textColor", "foreground"),
+                ("accentColor", "tableAccent"),
+            ]
+            .iter()
+            .filter_map(|(a, b)| m.remove(*a).map(|v| (b.to_string(), v)))
+            .collect::<Vec<_>>()
+        };
+        for (k, v) in map {
+            norm[k] = v;
+        }
+        if let Some(dst) = theme.as_object_mut() {
+            for k in [
+                "name",
+                "dataColors",
+                "background",
+                "foreground",
+                "tableAccent",
+            ] {
+                if let Some(v) = norm.get(k) {
+                    dst.insert(k.to_string(), v.clone());
+                }
+            }
+        }
+    }
+    let name = theme_name
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            theme
+                .get("name")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        })
+        .unwrap_or_else(|| "SaaS Iris Theme".to_string());
+    theme["name"] = json!(name);
+
+    let safe: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    let safe = if safe.is_empty() {
+        "CustomTheme".to_string()
+    } else {
+        safe
+    };
+    let digits: String = uuid::Uuid::new_v4()
+        .simple()
+        .to_string()
+        .chars()
+        .map(|c| if c.is_ascii_digit() { c } else { '0' })
+        .take(16)
+        .collect();
+    let mut file_name = file_name
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| format!("{safe}{digits}.json"));
+    if !file_name.to_lowercase().ends_with(".json") {
+        file_name.push_str(".json");
+    }
+
+    let registered_dir = report.join("StaticResources").join("RegisteredResources");
+    if let Err(e) = fs::create_dir_all(&registered_dir) {
+        return json!({"success": false, "error": format!("创建主题目录失败: {e}")});
+    }
+    let theme_path = registered_dir.join(&file_name);
+    if let Err(e) = crate::core::config::write_json_atomic(&theme_path, &theme) {
+        return json!({"success": false, "error": format!("写入主题文件失败: {e}")});
+    }
+
+    let mut data: Value = read_text(&report_json_path)
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or(json!({}));
+    register_resource(
+        &mut data,
+        "RegisteredResources",
+        &json!({
+            "name": file_name, "path": file_name, "type": "CustomTheme"
+        }),
+    );
+    if let Err(e) = write_report_json(&report_json_path, &data) {
+        return json!({"success": false, "error": e});
+    }
+
+    let existing_tc = data.get("themeCollection").cloned().unwrap_or(json!({}));
+    let base_theme: Value = if let Some(bt) = base_theme_json.filter(|s| !s.trim().is_empty()) {
+        match serde_json::from_str::<Value>(bt) {
+            Ok(mut v) => {
+                if v.get("reportVersionAtImport").is_none() {
+                    v["reportVersionAtImport"] = version_value();
+                }
+                v
+            }
+            Err(e) => {
+                return json!({"success": false, "error": format!("base_theme_json 不是合法 JSON: {e}")})
+            }
+        }
+    } else if let Some(bt) = existing_tc.get("baseTheme").filter(|v| v.is_object()) {
+        let mut bt = bt.clone();
+        if bt.get("reportVersionAtImport").is_none() {
+            bt["reportVersionAtImport"] = version_value();
+        }
+        bt
+    } else {
+        let mut bt: Value = serde_json::from_str(BUILTIN_BASE_THEME_CY24SU10).unwrap_or(json!({}));
+        bt["reportVersionAtImport"] = version_value();
+        let base_dir = report
+            .join("StaticResources")
+            .join("SharedResources")
+            .join("BaseThemes");
+        let _ = fs::create_dir_all(&base_dir);
+        let base_path = base_dir.join("CY24SU10.json");
+        if !base_path.exists() {
+            let _ = crate::core::config::write_json_atomic(
+                &base_path,
+                &serde_json::from_str::<Value>(BUILTIN_BASE_THEME_CY24SU10).unwrap_or(json!({})),
+            );
+        }
+        register_resource(
+            &mut data,
+            "SharedResources",
+            &json!({
+                "name": "CY24SU10", "path": "BaseThemes/CY24SU10.json", "type": "BaseTheme"
+            }),
+        );
+        if let Err(e) = write_report_json(&report_json_path, &data) {
+            return json!({"success": false, "error": e});
+        }
+        json!({"name": "CY24SU10", "type": "SharedResources", "reportVersionAtImport": version_value()})
+    };
+
+    let mut tc = existing_tc.clone();
+    if !tc.is_object() {
+        tc = json!({});
+    }
+    tc["baseTheme"] = base_theme.clone();
+    tc["customTheme"] = json!({"name": file_name, "type": "RegisteredResources", "reportVersionAtImport": version_value()});
+    data["themeCollection"] = tc;
+    if apply_report_settings {
+        data["settings"] = json!({
+            "useStylableVisualContainerHeader": true,
+            "exportDataMode": "AllowSummarized",
+            "defaultDrillFilterOtherVisuals": true,
+            "allowChangeFilterTypes": true,
+            "useEnhancedTooltips": true,
+            "useDefaultAggregateDisplayName": true,
+        });
+        data["objects"] = json!({
+            "section": [{"properties": {"verticalAlignment": {"expr": {"Literal": {"Value": "'Top'"}}}}}],
+            "outspacePane": [{"properties": {"expanded": {"expr": {"Literal": {"Value": "false"}}}}}],
+        });
+    }
+    if let Err(e) = write_report_json(&report_json_path, &data) {
+        return json!({"success": false, "error": e});
+    }
+
+    json!({
+        "success": true,
+        "theme_name": name,
+        "theme_file": file_name,
+        "theme_path": theme_path.to_string_lossy().to_string(),
+        "customTheme": data["themeCollection"]["customTheme"].clone(),
+        "baseTheme": data["themeCollection"]["baseTheme"].clone(),
+        "report_settings_applied": apply_report_settings,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_tmdl_handles_malformed_input_without_panic() {
+        let dir = std::env::temp_dir().join(format!(
+            "nexus-pbip-malformed-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let cases = [
+            "",
+            "not a tmdl file",
+            "measure\n===\n",
+            "table 'Sales'\n  measure ' = SUM(\n  relationship from ['A']\n",
+            "hierarchy H\n  Level 1: \n  column \n",
+        ];
+        for (i, text) in cases.iter().enumerate() {
+            let p = dir.join(format!("bad{i}.tmdl"));
+            fs::write(&p, text).unwrap();
+            let v = parse_tmdl_file(&p);
+            assert!(v.is_object(), "case {i} did not return an object");
+        }
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn parse_header_quoted_name() {
+        let (n, expr, props) =
+            parse_header("measure", "measure 'Total Sales' = SUM(Sales[Amount])");
+        assert_eq!(n, "Total Sales");
+        assert_eq!(expr.as_deref(), Some("SUM(Sales[Amount])"));
+        assert!(props.is_empty());
+    }
+
+    #[test]
+    fn apply_theme_updates_report() {
+        let root = std::env::temp_dir().join(format!(
+            "nexus-theme-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let def = root.join("Demo.Report").join("definition");
+        fs::create_dir_all(&def).unwrap();
+        fs::write(def.join("report.json"), "{}").unwrap();
+        let r = apply_report_theme(
+            root.to_str().unwrap(),
+            None,
+            Some("Test Theme"),
+            Some("TestTheme.json"),
+            None,
+            true,
+        );
+        assert_eq!(r["success"], true, "unexpected: {r}");
+        assert!(def
+            .parent()
+            .unwrap()
+            .join("StaticResources/RegisteredResources/TestTheme.json")
+            .is_file());
+        let data: Value =
+            serde_json::from_str(&fs::read_to_string(def.join("report.json")).unwrap()).unwrap();
+        assert_eq!(
+            data["themeCollection"]["customTheme"]["name"],
+            "TestTheme.json"
+        );
+        assert!(data["settings"]["useEnhancedTooltips"].as_bool().unwrap());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn parse_tmdl_extracts_measure_and_column() {
+        let dir = std::env::temp_dir().join(format!("nexus-pbip-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("Sales.tmdl");
+        fs::write(&p, "table 'Sales'\n    measure Total = SUM(Sales[Amount])\n        formatString: \"0.00\"\n    column Amount\n        dataType: Double\n").unwrap();
+        let v = parse_tmdl_file(&p);
+        assert_eq!(v["tables"][0], "Sales");
+        assert_eq!(v["measures"][0]["name"], "Total");
+        assert_eq!(v["measures"][0]["formatString"], "0.00");
+        assert_eq!(v["columns"][0]["type"], "Double");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn offline_measure_crud() {
+        let root = std::env::temp_dir().join(format!(
+            "nexus-measure-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let def = root.join("Model.SemanticModel").join("definition");
+        fs::create_dir_all(&def).unwrap();
+        fs::write(
+            def.join("Sales.tmdl"),
+            "table 'Sales'\n    column Amount\n        dataType: Double\n",
+        )
+        .unwrap();
+        let p = root.to_str().unwrap();
+        let r = add_measure(
+            p,
+            "Sales",
+            "Total",
+            "SUM ( 'Sales'[Amount] )",
+            Some("总销售额"),
+            Some("核心指标"),
+            Some("0.00"),
+            None,
+            false,
+        );
+        assert_eq!(r["success"], true, "unexpected: {r}");
+        let v = parse_tmdl_file(&def.join("Sales.tmdl"));
+        assert_eq!(v["measures"][0]["name"], "Total");
+        assert_eq!(v["measures"][0]["formatString"], "0.00");
+
+        let r = update_measure(
+            p,
+            "Sales",
+            "measure",
+            "Total",
+            "Total Sales",
+            "SUM ( 'Sales'[Amount] ) * 1.1",
+            None,
+            None,
+            None,
+        );
+        assert_eq!(r["success"], true, "unexpected: {r}");
+        let v = parse_tmdl_file(&def.join("Sales.tmdl"));
+        assert_eq!(v["measures"][0]["name"], "Total Sales");
+
+        let r = add_measure(
+            p,
+            "Sales",
+            "Margin",
+            "DIVIDE ( [Total Sales], [Amount] )",
+            None,
+            None,
+            None,
+            None,
+            false,
+        );
+        assert_eq!(r["success"], true, "unexpected: {r}");
+        let line = get_measure_lineage(p, "Sales", "Margin", true);
+        assert_eq!(line["success"], true, "unexpected: {line}");
+        assert!(line["dependsOnMeasures"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m == "Total Sales"));
+
+        let r = batch_delete_measures(
+            p,
+            &[
+                json!({"table": "Sales", "name": "Total Sales"}),
+                json!({"table": "Sales", "name": "Margin"}),
+            ],
+        );
+        assert_eq!(r["deleted"], 2, "unexpected: {r}");
+        let v = parse_tmdl_file(&def.join("Sales.tmdl"));
+        assert_eq!(v["measures"].as_array().unwrap().len(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 度量值血缘（迁移自 Python pbip.py 的 TMDL 血缘 API）
+// 纯逻辑在 core::lineage，本段只负责文件系统读取与 JSON 组装。
+// ---------------------------------------------------------------------------
+
+use crate::core::lineage;
+
+/// 收集语义模型 definition 目录下所有 TMDL 文件的 (相对路径, 文本内容)。
+pub fn collect_tmdl_contents(path_str: &str) -> Vec<(String, String)> {
+    let root = Path::new(path_str);
+    let sm = match find_subdir_suffix(root, ".SemanticModel") {
+        Some(d) => d,
+        None => return Vec::new(),
+    };
+    let def = sm.join("definition");
+    let mut files = Vec::new();
+    collect_with_suffix(&def, ".tmdl", &mut files);
+    files.sort();
+    files
+        .iter()
+        .filter_map(|p| read_text(p).map(|c| (rel_string(&def, p), c)))
+        .collect()
+}
+
+/// 以指定度量值为中心的血缘子图（Mermaid + node_details）。
+/// `direction`: "down" 依赖 / "up" 被引用 / "both" 双向（默认）。
+pub fn measure_lineage_mermaid(
+    path_str: &str,
+    measure: &str,
+    depth: usize,
+    direction: &str,
+    include_columns: bool,
+) -> Value {
+    let files = collect_tmdl_contents(path_str);
+    if files.is_empty() {
+        return json!({"success": false, "msg": "未找到 TMDL 文件（项目无语义模型或结构不完整）"});
+    }
+    let graph = lineage::build_from_tmdl_with_columns(&files, include_columns);
+    if graph.nodes.is_empty() {
+        return json!({"success": false, "msg": "TMDL 中未找到度量值"});
+    }
+    let key = lineage::measure_key(measure);
+    if !graph.nodes.iter().any(|n| n.key == key) {
+        return json!({"success": false, "msg": format!("未找到指定度量值: {}", measure)});
+    }
+    let sub = lineage::subgraph(&graph, &key, depth, direction);
+    let rendered = lineage::render(&sub);
+    json!({
+        "success": true,
+        "target": key,
+        "mermaid": rendered.mermaid,
+        "node_details": rendered.node_details,
+        "node_count": sub.nodes.len(),
+        "edge_count": sub.edges.len(),
+        "note": "基于 TMDL 静态引用扫描 + 双向 BFS",
+    })
+}
+
+/// 全量度量值血缘图（Mermaid + node_details），不设置高亮目标。
+pub fn all_measures_lineage_mermaid(path_str: &str, include_columns: bool) -> Value {
+    let files = collect_tmdl_contents(path_str);
+    if files.is_empty() {
+        return json!({"success": false, "msg": "未找到 TMDL 文件（项目无语义模型或结构不完整）"});
+    }
+    let graph = lineage::build_from_tmdl_with_columns(&files, include_columns);
+    if graph.nodes.is_empty() {
+        return json!({"success": false, "msg": "TMDL 中未找到度量值"});
+    }
+    let rendered = lineage::render(&graph);
+    json!({
+        "success": true,
+        "mermaid": rendered.mermaid,
+        "node_details": rendered.node_details,
+        "node_count": graph.nodes.len(),
+        "edge_count": graph.edges.len(),
+        "note": "基于 TMDL 静态引用扫描 + 双向 BFS",
+    })
+}
+
+/// 查询依赖指定度量值的所有度量值（含间接依赖）。
+pub fn measure_lineage_dependents(path_str: &str, table: &str, measure: &str) -> Value {
+    let files = collect_tmdl_contents(path_str);
+    let graph = lineage::build_from_tmdl(&files);
+    let key = lineage::measure_key(measure);
+    if !graph.nodes.iter().any(|n| n.key == key) {
+        return json!({"success": false, "msg": format!("未找到指定度量值: {}", measure)});
+    }
+    let deps = lineage::measure_dependents_detailed(&graph, table, measure);
+    let arr: Vec<Value> = deps
+        .iter()
+        .map(|(t, n)| json!({"table": t, "name": n}))
+        .collect();
+    json!({"success": true, "dependents": arr})
+}

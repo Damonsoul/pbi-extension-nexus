@@ -1,0 +1,432 @@
+/* ============================================================
+ * nexus-rust-theme.css — Rust（简洁风格）视觉令牌层
+ * ------------------------------------------------------------
+ * 作用：布局与 DOM 1:1 沿用 Python 版（Bootstrap 类名不动），
+ *       仅把视觉令牌统一到 Rust 版 styles.css 的调色板：
+ *       --blue #3B82F6 / --green #22C55E / --purple #8B5CF6，
+ *       背景 #F7F8FA / 表面 #FFFFFF / 边框 #E5E7EB / 文本 #1F2430，
+ *       暗色 #14161B / #1C1F26 / #252933 / #E7E9EE / #9AA1AE / #303542，
+ *       圆角 7~10px，系统字体栈。
+ *
+ * 规则（RULES.md #7）：仅蓝/绿/紫强调色；禁止黄/橙（含 #E87B1B）。
+ *
+ * 本文件必须最后加载（排在 theme-dark-*.css 之后），同特异性下令牌获胜。
+ * ============================================================ */
+
+/* ---------- 1. 浅色令牌 ---------- */
+:root,
+[data-bs-theme="light"] {
+    /* 主色：Rust 蓝 */
+    --bs-primary: #3B82F6;
+    --bs-primary-rgb: 59, 130, 246;
+    --bs-link-color: #3B82F6;
+    --bs-link-color-rgb: 59, 130, 246;
+    --bs-link-hover-color: #2563EB;
+    --bs-link-hover-color-rgb: 37, 99, 235;
+
+    /* 背景 / 表面 / 文本 */
+    --bs-body-bg: #f7f8fa;
+    --bs-body-bg-rgb: 247, 248, 250;
+    --bs-body-color: #1f2430;
+    --bs-body-color-rgb: 31, 36, 48;
+    --bs-secondary-color: #6b7280;
+    --bs-secondary-bg: #f1f3f6;
+    --bs-tertiary-bg: #f7f8fa;
+
+    /* 边框 / 圆角 */
+    --bs-border-color: #e5e7eb;
+    --bs-border-radius: 10px;
+    --bs-border-radius-sm: 7px;
+    --bs-border-radius-lg: 10px;
+    --bs-border-radius-xl: 12px;
+
+    /* 语义色对齐 Rust */
+    --bs-success: #22C55E;
+    --bs-success-rgb: 34, 197, 94;
+    --bs-danger: #ef4444;
+    --bs-danger-rgb: 239, 68, 68;
+    --bs-info: #8B5CF6;
+    --bs-info-rgb: 139, 92, 246;
+}
+
+/* ---------- 2. 暗色令牌（Rust 暗色盘） ---------- */
+[data-bs-theme="dark"] {
+    --bs-primary: #3B82F6;
+    --bs-primary-rgb: 59, 130, 246;
+    --bs-link-color: #60A5FA;
+    --bs-link-color-rgb: 96, 165, 250;
+    --bs-link-hover-color: #93C5FD;
+
+    --bs-body-bg: #14161b;
+    --bs-body-bg-rgb: 20, 22, 27;
+    --bs-body-color: #e7e9ee;
+    --bs-body-color-rgb: 231, 233, 238;
+    --bs-secondary-color: #9aa1ae;
+    --bs-secondary-bg: #252933;
+    --bs-tertiary-bg: #1c1f26;
+
+    --bs-border-color: #303542;
+    --bs-success: #22C55E;
+    --bs-danger: #ef4444;
+    --bs-info: #8B5CF6;
+}
+
+/* ---------- 3. 基础元素 ---------- */
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+.form-control:focus,
+.form-select:focus {
+    outline: 2px solid #3B82F6;
+    outline-offset: 1px;
+}
+
+.form-control:focus,
+.form-select:focus {
+    border-color: #3B82F6;
+    box-shadow: 0 0 0 .2rem rgba(59, 130, 246, .18);
+}
+
+/* 滚动条：细、低调（Rust 版观感） */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(107, 114, 128, .45) transparent;
+}
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-thumb {
+    background: rgba(107, 114, 128, .45);
+    border-radius: 4px;
+}
+*::-webkit-scrollbar-thumb:hover { background: rgba(107, 114, 128, .7); }
+*::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- 4. 组件微调（不改结构，只改观感） ---------- */
+/* 按钮：圆角 7px + 主色实底 */
+.btn { border-radius: 7px; }
+.btn-primary {
+    --bs-btn-bg: #3B82F6;
+    --bs-btn-border-color: #3B82F6;
+    --bs-btn-hover-bg: #2f74e8;
+    --bs-btn-hover-border-color: #2f74e8;
+    --bs-btn-active-bg: #2563EB;
+    --bs-btn-active-border-color: #2563EB;
+    --bs-btn-disabled-bg: #3B82F6;
+    --bs-btn-disabled-border-color: #3B82F6;
+}
+.btn-outline-primary {
+    --bs-btn-color: #3B82F6;
+    --bs-btn-border-color: #3B82F6;
+    --bs-btn-hover-bg: #3B82F6;
+    --bs-btn-hover-border-color: #3B82F6;
+    --bs-btn-active-bg: #2563EB;
+    --bs-btn-active-border-color: #2563EB;
+}
+.btn-success {
+    --bs-btn-bg: #22C55E;
+    --bs-btn-border-color: #22C55E;
+    --bs-btn-hover-bg: #1eb455;
+    --bs-btn-hover-border-color: #1eb455;
+}
+/* 勾选框 / 开关用 Rust 蓝（Bootstrap 默认会读 --bs-primary，这里兜底） */
+.form-check-input:checked {
+    background-color: #3B82F6;
+    border-color: #3B82F6;
+}
+.form-check-input:focus {
+    border-color: #3B82F6;
+    box-shadow: 0 0 0 .2rem rgba(59, 130, 246, .18);
+}
+.form-switch .form-check-input:focus:not(:checked) {
+    --bs-form-switch-bg: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -4 8 8'%3e%3ccircle r='3' fill='%233B82F6'/%3e%3c/svg%3e");
+}
+
+/* 侧栏激活项：Rust 版的淡蓝底 + 蓝字 */
+#sidebar .nav-link {
+    border-radius: 7px;
+    color: var(--bs-secondary-color);
+    transition: background-color .15s, color .15s;
+}
+#sidebar .nav-link:hover {
+    background: var(--bs-secondary-bg);
+    color: var(--bs-body-color);
+}
+#sidebar .nav-link.active {
+    background: rgba(59, 130, 246, .1);
+    color: #3B82F6;
+    font-weight: 600;
+}
+
+/* 卡片 / 模态 / 下拉：阴影与圆角统一 */
+.card { --bs-card-border-radius: 10px; }
+.modal-content { border-radius: 12px; }
+.dropdown-menu { border-radius: 10px; box-shadow: 0 4px 16px rgba(16, 24, 40, .1); }
+.toast, .tooltip, .popover { border-radius: 8px; }
+
+/* 侧栏标题蓝（Python 用 .text-primary，被 --bs-primary 接管后自动变蓝） */
+
+/* 徽章 NEW：保持 Rust 红点语义（bg-danger 不变） */
+
+/* ---------- 5. 暗色补强（Python theme-dark-*.css 之后的统一收口） ---------- */
+[data-bs-theme="dark"] .bg-light,
+[data-bs-theme="dark"] .bg-white {
+    background-color: var(--bs-tertiary-bg) !important;
+}
+[data-bs-theme="dark"] #sidebar {
+    background: #1c1f26;
+    border-right-color: #303542;
+}
+[data-bs-theme="dark"] #sidebar .nav-link.active {
+    background: rgba(59, 130, 246, .16);
+    color: #60A5FA;
+}
+[data-bs-theme="dark"] .dropdown-menu {
+    background: #1c1f26;
+    border-color: #303542;
+}
+[data-bs-theme="dark"] .modal-content {
+    background: #1c1f26;
+    color: #e7e9ee;
+}
+
+/* ---------- 6. 禁止黄/橙强调色（RULES.md #7）：把 warning 徽章降级为灰 ---- */
+/* （仅徽章/文字场景；图表内联颜色不在本层管辖） */
+.badge.text-bg-warning,
+.text-warning {
+    color: var(--bs-secondary-color) !important;
+    background-color: var(--bs-secondary-bg) !important;
+}
+
+/* ---------- 7. 自绘标题栏（Tauri decorations=false） ---------- */
+/* WebView2 在窗口未最大化时仍会保留原生可拖拽边框（白色边），
+   让页面与标题栏覆盖到 (0,0)，并去掉 html/body 默认 margin。 */
+html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+}
+#app-root, #app, #wrapper {
+    margin: 0;
+    padding: 0;
+}
+* {
+    box-sizing: border-box;
+}
+#titlebar {
+    height: 36px;
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    user-select: none;
+    background: var(--bs-body-bg);
+    border-bottom: 1px solid var(--bs-border-color);
+    padding-left: 12px;
+}
+#titlebar .titlebar-app {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--bs-secondary-color);
+}
+#titlebar .titlebar-app i { color: #3B82F6; font-size: 14px; }
+#titlebar .titlebar-actions {
+    display: flex;
+    align-items: center;
+    height: 100%;
+}
+#titlebar .titlebar-btn {
+    height: 100%;
+    width: 44px;
+    border: none;
+    background: transparent;
+    color: var(--bs-secondary-color);
+    font-size: 13px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color .12s, color .12s;
+}
+#titlebar .titlebar-btn:hover {
+    background: var(--bs-secondary-bg);
+    color: var(--bs-body-color);
+}
+#titlebar .titlebar-btn:focus-visible {
+    outline: 2px solid #3B82F6;
+    outline-offset: -2px;
+}
+#titlebar .titlebar-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--bs-border-color);
+    margin: 0 4px;
+}
+#titlebar .titlebar-close:hover {
+    background: #ef4444 !important;
+    color: #fff !important;
+}
+/* 最大化时图标切换（JS 控制） */
+#titlebar .bi-window-dock { display: inline-block; }
+html[data-bs-theme="dark"] #titlebar {
+    background: #14161b;
+    border-bottom-color: #303542;
+}
+
+/* ---------- 8. 简洁风格侧栏：图标条 + hover 展开 ---------- */
+/* 默认收成 64px 图标条；鼠标悬停展开到 240px，浮在内容上不挤压布局。 */
+#sidebar {
+    width: 64px;
+    background: var(--bs-body-bg);
+    border-right: 1px solid var(--bs-border-color);
+    transition: width .18s ease;
+    overflow: hidden;
+}
+#sidebar:hover,
+#sidebar:focus-within {
+    width: 240px;
+    box-shadow: 4px 0 16px rgba(16, 24, 40, .08);
+}
+#sidebar #sidebar-header {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+}
+#sidebar:hover #sidebar-header {
+    justify-content: flex-start;
+    padding-left: 1rem;
+    padding-right: 1rem;
+}
+/* 图标条：nav-link 变成 44px 图标格，图标绝对居中（文字隐藏不影响对齐） */
+#sidebar .nav-link {
+    justify-content: center;
+    padding-left: 0;
+    padding-right: 0;
+    white-space: nowrap;
+    position: relative;
+    margin: 2px 8px;
+    border-radius: 7px;
+}
+#sidebar:hover .nav-link,
+#sidebar:focus-within .nav-link {
+    justify-content: flex-start;
+    padding-left: 1rem;
+    padding-right: 1rem;
+    margin: 2px 0;
+}
+#sidebar .nav-link i {
+    margin-right: 0;
+    width: 22px;
+    min-width: 22px;
+    text-align: center;
+    font-size: 1.05rem;
+    line-height: 1;
+}
+#sidebar:hover .nav-link i,
+#sidebar:focus-within .nav-link i {
+    margin-right: .6rem;
+}
+/* 收起态：label 淡出且不占位（absolute），保证图标格 44px 居中不偏移 */
+#sidebar .sidebar-label,
+#sidebar .sidebar-app-name {
+    display: inline-block;
+    opacity: 0;
+    width: 0;
+    overflow: hidden;
+    transition: opacity .12s ease, width .12s ease;
+}
+#sidebar:hover .sidebar-label,
+#sidebar:hover .sidebar-app-name,
+#sidebar:focus-within .sidebar-label,
+#sidebar:focus-within .sidebar-app-name {
+    opacity: 1;
+    width: auto;
+}
+/* 收起态：NEW 徽章挪到图标右上角（覆盖 Bootstrap top-50/end-0/translate） */
+#sidebar .nav-link .badge {
+    position: absolute !important;
+    top: 4px !important;
+    right: 4px !important;
+    end: auto;
+    transform: none !important;
+    margin: 0 !important;
+    font-size: 0.5rem;
+    padding: 1px 4px;
+}
+#sidebar:hover .nav-link .badge,
+#sidebar:focus-within .nav-link .badge {
+    position: static;
+    transform: translateY(-50%);
+    font-size: 0.6rem;
+    padding: .25em .5em;
+}
+/* 连接区在收起时隐藏，展开时显示 */
+#sidebar .sidebar-bottom {
+    display: none;
+    opacity: 0;
+}
+#sidebar:hover .sidebar-bottom,
+#sidebar:focus-within .sidebar-bottom {
+    display: block;
+    opacity: 1;
+}
+/* 侧栏折叠按钮在 简洁风格 模式下不再需要（hover 即展开） */
+#sidebar-toggle {
+    display: none;
+}
+/* 聊天页头部快速切换 */
+#content {
+    height: calc(100vh - 36px);
+}
+
+/* ---------- 9. About 页：更新入口 ---------- */
+.nexus-update-box {
+    margin-top: .5rem;
+    padding: .5rem .75rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: 8px;
+    background: var(--bs-tertiary-bg);
+}
+.nexus-update-box .btn { white-space: nowrap; }
+
+/* About tab / 关于子标签 */
+.nexus-about-hero { display:flex; align-items:center; gap:1rem; }
+.nexus-about-mark { width:56px;height:56px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:rgba(59,130,246,.12);color:var(--bs-primary);font-size:1.6rem; }
+
+.nexus-code-block {
+    background: var(--bs-tertiary-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: 8px;
+    padding: 10px 12px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-family: Consolas, "Cascadia Code", monospace;
+}
+
+/* 思考块折叠：Python 版用 data-x-expanded 作为真相源，默认折叠。 */
+.shiny-chat-thinking .shiny-chat-thinking-content {
+    display: none !important;
+}
+.shiny-chat-thinking[data-x-expanded] .shiny-chat-thinking-content {
+    display: block !important;
+}
+.shiny-chat-thinking .shiny-chat-thinking-header {
+    cursor: pointer;
+}
+/* 工具调用输入/输出卡片：确保 header 可点、内容默认折叠但可展开。 */
+shiny-tool-request, shiny-tool-result {
+    display: block;
+}
+shiny-tool-request [data-tool-header], shiny-tool-result [data-tool-header],
+shiny-tool-request .tool-header, shiny-tool-result .tool-header {
+    cursor: pointer;
+}

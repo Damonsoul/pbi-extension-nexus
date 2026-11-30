@@ -1,0 +1,2871 @@
+//! Tauri 命令层：按领域整合后的统一接口（ADR-008）。
+//! 所有命令返回 Result<Value, String>，前端统一解包。
+
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, State};
+
+use crate::core::{
+    agent_tools, agnes, backup, chat_core, config as cfgmod, dax_functions, daxlib_meta,
+    error_hints, field_params, history, html_charts, html_charts_full, local_lib, logging,
+    model_ops, pbi_ports, pbip, pricing, prompts, providers, remote, skills, sync as syncmod,
+    time_intelligence, token_usage, tom_write, tool_display, tool_registry, web_search, xmla,
+};
+use crate::state::AppState;
+use tauri_plugin_opener::OpenerExt;
+
+fn marked_error(raw: &str) -> String {
+    let info = error_hints::classify_error(Some(raw));
+    let code = info
+        .get("code")
+        .and_then(|v| v.as_str())
+        .unwrap_or("unknown");
+    let msg = info
+        .get("msg")
+        .and_then(|v| v.as_str())
+        .unwrap_or("AI 请求失败，请稍后重试。");
+    error_hints::mark_error_message(code, msg)
+}
+
+// ---------------------------------------------------------------------------
+// 配置
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn config_get(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    Ok(Value::Object(state.snapshot_config()))
+}
+
+#[tauri::command]
+pub fn config_set(state: State<'_, Arc<AppState>>, values: Value) -> Result<Value, String> {
+    let obj = values
+        .as_object()
+        .ok_or_else(|| "配置必须是对象".to_string())?;
+    let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
+    for (k, v) in obj {
+        cfg.insert(k.clone(), v.clone());
+    }
+    cfgmod::save_config(&cfg).map_err(|e| format!("保存配置失败: {e}"))?;
+    // 配置变更后清除聊天客户端缓存，确保下次使用最新配置
+    if let Ok(mut clients) = state.chat_clients.lock() {
+        clients.clear();
+    }
+    Ok(json!({"success": true}))
+}
+
+#[tauri::command]
+pub fn config_reset_profile(
+    state: State<'_, Arc<AppState>>,
+    profile_id: String,
+) -> Result<Value, String> {
+    let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
+    if let Some(profiles) = cfg.get_mut("model_profiles").and_then(|v| v.as_array_mut()) {
+        profiles.retain(|p| p.get("id").and_then(|v| v.as_str()) != Some(profile_id.as_str()));
+    }
+    if cfg.get("active_profile_id").and_then(|v| v.as_str()) == Some(profile_id.as_str()) {
+        cfg.insert("active_profile_id".into(), Value::Null);
+    }
+    cfgmod::save_config(&cfg).map_err(|e| e.to_string())?;
+    Ok(json!({"success": true}))
+}
+
+// ---------------------------------------------------------------------------
+// DAX 函数 / 格式化 / 时间智能
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn dax_search_functions(query: String, limit: Option<usize>) -> Result<String, String> {
+    Ok(dax_functions::search_dax_functions(
+        &query,
+        limit.unwrap_or(8),
+    ))
+}
+
+#[tauri::command]
+pub fn dax_categories(lang: Option<String>) -> Result<Value, String> {
+    Ok(dax_functions::get_categories_for_lang(
+        lang.as_deref().unwrap_or(""),
+    ))
+}
+
+/// DAX 函数速查页：结构化筛选（分组 + 关键词），返回卡片渲染所需的全部字段。
+#[tauri::command]
+pub fn dax_list_functions(
+    group: Option<String>,
+    query: Option<String>,
+    limit: Option<usize>,
+    lang: Option<String>,
+) -> Result<Value, String> {
+    Ok(dax_functions::list_functions_localized(
+        group.as_deref().unwrap_or(""),
+        query.as_deref().unwrap_or(""),
+        limit.unwrap_or(600),
+        lang.as_deref().unwrap_or(""),
+    ))
+}
+
+/// 按名称精确取一个 DAX 函数（详情/插入编辑器用）。
+#[tauri::command]
+pub fn dax_get_function(name: String) -> Result<Value, String> {
+    match dax_functions::get_function(&name) {
+        Some(f) => Ok(json!({"success": true, "function": f})),
+        None => Err(format!("未找到函数：{name}")),
+    }
+}
+
+#[tauri::command]
+pub async fn dax_format(state: State<'_, Arc<AppState>>, code: String) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let base = cfgmod::get_str(&cfg, "dax_formatter_endpoint");
+    let endpoint = if base.is_empty() {
+        "https://www.daxformatter.com/api/onlinelinestyle/format".to_string()
+    } else {
+        base
+    };
+    let body = json!({
+        "dax": code,
+        "serverType": "Tabular",
+        "serverEdition": "Standard",
+        "style": "LINE_MINIFIED",
+        "spacing": "MIN_SPACING"
+    });
+    let resp = state
+        .http
+        .post(&endpoint)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("格式化请求失败: {e}"))?;
+    let text = resp.text().await.map_err(|e| e.to_string())?;
+    Ok(
+        json!({"success": true, "formatted": text.trim_matches('"').replace("\\r\\n", "\n").replace("\\n", "\n")}),
+    )
+}
+
+#[tauri::command]
+pub fn ti_list_presets() -> Result<Vec<String>, String> {
+    Ok(time_intelligence::list_presets())
+}
+
+#[tauri::command]
+pub fn ti_load_preset(preset: String) -> Result<Value, String> {
+    time_intelligence::load_preset(&preset)
+}
+
+#[tauri::command]
+pub fn ti_build(
+    preset: String,
+    base_measures: Vec<String>,
+    ctx: Value,
+    include_single_instance: Option<bool>,
+    display_folder_prefix: Option<String>,
+) -> Result<String, String> {
+    time_intelligence::build_time_intelligence_tmdl(
+        &preset,
+        &base_measures,
+        &ctx,
+        include_single_instance.unwrap_or(true),
+        display_folder_prefix.as_deref().unwrap_or("时间智能/"),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 工具权限
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn tool_registry_get(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let allowed: Vec<String> = cfg
+        .get("allowed_tools")
+        .and_then(|v| v.as_array())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(tool_registry::get_tool_registry(&allowed))
+}
+
+#[tauri::command]
+pub fn tool_registry_save(
+    state: State<'_, Arc<AppState>>,
+    allowed: Vec<String>,
+) -> Result<Value, String> {
+    let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
+    cfg.insert("allowed_tools".into(), json!(allowed));
+    cfgmod::save_config(&cfg).map_err(|e| e.to_string())?;
+    if let Ok(mut clients) = state.chat_clients.lock() {
+        clients.clear();
+    }
+    Ok(json!({"success": true}))
+}
+
+// ---------------------------------------------------------------------------
+// 会话
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn conv_list() -> Result<Vec<Value>, String> {
+    Ok(history::list_conversations())
+}
+
+#[tauri::command]
+pub fn conv_new(title: Option<String>) -> Result<String, String> {
+    history::new_chat(title.as_deref().unwrap_or("新对话"))
+}
+
+#[tauri::command]
+pub fn conv_get(id: String) -> Result<Option<Value>, String> {
+    history::get_conversation(&id)
+}
+
+#[tauri::command]
+pub fn conv_delete(id: String) -> Result<Value, String> {
+    history::delete_conversation(&id)?;
+    Ok(json!({"success": true}))
+}
+
+#[tauri::command]
+pub fn conv_rename(id: String, title: String) -> Result<Value, String> {
+    history::rename_conversation(&id, &title)?;
+    Ok(json!({"success": true}))
+}
+
+#[tauri::command]
+pub fn conv_save(id: String, turns: Value, ui: Value) -> Result<Value, String> {
+    history::save_turns(&id, turns, ui)?;
+    Ok(json!({"success": true}))
+}
+
+#[tauri::command]
+pub fn conv_save_usage(id: String, usage: Value) -> Result<Value, String> {
+    history::save_token_usage(&id, usage)?;
+    Ok(json!({"success": true}))
+}
+
+/// 整体写回会话记录：编辑消息 / 版本导航会改动 root.siblings、root.sibling_active，
+/// 这些字段 conv_save（仅写 turns/ui）不会保留，故需此命令。
+#[tauri::command]
+pub fn conv_save_record(id: String, record: Value) -> Result<Value, String> {
+    history::save_record(&id, record)?;
+    Ok(json!({"success": true}))
+}
+
+// ---------------------------------------------------------------------------
+// LLM 流式对话（OpenAI 兼容 SSE）
+// ---------------------------------------------------------------------------
+
+/// 把模型输出中的 <thinking>...</thinking> 拆成 thinking 段，
+/// 与 Python chatlas 结构化内容一致，shinychat 0.7 会渲染为可折叠思考块。
+/// 拆出 <thinking> 标签并逐段推送；同时把每段写进 segments 供历史重放
+/// （Python api.py 把 thinking/tool_* 段一并持久化到 turns.ui.segments）。
+fn emit_chat_text(
+    app: &AppHandle,
+    conv_id: &str,
+    generation: u64,
+    text: &str,
+    segments: &mut Vec<Value>,
+) {
+    let mut rest = text;
+    while let Some(start) = rest.find("<thinking>") {
+        if start > 0 {
+            emit_chat_segment(
+                app,
+                conv_id,
+                generation,
+                &rest[..start],
+                "markdown",
+                segments,
+            );
+        }
+        let after = &rest[start + "<thinking>".len()..];
+        if let Some(end) = after.find("</thinking>") {
+            emit_chat_segment(
+                app,
+                conv_id,
+                generation,
+                &after[..end],
+                "thinking",
+                segments,
+            );
+            rest = &after[end + "</thinking>".len()..];
+        } else {
+            emit_chat_segment(app, conv_id, generation, after, "thinking", segments);
+            return;
+        }
+    }
+    if !rest.is_empty() {
+        emit_chat_segment(app, conv_id, generation, rest, "markdown", segments);
+    }
+}
+
+fn emit_chat_segment(
+    app: &AppHandle,
+    conv_id: &str,
+    generation: u64,
+    content: &str,
+    content_type: &str,
+    segments: &mut Vec<Value>,
+) {
+    if content.is_empty() {
+        return;
+    }
+    segments.push(json!({"content_type": content_type, "content": content}));
+    let _ = app.emit(
+        "chat-delta",
+        json!({
+            "conv_id": conv_id, "generation": generation,
+            "content": content, "content_type": content_type,
+        }),
+    );
+}
+
+#[tauri::command]
+pub async fn chat_stream(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    messages: Vec<Value>,
+    profile: Value,
+    conv_id: String,
+) -> Result<Value, String> {
+    let generation = state.next_generation();
+    let cfg = state.snapshot_config();
+    // 注入统一系统提示词（ADR-008）：前端未显式传 system 时自动补在首位。
+    let mut messages = messages;
+    if !messages
+        .iter()
+        .any(|m| m.get("role").and_then(|r| r.as_str()) == Some("system"))
+    {
+        let mut with_sys = vec![json!({"role": "system", "content": prompts::system_prompt(&cfg)})];
+        with_sys.append(&mut messages);
+        messages = with_sys;
+    }
+    let tools = agent_tools::selected(&cfg);
+    let use_tools = !tools.is_empty();
+    let model = profile
+        .get("model_name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("deepseek-v4-flash")
+        .to_string();
+    let api_base = profile
+        .get("api_base")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let api_key = profile
+        .get("api_key")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let url = format!("{}/chat/completions", api_base.trim_end_matches('/'));
+    if use_tools {
+        return chat_stream_with_tools(
+            app, state, generation, messages, profile, conv_id, url, model, tools, cfg,
+        )
+        .await;
+    }
+    let mut body = json!({
+        "model": model,
+        "messages": messages,
+        "stream": true,
+        "temperature": profile.get("temperature").and_then(|v| v.as_f64()).unwrap_or(0.7),
+    });
+    // 供应商私有参数透传（推理开关等）：profile.extra_body 浅合并到顶层。
+    if let Some(extra) = profile.get("extra_body").and_then(Value::as_object) {
+        if let Some(obj) = body.as_object_mut() {
+            for (k, v) in extra {
+                obj.insert(k.clone(), v.clone());
+            }
+        }
+    }
+
+    let resp = state
+        .http
+        .post(&url)
+        .header("Authorization", format!("Bearer {api_key}"))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| marked_error(&format!("连接模型失败: {e}")))?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let t = resp.text().await.unwrap_or_default();
+        return Err(marked_error(&format!(
+            "模型返回 {status}: {}",
+            t.chars().take(300).collect::<String>()
+        )));
+    }
+
+    let mut stream = resp.bytes_stream();
+    use futures_util::StreamExt;
+    let mut buffer = String::new();
+    let mut full = String::new();
+    let mut segments: Vec<Value> = Vec::new();
+    let mut usage_in: i64 = -1;
+    let mut usage_out: i64 = -1;
+    while let Some(chunk) = stream.next().await {
+        // 用户点「停止」后提前结束：丢弃新到 token，保留已生成内容。
+        if state
+            .abort_generation
+            .load(std::sync::atomic::Ordering::SeqCst)
+            >= generation
+        {
+            break;
+        }
+        let chunk = chunk.map_err(|e| e.to_string())?;
+        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        while let Some(pos) = buffer.find("\n\n") {
+            let block = buffer[..pos].to_string();
+            buffer = buffer[pos + 2..].to_string();
+            for line in block.lines() {
+                let line = line.strip_prefix("data:").unwrap_or(line).trim();
+                if line.is_empty() || line == "[DONE]" {
+                    continue;
+                }
+                if let Ok(v) = serde_json::from_str::<Value>(line) {
+                    if let Some(u) = v.get("usage") {
+                        if let Some(n) = u.get("prompt_tokens").and_then(|n| n.as_i64()) {
+                            usage_in = n;
+                        }
+                        if let Some(n) = u.get("completion_tokens").and_then(|n| n.as_i64()) {
+                            usage_out = n;
+                        }
+                    }
+                    let delta = v
+                        .get("choices")
+                        .and_then(|c| c.get(0))
+                        .and_then(|c| c.get("delta"))
+                        .and_then(|d| d.get("content"))
+                        .and_then(|c| c.as_str())
+                        .unwrap_or("");
+                    if !delta.is_empty() {
+                        full.push_str(delta);
+                        segments.push(json!({"content_type":"markdown","content":delta}));
+                        emit_chat_text(&app, &conv_id, generation, delta, &mut segments);
+                    }
+                }
+            }
+        }
+    }
+    // 记录 token 用量：优先用服务端 usage；缺失时按文本估算。
+    let in_tokens = if usage_in < 0 {
+        token_usage::estimate_tokens(&serde_json::to_string(&messages).unwrap_or_default())
+    } else {
+        usage_in
+    };
+    let out_tokens = if usage_out < 0 {
+        token_usage::estimate_tokens(&full)
+    } else {
+        usage_out
+    };
+    {
+        let mut map = state.token_usage.lock().map_err(|e| e.to_string())?;
+        let usage = map
+            .entry(conv_id.clone())
+            .or_insert_with(|| token_usage::load(&conv_id));
+        token_usage::add_turn(usage, &model, in_tokens, out_tokens);
+        let _ = history::save_token_usage(&conv_id, usage.clone());
+    }
+    let _ = app.emit(
+        "chat-done",
+        json!({"conv_id": conv_id, "generation": generation}),
+    );
+    Ok(json!({"generation": generation, "content": full, "conv_id": conv_id, "segments": segments}))
+}
+
+/// 启用工具时走 OpenAI function-calling 多轮循环（非流式）；每轮内容仍通过 chat-delta 推送。
+#[allow(clippy::too_many_arguments)]
+async fn chat_stream_with_tools(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    generation: u64,
+    mut messages: Vec<Value>,
+    profile: Value,
+    conv_id: String,
+    url: String,
+    model: String,
+    tools: Vec<Value>,
+    cfg: serde_json::Map<String, Value>,
+) -> Result<Value, String> {
+    let api_key = profile
+        .get("api_key")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let temperature = profile
+        .get("temperature")
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.7);
+    let mut usage_in: i64 = 0;
+    let mut usage_out: i64 = 0;
+    let mut full = String::new();
+    let mut segments: Vec<Value> = Vec::new();
+
+    for _ in 0..6 {
+        if state
+            .abort_generation
+            .load(std::sync::atomic::Ordering::SeqCst)
+            >= generation
+        {
+            break;
+        }
+        let mut body = json!({
+            "model": model,
+            "messages": messages,
+            "stream": true,
+            "tools": tools.clone(),
+            "temperature": temperature,
+        });
+        if let Some(extra) = profile.get("extra_body").and_then(Value::as_object) {
+            if let Some(obj) = body.as_object_mut() {
+                for (k, v) in extra {
+                    obj.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        let resp = state
+            .http
+            .post(&url)
+            .header("Authorization", format!("Bearer {api_key}"))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| format!("连接模型失败: {e}"))?;
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let t = resp.text().await.unwrap_or_default();
+            return Err(format!(
+                "模型返回 {status}: {}",
+                t.chars().take(300).collect::<String>()
+            ));
+        }
+        // 与 Python chatlas 一致：每轮用 SSE 流式接收，逐 delta 推送文本与思考，
+        // 并把 tool_calls 增量片段按 index 拼回完整调用。
+        use futures_util::StreamExt;
+        let mut stream = resp.bytes_stream();
+        let mut buffer = String::new();
+        let mut round_text = String::new();
+        let mut round_reasoning = String::new();
+        let mut tool_frags: Vec<Value> = Vec::new();
+        let mut usage_in_round: i64 = -1;
+        let mut usage_out_round: i64 = -1;
+        while let Some(chunk) = stream.next().await {
+            if state
+                .abort_generation
+                .load(std::sync::atomic::Ordering::SeqCst)
+                >= generation
+            {
+                break;
+            }
+            let chunk = chunk.map_err(|e| e.to_string())?;
+            buffer.push_str(&String::from_utf8_lossy(&chunk));
+            while let Some(pos) = buffer.find(
+                "
+
+",
+            ) {
+                let block = buffer[..pos].to_string();
+                buffer = buffer[pos + 2..].to_string();
+                for line in block.lines() {
+                    let line = line.strip_prefix("data:").unwrap_or(line).trim();
+                    if line.is_empty() || line == "[DONE]" {
+                        continue;
+                    }
+                    let Ok(v) = serde_json::from_str::<Value>(line) else {
+                        continue;
+                    };
+                    if let Some(u) = v.get("usage") {
+                        if let Some(n) = u.get("prompt_tokens").and_then(|n| n.as_i64()) {
+                            usage_in_round = n;
+                        }
+                        if let Some(n) = u.get("completion_tokens").and_then(|n| n.as_i64()) {
+                            usage_out_round = n;
+                        }
+                    }
+                    let choice = match v.get("choices").and_then(|c| c.get(0)) {
+                        Some(c) => c,
+                        None => continue,
+                    };
+                    let delta = choice.get("delta").cloned().unwrap_or(json!({}));
+                    // 推理内容（DeepSeek 风格 reasoning_content）：作为 thinking 段推送
+                    if let Some(r) = delta.get("reasoning_content").and_then(|r| r.as_str()) {
+                        if !r.is_empty() {
+                            round_reasoning.push_str(r);
+                            emit_chat_segment(
+                                &app,
+                                &conv_id,
+                                generation,
+                                r,
+                                "thinking",
+                                &mut segments,
+                            );
+                        }
+                    }
+                    if let Some(c) = delta.get("content").and_then(|c| c.as_str()) {
+                        if !c.is_empty() {
+                            round_text.push_str(c);
+                            emit_chat_text(&app, &conv_id, generation, c, &mut segments);
+                        }
+                    }
+                    // tool_calls 增量：按 index 合并 id/name/arguments 片段
+                    if let Some(calls) = delta.get("tool_calls").and_then(|c| c.as_array()) {
+                        for call in calls {
+                            let idx =
+                                call.get("index").and_then(|i| i.as_u64()).unwrap_or(0) as usize;
+                            while tool_frags.len() <= idx {
+                                tool_frags.push(json!({}));
+                            }
+                            let slot = &mut tool_frags[idx];
+                            if let Some(tid) = call.get("id").and_then(|x| x.as_str()) {
+                                if !tid.is_empty() {
+                                    slot["id"] = json!(tid);
+                                }
+                            }
+                            if let Some(fn_obj) = call.get("function") {
+                                if let Some(fname) = fn_obj.get("name").and_then(|x| x.as_str()) {
+                                    if !fname.is_empty() {
+                                        let existing =
+                                            slot["function"]["name"].as_str().unwrap_or("");
+                                        if existing.is_empty() {
+                                            slot["function"]["name"] = json!(fname);
+                                        }
+                                    }
+                                }
+                                if let Some(a) = fn_obj.get("arguments").and_then(|x| x.as_str()) {
+                                    let prev = slot["function"]["arguments"]
+                                        .as_str()
+                                        .unwrap_or("")
+                                        .to_string();
+                                    slot["function"]["arguments"] = json!(format!("{prev}{a}"));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if usage_in_round >= 0 {
+            usage_in += usage_in_round;
+        }
+        if usage_out_round >= 0 {
+            usage_out += usage_out_round;
+        }
+        full.push_str(&round_text);
+        // 组装 OpenAI message 形状供下一轮/工具循环使用
+        let mut msg = json!({"role": "assistant"});
+        if !round_text.is_empty() {
+            msg["content"] = json!(round_text);
+        }
+        let calls: Vec<Value> = tool_frags
+            .iter()
+            .filter(|f| {
+                f.get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(|n| n.as_str())
+                    .map(|n| !n.is_empty())
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect();
+        if !calls.is_empty() {
+            msg["tool_calls"] = json!(calls);
+        }
+        if calls.is_empty() {
+            break;
+        }
+        messages.push(msg);
+        for call in calls {
+            let id = call
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let name = call
+                .get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(|n| n.as_str())
+                .unwrap_or("")
+                .to_string();
+            {
+                let mut map = state.token_usage.lock().map_err(|e| e.to_string())?;
+                let usage = map
+                    .entry(conv_id.clone())
+                    .or_insert_with(|| token_usage::load(&conv_id));
+                let mut ledger = usage.get("calls").cloned().unwrap_or_else(|| json!({}));
+                usage["calls"] = pricing::add_call(&mut ledger, &name);
+            }
+            let raw = call
+                .get("function")
+                .and_then(|f| f.get("arguments"))
+                .cloned()
+                .unwrap_or(json!({}));
+            let args_map: serde_json::Map<String, Value> = match raw {
+                Value::Object(m) => m,
+                Value::String(s) => serde_json::from_str(&s).unwrap_or_default(),
+                _ => serde_json::Map::new(),
+            };
+            // Python 版把每次工具调用渲染成 Shinychat 结构化卡片；这里按同样的
+            // request_id 成对发出 tool_request / tool_result 事件，bridge 转成
+            // ShinyChatBridge.sendToolBlock(...)。
+            let request_block = json!({
+                "type": "tool_request",
+                "version": 1,
+                "request_id": id,
+                "tool_name": name,
+                "arguments": serde_json::to_string_pretty(&args_map).unwrap_or_else(|_| "{}".to_string()),
+                "title": name,
+                "icon": null,
+            });
+            segments.push(json!({"content_type":"tool_request",
+                "content": serde_json::to_string(&request_block).unwrap_or_default()}));
+            let _ = app.emit(
+                "chat-tool-block",
+                json!({
+                    "conv_id": conv_id,
+                    "generation": generation,
+                    "block": request_block,
+                }),
+            );
+            let content = match agent_tools::run(&state, &cfg, &name, &args_map).await {
+                Ok(s) => s,
+                Err(e) => {
+                    let error_block = json!({
+                        "type": "tool_result",
+                        "version": 1,
+                        "request_id": id,
+                        "tool_name": name,
+                        "status": "error",
+                        "value": e,
+                        "value_type": "text",
+                        "title": name,
+                        "icon": null,
+                        "label": name,
+                        "value_preview": String::new(),
+                        "show_request": true,
+                        "request_call": tool_display::tool_request_call(&name, &json!(args_map)),
+                    });
+                    segments.push(json!({"content_type":"tool_result",
+                        "content": serde_json::to_string(&error_block).unwrap_or_default()}));
+                    let _ = app.emit(
+                        "chat-tool-block",
+                        json!({
+                            "conv_id": conv_id,
+                            "generation": generation,
+                            "block": error_block,
+                        }),
+                    );
+                    format!("{{\"error\":{}}}", json!(e))
+                }
+            };
+            let (ui_value, value_type, value_preview) =
+                tool_display::display_for_tool(&name, &content);
+            // request_call：与 Python 一致的 {"id","name","arguments"} JSON 字符串，
+            // 是前端渲染「Tool call 可展开输入」的依据。
+            let request_call = tool_display::tool_request_call(&name, &json!(args_map));
+            let result_block = json!({
+                "type": "tool_result",
+                "version": 1,
+                "request_id": id,
+                "tool_name": name,
+                "status": "success",
+                "value": ui_value,
+                "value_type": value_type,
+                "title": name,
+                "icon": null,
+                "label": name,
+                "value_preview": value_preview,
+                "show_request": true,
+                "request_call": request_call,
+            });
+            segments.push(json!({"content_type":"tool_result",
+                "content": serde_json::to_string(&result_block).unwrap_or_default()}));
+            let _ = app.emit(
+                "chat-tool-block",
+                json!({
+                    "conv_id": conv_id,
+                    "generation": generation,
+                    "block": result_block,
+                }),
+            );
+            messages.push(json!({"role":"tool","tool_call_id":id,"content":content}));
+        }
+    }
+
+    let in_tokens = if usage_in == 0 {
+        token_usage::estimate_tokens(&serde_json::to_string(&messages).unwrap_or_default())
+    } else {
+        usage_in
+    };
+    let out_tokens = if usage_out == 0 {
+        token_usage::estimate_tokens(&full)
+    } else {
+        usage_out
+    };
+    {
+        let mut map = state.token_usage.lock().map_err(|e| e.to_string())?;
+        let usage = map
+            .entry(conv_id.clone())
+            .or_insert_with(|| token_usage::load(&conv_id));
+        token_usage::add_turn(usage, &model, in_tokens, out_tokens);
+        let _ = history::save_token_usage(&conv_id, usage.clone());
+    }
+    let _ = app.emit(
+        "chat-done",
+        json!({"conv_id": conv_id, "generation": generation}),
+    );
+    Ok(json!({"generation": generation, "content": full, "conv_id": conv_id, "segments": segments}))
+}
+
+#[tauri::command]
+pub fn chat_stop(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    // 递增代数使旧 delta 失效，并把中止信号置为当前代数（含）：
+    // 进行中的 chat_stream / chat_stream_with_tools 在下一次读取时检测并提前结束。
+    let gen = state.next_generation();
+    state
+        .abort_generation
+        .store(gen, std::sync::atomic::Ordering::SeqCst);
+    Ok(json!({"success": true, "generation": gen}))
+}
+
+// ---------------------------------------------------------------------------
+// 工具展示 / 系统
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn util_schema_mermaid(payload: Value) -> Result<String, String> {
+    Ok(tool_display::schema_mermaid(&payload)
+        .map(|(mmd, _)| mmd)
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn util_search_markdown(payload: Value) -> Result<String, String> {
+    Ok(tool_display::search_results_markdown(&payload).unwrap_or_default())
+}
+
+#[tauri::command]
+pub fn util_open_url(app: AppHandle, url: String) -> Result<Value, String> {
+    use tauri_plugin_opener::OpenerExt;
+    app.opener()
+        .open_url(&url, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({"success": true}))
+}
+
+#[tauri::command]
+pub fn util_open_file(app: AppHandle, path: String) -> Result<Value, String> {
+    use tauri_plugin_opener::OpenerExt;
+    let p = std::path::Path::new(&path);
+    if !p.exists() {
+        return Ok(json!({"success": false, "msg": format!("文件不存在: {}", path)}));
+    }
+    app.opener()
+        .open_path(&path, None::<&str>)
+        .map_err(|e| e.to_string())?;
+    Ok(json!({"success": true}))
+}
+
+#[tauri::command]
+pub fn util_save_text(path: String, content: String) -> Result<Value, String> {
+    if let Some(parent) = std::path::Path::new(&path).parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, content.as_bytes()).map_err(|e| format!("保存失败: {e}"))?;
+    Ok(json!({"success": true}))
+}
+
+/// 应用信息（关于页展示版本号与技术栈）。
+#[tauri::command]
+pub fn app_info() -> Result<Value, String> {
+    Ok(json!({
+        "version": env!("CARGO_PKG_VERSION"),
+        "name": "Nexus",
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "cache_dir": crate::core::paths::cache_dir().to_string_lossy().to_string(),
+        "log_dir": crate::core::logging::logs_dir().to_string_lossy().to_string(),
+    }))
+}
+
+/// 注册/更新 Power BI 外部工具入口（设置页可手动触发，修复 Desktop 未识别的情况）。
+#[tauri::command]
+pub fn pbitool_register() -> Result<Value, String> {
+    match crate::core::pbitool::register() {
+        Ok(true) => Ok(json!({"success": true, "updated": true,
+            "dir": crate::core::pbitool::external_tools_dir()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default()})),
+        Ok(false) => Ok(json!({"success": true, "updated": false,
+            "dir": crate::core::pbitool::external_tools_dir()
+                .map(|p| p.to_string_lossy().to_string())
+                .unwrap_or_default()})),
+        Err(e) => Err(e),
+    }
+}
+
+/// 移除 Power BI 外部工具入口。
+#[tauri::command]
+pub fn pbitool_unregister() -> Result<Value, String> {
+    crate::core::pbitool::unregister().map(|removed| json!({"success": true, "removed": removed}))
+}
+
+// ---------------------------------------------------------------------------
+// 日志与诊断（错误弹窗的复制/导出依赖这些命令）
+// ---------------------------------------------------------------------------
+
+/// 读取最近日志尾部若干行，供错误弹窗展示。
+#[tauri::command]
+pub fn log_tail(lines: Option<usize>) -> Result<Value, String> {
+    Ok(logging::diagnostic_bundle(lines.unwrap_or(120)))
+}
+
+/// 把最近日志整段导出到用户指定路径（弹窗「导出诊断」）。
+#[tauri::command]
+pub fn log_export(path: String, lines: Option<usize>) -> Result<Value, String> {
+    let bundle = logging::diagnostic_bundle(lines.unwrap_or(2000));
+    let header = format!(
+        "Nexus 诊断日志\n版本: {}\n导出时间: {}\n日志目录: {}\n{}\n",
+        env!("CARGO_PKG_VERSION"),
+        chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+        bundle["log_dir"].as_str().unwrap_or(""),
+        "-".repeat(60),
+    );
+    let body = format!("{header}{}\n", bundle["text"].as_str().unwrap_or(""));
+    if let Some(parent) = std::path::Path::new(&path).parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, body.as_bytes()).map_err(|e| format!("保存失败: {e}"))?;
+    logging::info_with("log.export", "诊断日志已导出", &[("path", path.clone())]);
+    Ok(json!({"success": true, "path": path}))
+}
+
+/// 用系统默认程序打开日志文件（不存在则先创建目录与文件）。
+#[tauri::command]
+pub fn log_open(app: AppHandle) -> Result<Value, String> {
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let file = logging::log_file_for(&today);
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    if !file.is_file() {
+        std::fs::write(&file, b"# Nexus log\n").map_err(|e| e.to_string())?;
+    }
+    let path = file.to_string_lossy().to_string();
+    let _ = app.opener().open_path(&path, None::<&str>);
+    Ok(json!({"success": true, "path": path}))
+}
+
+/// 写入一条前端日志（前端异常/交互失败也可落到同一文件，便于统一排查）。
+#[tauri::command]
+pub fn log_write(
+    level: String,
+    module: String,
+    message: String,
+    fields: Option<Value>,
+) -> Result<Value, String> {
+    let mut owned: Vec<(String, String)> = Vec::new();
+    if let Some(Value::Object(map)) = fields {
+        for (k, v) in map {
+            owned.push((
+                k,
+                match v {
+                    Value::String(s) => s,
+                    other => other.to_string(),
+                },
+            ));
+        }
+    }
+    logging::log_event(
+        logging::Level::parse(&level),
+        &format!("ui.{module}"),
+        &message,
+        &owned,
+    );
+    Ok(json!({"success": true}))
+}
+
+/// 后端剪贴板兜底：WebView 里 `navigator.clipboard` / `execCommand` 都不可用时，
+/// 用 PowerShell `Set-Clipboard` 写入。文本经临时 UTF-8 文件中转，
+/// 避免命令行长度限制与引号转义问题（日志可能上万字）。
+#[tauri::command]
+pub async fn util_copy_text(text: String) -> Result<Value, String> {
+    if text.is_empty() {
+        return Err("要复制的内容为空".to_string());
+    }
+    let tmp = std::env::temp_dir().join(format!("nexus-clip-{}.txt", uuid::Uuid::new_v4()));
+    std::fs::write(&tmp, text.as_bytes()).map_err(|e| format!("写临时文件失败: {e}"))?;
+    let path = tmp.to_string_lossy().to_string();
+    // -STA：剪贴板 API 需要 STA 线程；Windows PowerShell 5.1 默认 STA，pwsh 需显式指定。
+    let script = format!(
+        "$t = [System.IO.File]::ReadAllText('{}', [System.Text.Encoding]::UTF8)\n\
+         Set-Clipboard -Value $t\n\
+         [Console]::Out.Write('ok')",
+        path.replace('\'', "''")
+    );
+    let result = xmla::run_powershell(&script).await;
+    let _ = std::fs::remove_file(&tmp);
+    match result {
+        Ok((stdout, stderr)) => {
+            if stdout.trim().contains("ok") {
+                logging::info_with(
+                    "clipboard",
+                    "后端剪贴板写入成功",
+                    &[("len", text.chars().count().to_string())],
+                );
+                Ok(json!({"success": true, "transport": "powershell"}))
+            } else {
+                let msg = format!("剪贴板写入未确认；stderr: {}", stderr.trim());
+                logging::warn("clipboard", &msg);
+                Err(msg)
+            }
+        }
+        Err(e) => {
+            logging::error_with("clipboard", "后端剪贴板写入失败", &[("err", e.clone())]);
+            Err(e)
+        }
+    }
+}
+
+#[tauri::command]
+pub fn util_self_check(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let cache_dir = crate::core::paths::cache_dir();
+    // 缓存目录可写探测：创建目录 → 写探针文件 → 删除；任一步失败即视为不可写。
+    let cache_writable = (|| -> Result<bool, String> {
+        std::fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+        let probe = cache_dir.join(".selfcheck_probe");
+        std::fs::write(&probe, b"ok").map_err(|e| e.to_string())?;
+        std::fs::remove_file(&probe).map_err(|e| e.to_string())?;
+        Ok(true)
+    })()
+    .unwrap_or(false);
+    let assets_ok = crate::core::paths::assets_dir()
+        .join("dax_functions.json")
+        .is_file();
+    // 与聊天实际取 key 的路径一致：顶层 api_key，或 active_profile_id 对应 profile 的 api_key。
+    let model_configured = !cfgmod::get_str(&cfg, "api_key").is_empty()
+        || cfg
+            .get("model_profiles")
+            .and_then(Value::as_array)
+            .and_then(|profiles| {
+                let active = cfg.get("active_profile_id").and_then(Value::as_str);
+                profiles.iter().find(|p| {
+                    active
+                        .map(|id| p.get("id").and_then(Value::as_str) == Some(id))
+                        .unwrap_or(false)
+                })
+            })
+            .and_then(|p| p.get("api_key").and_then(Value::as_str))
+            .map(|s| !s.is_empty())
+            .unwrap_or(false);
+    let checks = json!({
+        "config_loaded": true,
+        "cache_dir": cache_dir.to_string_lossy().to_string(),
+        "cache_writable": cache_writable,
+        "asset_count": std::fs::read_dir(crate::core::paths::assets_dir()).map(|d| d.count()).unwrap_or(0),
+        "assets_ok": assets_ok,
+        "model_provider": cfgmod::get_str(&cfg, "provider"),
+        "model_configured": model_configured,
+    });
+    *state.last_self_check.lock().map_err(|e| e.to_string())? = Some(checks.clone());
+    Ok(checks)
+}
+
+// ---------------------------------------------------------------------------
+// 备份 / 同步（nexus-backup v1 封套兼容）
+// ---------------------------------------------------------------------------
+
+fn backup_dir() -> std::path::PathBuf {
+    crate::core::paths::cache_dir().join("nexus-backup")
+}
+
+#[tauri::command]
+pub fn backup_export(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    passphrase: Option<String>,
+    include_secrets: Option<bool>,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let now = chrono::Local::now().timestamp() as f64;
+    let bundle = backup::collect_bundle(
+        &cfg,
+        &crate::core::paths::cache_dir(),
+        include_secrets.unwrap_or(false),
+        now,
+    );
+    let raw = backup::build_envelope(&bundle, passphrase.as_deref().unwrap_or(""))?;
+    if let Some(parent) = std::path::Path::new(&path).parent() {
+        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    crate::core::config::write_json_atomic(
+        std::path::Path::new(&path),
+        &serde_json::from_slice(&raw).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("写入备份失败: {e}"))?;
+    Ok(json!({"success": true, "path": path}))
+}
+
+#[tauri::command]
+pub fn backup_import(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    passphrase: Option<String>,
+    include_secrets: Option<bool>,
+) -> Result<Value, String> {
+    let raw = std::fs::read(&path).map_err(|e| format!("读取备份失败: {e}"))?;
+    let bundle = backup::read_envelope(&raw, passphrase.as_deref().unwrap_or(""))?;
+    let include = include_secrets.unwrap_or(false);
+    let mut cfg = state.snapshot_config();
+    backup::apply_bundle(&mut cfg, &bundle, include)?;
+    cfgmod::save_config(&cfg).map_err(|e| e.to_string())?;
+    if let Some(files) = bundle
+        .get("parts")
+        .and_then(|p| p.get("conversations"))
+        .and_then(|c| c.get("data"))
+        .and_then(|d| d.get("files"))
+    {
+        backup::write_conversations(&crate::core::paths::cache_dir(), files)?;
+    }
+    *state.config.lock().map_err(|e| e.to_string())? = cfg;
+    if let Ok(mut clients) = state.chat_clients.lock() {
+        clients.clear();
+    }
+    Ok(json!({"success": true}))
+}
+
+fn do_backup_now(state: &AppState, passphrase: Option<&str>) -> Result<Value, String> {
+    let dir = backup_dir().join("auto-backups");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let cfg = state.snapshot_config();
+    let now = chrono::Local::now();
+    let stamp = now.format("%Y%m%d-%H%M%S").to_string();
+    let name = format!(
+        "nexus-{}-{}-auto.json",
+        now.format("%Y%m%d"),
+        now.format("%H%M%S")
+    );
+    let bundle = backup::collect_bundle(
+        &cfg,
+        &crate::core::paths::cache_dir(),
+        false,
+        now.timestamp() as f64,
+    );
+    let raw = backup::build_envelope(&bundle, passphrase.unwrap_or(""))?;
+    let value: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
+    crate::core::config::write_json_atomic(&dir.join(name), &value)
+        .map_err(|e| format!("写入备份失败: {e}"))?;
+    Ok(json!({"success": true, "stamp": stamp}))
+}
+
+#[tauri::command]
+pub fn backup_now(
+    state: State<'_, Arc<AppState>>,
+    passphrase: Option<String>,
+) -> Result<Value, String> {
+    do_backup_now(&state, passphrase.as_deref())
+}
+
+#[tauri::command]
+pub fn backup_list() -> Result<Vec<Value>, String> {
+    let dir = backup_dir().join("auto-backups");
+    let mut items = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(&dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("json") {
+                continue;
+            }
+            if let Ok(raw) = std::fs::read(&p) {
+                match backup::read_envelope(&raw, "") {
+                    Ok(bundle) => items.push(json!({
+                        "name": p.file_name().unwrap_or_default().to_string_lossy(),
+                        "path": p.to_string_lossy(),
+                        "created_at": bundle.get("created_at").cloned().unwrap_or(Value::Null),
+                    })),
+                    Err(_) => continue,
+                }
+            }
+        }
+    }
+    items.sort_by(|a, b| {
+        b.get("created_at")
+            .and_then(|v| v.as_f64())
+            .unwrap_or(0.0)
+            .partial_cmp(&a.get("created_at").and_then(|v| v.as_f64()).unwrap_or(0.0))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    Ok(items)
+}
+
+#[tauri::command]
+pub fn backup_restore(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    passphrase: Option<String>,
+) -> Result<Value, String> {
+    // 恢复前先生成 restore 快照，便于撤销
+    let _ = do_backup_now(&state, passphrase.as_deref());
+    backup_import(state, path, passphrase, Some(false))
+}
+
+// ---------------------------------------------------------------------------
+// PBIP 项目（TMDL 语义模型 / PBIR 报表）
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn pbip_info(path: String) -> Result<Value, String> {
+    Ok(pbip::report_info(&path))
+}
+
+#[tauri::command]
+pub fn pbip_scan(path: String) -> Result<Value, String> {
+    Ok(pbip::scan_pbip_project(&path))
+}
+
+#[tauri::command]
+pub fn pbip_tmdl_list(path: String) -> Result<Value, String> {
+    Ok(pbip::list_tmdl_files(&path))
+}
+
+#[tauri::command]
+pub fn pbip_tmdl_read(path: String, relative: String) -> Result<Value, String> {
+    Ok(pbip::read_tmdl_file(&path, &relative))
+}
+
+#[tauri::command]
+pub fn pbip_tmdl_write(path: String, relative: String, content: String) -> Result<Value, String> {
+    Ok(pbip::write_tmdl_file(&path, &relative, &content))
+}
+
+#[tauri::command]
+pub fn pbip_pages(path: String) -> Result<Value, String> {
+    Ok(pbip::list_report_pages(&path))
+}
+
+#[tauri::command]
+pub fn pbip_visuals(path: String, page: String) -> Result<Value, String> {
+    Ok(pbip::list_page_visuals(&path, &page))
+}
+
+#[tauri::command]
+pub fn pbip_theme_apply(
+    state: State<'_, Arc<AppState>>,
+    theme_json: Option<String>,
+    theme_name: Option<String>,
+    file_name: Option<String>,
+    base_theme_json: Option<String>,
+    apply_report_settings: Option<bool>,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
+    if path.is_empty() {
+        return Ok(json!({"success": false, "error": "未配置 PBIP 路径"}));
+    }
+    Ok(pbip::apply_report_theme(
+        path,
+        theme_json.as_deref(),
+        theme_name.as_deref(),
+        file_name.as_deref(),
+        base_theme_json.as_deref(),
+        apply_report_settings.unwrap_or(true),
+    ))
+}
+
+#[tauri::command]
+pub fn pbip_measure_add(
+    state: State<'_, Arc<AppState>>,
+    table: String,
+    name: String,
+    expr: String,
+    desc: Option<String>,
+    display_folder: Option<String>,
+    format_string: Option<String>,
+    is_hidden: Option<bool>,
+    force_update: Option<bool>,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
+    Ok(pbip::add_measure(
+        path,
+        &table,
+        &name,
+        &expr,
+        desc.as_deref(),
+        display_folder.as_deref(),
+        format_string.as_deref(),
+        is_hidden,
+        force_update.unwrap_or(false),
+    ))
+}
+
+#[tauri::command]
+pub fn pbip_measure_update(
+    state: State<'_, Arc<AppState>>,
+    table: String,
+    item_type: String,
+    old_name: String,
+    new_name: String,
+    expr: String,
+    desc: Option<String>,
+    format_string: Option<String>,
+    display_folder: Option<String>,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
+    Ok(pbip::update_measure(
+        path,
+        &table,
+        &item_type,
+        &old_name,
+        &new_name,
+        &expr,
+        desc.as_deref(),
+        format_string.as_deref(),
+        display_folder.as_deref(),
+    ))
+}
+
+#[tauri::command]
+pub fn pbip_measure_delete(
+    state: State<'_, Arc<AppState>>,
+    table: String,
+    name: String,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
+    Ok(pbip::delete_measure(path, &table, &name))
+}
+
+#[tauri::command]
+pub fn pbip_measure_batch_delete(
+    state: State<'_, Arc<AppState>>,
+    measures: Vec<Value>,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
+    Ok(pbip::batch_delete_measures(path, &measures))
+}
+
+#[tauri::command]
+pub fn pbip_measure_folder(
+    state: State<'_, Arc<AppState>>,
+    measures: Vec<Value>,
+    target_table: String,
+    target_folder: String,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
+    Ok(pbip::set_measures_folder(
+        path,
+        &measures,
+        &target_table,
+        &target_folder,
+    ))
+}
+
+#[tauri::command]
+pub fn pbip_measure_lineage(
+    state: State<'_, Arc<AppState>>,
+    table: String,
+    measure: String,
+    include_columns: Option<bool>,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
+    Ok(pbip::get_measure_lineage(
+        path,
+        &table,
+        &measure,
+        include_columns.unwrap_or(true),
+    ))
+}
+
+/// 现代血缘：单个度量值的依赖/被引用子图 + Mermaid（双向 BFS）。
+#[tauri::command]
+pub fn pbip_measure_lineage_mermaid(
+    state: State<'_, Arc<AppState>>,
+    measure: String,
+    depth: Option<usize>,
+    direction: Option<String>,
+    include_columns: Option<bool>,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
+    Ok(pbip::measure_lineage_mermaid(
+        path,
+        &measure,
+        depth.unwrap_or(2),
+        direction.as_deref().unwrap_or("both"),
+        include_columns.unwrap_or(true),
+    ))
+}
+
+/// 现代血缘：全量度量值依赖图 + Mermaid。
+#[tauri::command]
+pub fn pbip_all_measures_lineage(
+    state: State<'_, Arc<AppState>>,
+    include_columns: Option<bool>,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
+    Ok(pbip::all_measures_lineage_mermaid(
+        path,
+        include_columns.unwrap_or(true),
+    ))
+}
+
+/// 现代血缘：查询哪些度量值依赖于某张表的某列/度量值。
+#[tauri::command]
+pub fn pbip_measure_lineage_dependents(
+    state: State<'_, Arc<AppState>>,
+    table: String,
+    measure: String,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
+    Ok(pbip::measure_lineage_dependents(path, &table, &measure))
+}
+
+// ---------------------------------------------------------------------------
+// 技能包（Skills）
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn skill_list(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    Ok(json!({"success": true, "skills": skills::list(&state.snapshot_config())}))
+}
+
+#[tauri::command]
+pub fn skill_import(state: State<'_, Arc<AppState>>, path: String) -> Result<Value, String> {
+    let bytes = std::fs::read(&path).map_err(|e| format!("读取技能包失败: {e}"))?;
+    let mut guard = state.config.lock().map_err(|e| e.to_string())?;
+    Ok(skills::import(&bytes, &mut guard))
+}
+
+#[tauri::command]
+pub fn skill_delete(state: State<'_, Arc<AppState>>, id: String) -> Result<Value, String> {
+    let mut guard = state.config.lock().map_err(|e| e.to_string())?;
+    Ok(skills::delete(&id, &mut guard))
+}
+
+#[tauri::command]
+pub fn skill_resolve(state: State<'_, Arc<AppState>>, command: String) -> Result<Value, String> {
+    Ok(json!({"skill": skills::resolve(&command, &state.snapshot_config())}))
+}
+
+#[tauri::command]
+pub fn skill_prompt(id: String) -> Result<Value, String> {
+    Ok(json!({"prompt": skills::read_prompt(&id)}))
+}
+
+#[tauri::command]
+pub fn skill_build_block(ids: Vec<String>) -> Result<Value, String> {
+    Ok(json!({"block": skills::build_system_block(&ids)}))
+}
+
+// ---------------------------------------------------------------------------
+// 本地函数库（.daxlib）
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn lib_packages(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    Ok(local_lib::list_packages(&state.snapshot_config()))
+}
+
+#[tauri::command]
+pub fn lib_read(state: State<'_, Arc<AppState>>, id: String) -> Result<Value, String> {
+    Ok(local_lib::read_package(&state.snapshot_config(), &id))
+}
+
+#[tauri::command]
+pub fn lib_save_function(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    name: String,
+    code: String,
+) -> Result<Value, String> {
+    Ok(local_lib::save_function(
+        &state.snapshot_config(),
+        &id,
+        &name,
+        &code,
+    ))
+}
+
+#[tauri::command]
+pub fn lib_delete_function(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    name: String,
+) -> Result<Value, String> {
+    Ok(local_lib::delete_function(
+        &state.snapshot_config(),
+        &id,
+        &name,
+    ))
+}
+
+#[tauri::command]
+pub fn lib_save_code(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    code: String,
+) -> Result<Value, String> {
+    Ok(local_lib::save_package_functions(
+        &state.snapshot_config(),
+        &id,
+        &code,
+    ))
+}
+
+#[tauri::command]
+pub fn lib_market_tree() -> Result<Value, String> {
+    Ok(local_lib::market_tree())
+}
+
+#[tauri::command]
+pub fn lib_market_package(id: String, version: String) -> Result<Value, String> {
+    Ok(local_lib::market_package(&id, &version))
+}
+
+#[tauri::command]
+pub fn lib_install(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    version: String,
+) -> Result<Value, String> {
+    Ok(local_lib::install_from_market(
+        &state.snapshot_config(),
+        &id,
+        &version,
+    ))
+}
+
+#[tauri::command]
+pub fn lib_import(state: State<'_, Arc<AppState>>, path: String) -> Result<Value, String> {
+    let bytes = std::fs::read(&path).map_err(|e| format!("读取函数库包失败: {e}"))?;
+    Ok(local_lib::import_daxlib(&state.snapshot_config(), &bytes))
+}
+
+#[tauri::command]
+pub fn lib_export(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    out_path: String,
+) -> Result<Value, String> {
+    Ok(local_lib::export_daxlib(
+        &state.snapshot_config(),
+        &id,
+        &out_path,
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// 联网搜索与网页抓取
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn web_search(state: State<'_, Arc<AppState>>, query: String) -> Result<Value, String> {
+    let client = state.http.clone();
+    Ok(web_search::search(&client, &state.snapshot_config(), &query).await)
+}
+
+#[tauri::command]
+pub async fn web_fetch(
+    state: State<'_, Arc<AppState>>,
+    url: String,
+    offset: Option<usize>,
+) -> Result<Value, String> {
+    let client = state.http.clone();
+    Ok(web_search::fetch(&client, &state.snapshot_config(), &url, offset.unwrap_or(0)).await)
+}
+
+#[tauri::command]
+pub async fn web_test(
+    state: State<'_, Arc<AppState>>,
+    query: Option<String>,
+) -> Result<Value, String> {
+    let client = state.http.clone();
+    let q = query
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| "DAX measure".to_string());
+    let result = web_search::search(&client, &state.snapshot_config(), &q).await;
+    let count = result
+        .get("results")
+        .and_then(|v| v.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
+    Ok(
+        json!({"success": count > 0, "count": count, "note": result.get("note").cloned().unwrap_or(Value::Null)}),
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Agnes AI
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn agnes_test(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    agnes::test(&state.http, &state.snapshot_config()).await
+}
+
+#[tauri::command]
+pub async fn agnes_chat(
+    state: State<'_, Arc<AppState>>,
+    prompt: String,
+    system: Option<String>,
+) -> Result<String, String> {
+    agnes::chat_text(
+        &state.http,
+        &state.snapshot_config(),
+        &prompt,
+        system.as_deref(),
+        120,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn agnes_image(
+    state: State<'_, Arc<AppState>>,
+    prompt: String,
+    reference: Option<String>,
+    size: Option<String>,
+) -> Result<String, String> {
+    agnes::generate_image(
+        &state.http,
+        &state.snapshot_config(),
+        &prompt,
+        reference.as_deref(),
+        size.as_deref().unwrap_or("1024x768"),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn agnes_understand(
+    state: State<'_, Arc<AppState>>,
+    image_url: String,
+    question: Option<String>,
+) -> Result<String, String> {
+    agnes::understand_image_url(
+        &state.http,
+        &state.snapshot_config(),
+        &image_url,
+        question.as_deref().unwrap_or("请详细描述这张图片的内容。"),
+        25,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn agnes_understand_local(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    question: Option<String>,
+) -> Result<String, String> {
+    agnes::understand_local_image(
+        &state.http,
+        &state.snapshot_config(),
+        &path,
+        question.as_deref().unwrap_or("请详细描述这张图片的内容。"),
+    )
+    .await
+}
+
+// ---------------------------------------------------------------------------
+// 远程内容：仪表盘 / 文章 / 关于
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn remote_dashboard(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let mut url = cfgmod::get_str(&cfg, "dashboard_url");
+    if url.is_empty() {
+        url = cfgmod::remote_content_url("dashboard.json");
+    }
+    Ok(remote::fetch_dashboard(&state.http, &url).await)
+}
+
+#[tauri::command]
+pub async fn remote_articles(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let mut url = cfgmod::get_str(&cfg, "articles_url");
+    if url.is_empty() {
+        url = cfgmod::remote_content_url("articles.json");
+    }
+    Ok(remote::fetch_articles(&state.http, &url).await)
+}
+
+#[tauri::command]
+pub async fn remote_about(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let mut url = cfgmod::get_str(&cfg, "about_url");
+    if url.is_empty() {
+        url = cfgmod::remote_content_url("about.json");
+    }
+    Ok(remote::fetch_about(&state.http, &url).await)
+}
+
+#[tauri::command]
+pub fn remote_dashboard_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    Ok(state
+        .snapshot_config()
+        .get("dashboard_status")
+        .cloned()
+        .unwrap_or_else(|| json!({})))
+}
+
+#[tauri::command]
+pub fn remote_dashboard_mark(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    ts: Value,
+) -> Result<Value, String> {
+    let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
+    let status = cfg.entry("dashboard_status").or_insert_with(|| json!({}));
+    if let Some(obj) = status.as_object_mut() {
+        obj.insert(id, ts);
+    }
+    cfgmod::save_config(&cfg).map_err(|e| format!("保存配置失败: {e}"))?;
+    Ok(json!({"success": true}))
+}
+
+#[tauri::command]
+pub fn remote_about_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    Ok(json!(state
+        .snapshot_config()
+        .get("about_last_version")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0)))
+}
+
+#[tauri::command]
+pub fn remote_about_mark(state: State<'_, Arc<AppState>>, version: i64) -> Result<Value, String> {
+    let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
+    cfg.insert("about_last_version".into(), json!(version));
+    cfgmod::save_config(&cfg).map_err(|e| format!("保存配置失败: {e}"))?;
+    Ok(json!({"success": true}))
+}
+
+// ---------------------------------------------------------------------------
+// HTML 图表主题（离线子集）
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn html_themes() -> Result<Value, String> {
+    Ok(json!({"themes": html_charts::themes_json(), "help": html_charts::list_html_themes()}))
+}
+
+#[tauri::command]
+pub fn html_theme_preview(theme: String) -> Result<Value, String> {
+    let key = html_charts::theme_class(&theme);
+    Ok(json!({
+        "key": html_charts::theme_class(&theme).trim_start_matches("hc-t-"),
+        "label": html_charts::theme_label(&theme),
+        "mode": html_charts::theme_mode(&theme),
+        "css": html_charts::style_html(&theme),
+        "dax": html_charts::build_theme_dax(&theme),
+        "scope": key,
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Token 用量
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn token_info(state: State<'_, Arc<AppState>>, session_id: String) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let ctx = cfgmod::get_i64(&cfg, "context_window", 0);
+    let ratio = cfgmod::get_f64(&cfg, "auto_compact_ratio", 0.8);
+    let usage = {
+        let mut map = state.token_usage.lock().map_err(|e| e.to_string())?;
+        if !map.contains_key(&session_id) {
+            let loaded = token_usage::load(&session_id);
+            map.insert(session_id.clone(), loaded);
+        }
+        map.get(&session_id)
+            .cloned()
+            .unwrap_or_else(token_usage::empty)
+    };
+    let model = usage.get("model").and_then(|v| v.as_str()).unwrap_or("");
+    let mut report = pricing::usage_report(&usage, model, ctx, ratio);
+    report["calls"] = usage.get("calls").cloned().unwrap_or_else(|| json!({}));
+    Ok(report)
+}
+
+#[tauri::command]
+pub fn token_reset(state: State<'_, Arc<AppState>>, session_id: String) -> Result<Value, String> {
+    let mut usage = token_usage::empty();
+    usage["calls"] = json!({});
+    {
+        let mut map = state.token_usage.lock().map_err(|e| e.to_string())?;
+        map.insert(session_id.clone(), usage.clone());
+    }
+    history::save_token_usage(&session_id, usage).map_err(|e| format!("重置用量失败: {e}"))?;
+    Ok(json!({"success": true}))
+}
+
+// ---------------------------------------------------------------------------
+// 实时模型（XMLA-over-HTTP）
+// ---------------------------------------------------------------------------
+
+/// 扫描本地 Power BI Desktop 实例（端口 / 报表名 / PID），供左下角连接区使用。
+#[tauri::command]
+pub fn scan_ports() -> Result<Value, String> {
+    let list = pbi_ports::scan_ports();
+    Ok(json!({"success": true, "instances": list}))
+}
+
+#[tauri::command]
+pub async fn xmla_catalogs(port: u16) -> Result<Value, String> {
+    xmla::catalogs(port).await
+}
+
+#[tauri::command]
+pub async fn xmla_connect(state: State<'_, Arc<AppState>>, port: u16) -> Result<Value, String> {
+    use crate::core::{logging, pbi_diag};
+    const MOD: &str = "pbi.connect";
+    let started = std::time::Instant::now();
+
+    if port == 0 {
+        let detail = pbi_diag::build_failure("端口号无效（0）", port);
+        logging::error_with(MOD, "连接参数无效", &[("port", port.to_string())]);
+        return Err(serde_json::to_string(&detail).unwrap_or_else(|_| "端口号无效".into()));
+    }
+    logging::info_with(MOD, "开始连接", &[("port", port.to_string())]);
+
+    // 优先 HTTP XMLA（3s 超时）；本地 PBI Desktop 通常仅开放 MSOLAP TCP，
+    // 此时通过 PowerShell + ADOMD.NET 查询 DBSCHEMA_CATALOGS 降级获取数据库名。
+    let http_started = std::time::Instant::now();
+    let http_probe =
+        tokio::time::timeout(std::time::Duration::from_secs(3), xmla::catalogs(port)).await;
+    let http_db = http_probe
+        .as_ref()
+        .ok()
+        .and_then(|res| res.as_ref().ok())
+        .and_then(|info| {
+            info.get("catalogs")
+                .and_then(|v| v.get(0))
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        });
+    logging::info_with(
+        MOD,
+        if http_db.is_some() {
+            "HTTP XMLA 可用"
+        } else {
+            "HTTP XMLA 不可用，降级 ADOMD"
+        },
+        &[
+            ("port", port.to_string()),
+            ("elapsed_ms", http_started.elapsed().as_millis().to_string()),
+            (
+                "reason",
+                match &http_probe {
+                    Err(_) => "超时(3s)".to_string(),
+                    Ok(Err(e)) => e.clone(),
+                    Ok(Ok(_)) => "(无结果)".to_string(),
+                },
+            ),
+        ],
+    );
+
+    if let Some(db) = http_db {
+        let msg = format!("已连接: {db}");
+        logging::info_with(
+            MOD,
+            "连接成功",
+            &[
+                ("port", port.to_string()),
+                ("transport", "xmla-http".into()),
+                ("catalog", db.clone()),
+                ("elapsed_ms", started.elapsed().as_millis().to_string()),
+            ],
+        );
+        *state.pbi.lock().map_err(|e| e.to_string())? =
+            Some(json!({"port": port, "catalog": db, "transport": "xmla-http"}));
+        return Ok(
+            json!({"success": true, "port": port, "database": db, "msg": msg,
+                         "transport": "xmla-http"}),
+        );
+    }
+
+    // 降级：PowerShell + ADOMD.NET
+    let adomd = xmla::execute_via_adomd_powershell(
+        port,
+        "SELECT [CATALOG_NAME] FROM $SYSTEM.DBSCHEMA_CATALOGS",
+        "",
+        1,
+    )
+    .await;
+
+    match adomd {
+        Ok(result) => {
+            let db = result
+                .get("data")
+                .and_then(Value::as_array)
+                .and_then(|rows| rows.first())
+                .and_then(|row| {
+                    row.get("CATALOG_NAME")
+                        .or_else(|| row.get("CatalogName"))
+                        .or_else(|| row.get("catalog_name"))
+                })
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if db.is_empty() {
+                let raw = "已连通 MSOLAP，但未发现任何数据库（可能是空实例或 thin report）";
+                let detail = pbi_diag::build_failure(raw, port);
+                logging::error_with(
+                    MOD,
+                    "连接失败：没有可用数据库",
+                    &[
+                        ("port", port.to_string()),
+                        ("elapsed_ms", started.elapsed().as_millis().to_string()),
+                    ],
+                );
+                return Err(serde_json::to_string(&detail).unwrap_or_else(|_| raw.to_string()));
+            }
+            logging::info_with(
+                MOD,
+                "连接成功",
+                &[
+                    ("port", port.to_string()),
+                    ("transport", "adomd-powershell".into()),
+                    ("catalog", db.clone()),
+                    ("elapsed_ms", started.elapsed().as_millis().to_string()),
+                ],
+            );
+            *state.pbi.lock().map_err(|e| e.to_string())? =
+                Some(json!({"port": port, "catalog": db, "transport": "adomd-powershell"}));
+            Ok(json!({"success": true, "port": port, "database": db,
+                      "msg": format!("已连接: {db}"), "transport": "adomd-powershell"}))
+        }
+        Err(raw) => {
+            let elapsed = started.elapsed().as_millis();
+            let detail = pbi_diag::build_failure(&raw, port);
+            logging::error_with(
+                MOD,
+                "连接失败",
+                &[
+                    ("port", port.to_string()),
+                    ("elapsed_ms", elapsed.to_string()),
+                    ("err", raw.clone()),
+                    (
+                        "integrity",
+                        detail["environment"]["process_integrity"]
+                            .as_str()
+                            .unwrap_or("未知")
+                            .to_string(),
+                    ),
+                    (
+                        "exe_dir_integrity",
+                        detail["environment"]["exe_dir_integrity"]
+                            .as_str()
+                            .unwrap_or("未知")
+                            .to_string(),
+                    ),
+                    (
+                        "exe",
+                        detail["environment"]["exe"]
+                            .as_str()
+                            .unwrap_or("")
+                            .to_string(),
+                    ),
+                ],
+            );
+            // 把结构化详情序列化进错误串：Tauri 只传 String，前端解析后弹窗展示。
+            Err(serde_json::to_string(&detail).unwrap_or_else(|_| raw))
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn xmla_dax(
+    port: u16,
+    query: String,
+    catalog: String,
+    top_n: Option<usize>,
+) -> Result<Value, String> {
+    xmla::execute(port, &query, &catalog, top_n.unwrap_or(100)).await
+}
+
+#[tauri::command]
+pub async fn xmla_column_values(
+    port: u16,
+    table: String,
+    column: String,
+    catalog: String,
+    top_n: Option<usize>,
+) -> Result<Value, String> {
+    xmla::column_values(port, &table, &column, &catalog, top_n.unwrap_or(50)).await
+}
+
+// ---------------------------------------------------------------------------
+// 远端同步通道
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn sync_status() -> Result<Value, String> {
+    Ok(syncmod::status())
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub fn sync_configure(
+    kind: String,
+    target: String,
+    username: String,
+    password: String,
+    token: String,
+    branch: String,
+    path: String,
+    passphrase: String,
+    include_secrets: bool,
+    include_conversations: bool,
+    auto_enabled: bool,
+    auto_minutes: i64,
+    follow_server: bool,
+) -> Result<Value, String> {
+    syncmod::configure(
+        &kind,
+        &target,
+        &username,
+        &password,
+        &token,
+        &branch,
+        &path,
+        &passphrase,
+        include_secrets,
+        include_conversations,
+        auto_enabled,
+        auto_minutes,
+        follow_server,
+    )
+}
+
+/// 写入 S3 / Gist 专用配置字段（endpoint/bucket/region/keys 或 gist_id/filename），并设为 active。
+#[tauri::command]
+pub fn sync_configure_fields(kind: String, fields: Value) -> Result<Value, String> {
+    syncmod::configure_fields(&kind, &fields)
+}
+
+#[tauri::command]
+pub async fn sync_now(
+    state: State<'_, Arc<AppState>>,
+    passphrase: String,
+) -> Result<Value, String> {
+    syncmod::sync_now(&state, &passphrase).await
+}
+
+#[tauri::command]
+pub async fn sync_upload(
+    state: State<'_, Arc<AppState>>,
+    passphrase: String,
+) -> Result<Value, String> {
+    syncmod::sync_upload(&state, &passphrase).await
+}
+
+#[tauri::command]
+pub fn sync_reset_state() -> Result<Value, String> {
+    syncmod::reset_state()
+}
+
+// ---------------------------------------------------------------------------
+// 细粒度辅助调用计价
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn token_add_call(
+    state: State<'_, Arc<AppState>>,
+    session_id: String,
+    name: String,
+) -> Result<Value, String> {
+    let mut map = state.token_usage.lock().map_err(|e| e.to_string())?;
+    let usage = map
+        .entry(session_id.clone())
+        .or_insert_with(|| token_usage::load(&session_id));
+    let mut ledger = usage.get("calls").cloned().unwrap_or_else(|| json!({}));
+    let updated = pricing::add_call(&mut ledger, &name);
+    usage["calls"] = updated.clone();
+    history::save_token_usage(&session_id, usage.clone())
+        .map_err(|e| format!("保存调用台账失败: {e}"))?;
+    Ok(updated)
+}
+
+// ---------------------------------------------------------------------------
+// DAXLIB 元数据校验
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn lib_meta_parse_manifest(text: String) -> Result<Value, String> {
+    daxlib_meta::parse_manifest(&text)
+}
+
+#[tauri::command]
+pub fn lib_update_meta(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    description: Option<String>,
+    authors: Option<String>,
+    tags: Option<String>,
+    version: Option<String>,
+) -> Result<Value, String> {
+    Ok(local_lib::update_package_meta(
+        &state.snapshot_config(),
+        &id,
+        description.as_deref(),
+        authors.as_deref(),
+        tags.as_deref(),
+        version.as_deref(),
+    ))
+}
+
+#[tauri::command]
+pub fn lib_delete_package(state: State<'_, Arc<AppState>>, id: String) -> Result<Value, String> {
+    Ok(local_lib::delete_package(&state.snapshot_config(), &id))
+}
+
+#[tauri::command]
+pub fn lib_meta_validate_dir(path: String) -> Result<Value, String> {
+    daxlib_meta::validate_package_dir(std::path::Path::new(&path))
+}
+
+#[tauri::command]
+pub fn lib_meta_resolve_market(id: String, version: String) -> Result<Value, String> {
+    let tree = local_lib::market_tree();
+    daxlib_meta::resolve_market_entry(&tree, &id, &version)
+}
+
+#[tauri::command]
+pub fn lib_meta_validate_zip(path: String) -> Result<Value, String> {
+    let file = std::fs::File::open(&path).map_err(|e| format!("打开压缩包失败: {e}"))?;
+    let archive = zip::ZipArchive::new(file).map_err(|e| format!("读取压缩包失败: {e}"))?;
+    let entries: Vec<String> = archive.file_names().map(str::to_string).collect();
+    daxlib_meta::validate_zip_entries(&entries)
+}
+
+#[tauri::command]
+pub fn lib_meta_slug(s: String) -> Result<String, String> {
+    Ok(daxlib_meta::safe_slug(&s))
+}
+
+#[tauri::command]
+pub fn lib_meta_semver(s: String) -> Result<bool, String> {
+    Ok(daxlib_meta::semver_ok(&s))
+}
+
+// ---------------------------------------------------------------------------
+// TOM/XMLA 实时模型写入（无需 .NET）
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn xmla_available(port: u16) -> Result<bool, String> {
+    tom_write::is_available(port).await
+}
+
+#[tauri::command]
+pub async fn xmla_model_tree(port: u16, catalog: String) -> Result<Value, String> {
+    match tom_write::model_tree(port, &catalog).await {
+        Ok(tree) => Ok(tree),
+        // HTTP XMLA 不可用时，走 MSOLAP + ADOMD.NET 查询 DMV 构造同结构模型树。
+        Err(http_err) => xmla::model_tree_via_adomd(port, &catalog)
+            .await
+            .map_err(|adomd_err| {
+                format!("XMLA-over-HTTP 读取模型树失败：{http_err}；ADOMD 降级也失败：{adomd_err}")
+            }),
+    }
+}
+
+#[tauri::command]
+pub async fn xmla_add_measure(
+    port: u16,
+    catalog: String,
+    table: String,
+    name: String,
+    expr: String,
+    desc: Option<String>,
+    display_folder: Option<String>,
+    format_string: Option<String>,
+) -> Result<Value, String> {
+    tom_write::add_measure(
+        port,
+        &catalog,
+        &table,
+        &name,
+        &expr,
+        desc.as_deref(),
+        display_folder.as_deref(),
+        format_string.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn xmla_update_measure(
+    port: u16,
+    catalog: String,
+    table: String,
+    name: String,
+    expr: String,
+    desc: Option<String>,
+    display_folder: Option<String>,
+    format_string: Option<String>,
+) -> Result<Value, String> {
+    tom_write::update_measure(
+        port,
+        &catalog,
+        &table,
+        &name,
+        &expr,
+        desc.as_deref(),
+        display_folder.as_deref(),
+        format_string.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn xmla_delete_measure(
+    port: u16,
+    catalog: String,
+    table: String,
+    name: String,
+) -> Result<Value, String> {
+    tom_write::delete_measure(port, &catalog, &table, &name).await
+}
+
+/* ---------- 模型视图维护操作（core/model_ops，TMSL） ---------- */
+#[tauri::command]
+pub async fn model_batch_replace(
+    port: u16,
+    catalog: String,
+    items: Vec<Value>,
+    rules: Vec<Value>,
+    create_new: bool,
+    s_name: bool,
+    s_expr: bool,
+    s_desc: bool,
+    s_folder: bool,
+) -> Result<Value, String> {
+    model_ops::batch_replace_apply(
+        port,
+        &catalog,
+        &items,
+        &rules,
+        create_new,
+        (s_name, s_expr, s_desc, s_folder),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn model_set_measures_folder(
+    port: u16,
+    catalog: String,
+    measures: Vec<Value>,
+    target_table: String,
+    target_folder: String,
+) -> Result<Value, String> {
+    model_ops::set_measures_folder_apply(port, &catalog, &measures, &target_table, &target_folder)
+        .await
+}
+
+#[tauri::command]
+pub async fn model_batch_delete(
+    port: u16,
+    catalog: String,
+    measures: Vec<Value>,
+) -> Result<Value, String> {
+    model_ops::batch_delete_apply(port, &catalog, &measures).await
+}
+
+#[tauri::command]
+pub async fn model_add_last_refresh(port: u16, catalog: String) -> Result<Value, String> {
+    model_ops::add_last_refresh_apply(port, &catalog).await
+}
+
+#[tauri::command]
+pub async fn model_update_holidays(
+    port: u16,
+    catalog: String,
+    start: i32,
+    end: i32,
+) -> Result<Value, String> {
+    model_ops::update_holidays_apply(port, &catalog, start, end).await
+}
+
+#[tauri::command]
+pub async fn model_create_date_table(
+    port: u16,
+    catalog: String,
+    start_year: i32,
+    end_year: i32,
+) -> Result<Value, String> {
+    model_ops::create_date_table_apply(port, &catalog, start_year, end_year).await
+}
+
+#[tauri::command]
+pub async fn model_generate_ti(
+    port: u16,
+    catalog: String,
+    base_measures: Vec<Value>,
+    date_column: String,
+    groups: Vec<String>,
+    folder_prefix: String,
+    target_table: String,
+) -> Result<Value, String> {
+    model_ops::generate_time_intelligence_apply(
+        port,
+        &catalog,
+        &base_measures,
+        &date_column,
+        &groups,
+        &folder_prefix,
+        &target_table,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn model_measure_dependents(
+    port: u16,
+    catalog: String,
+    table: String,
+    name: String,
+) -> Result<Value, String> {
+    let model = tom_write::model_tree(port, &catalog).await?;
+    Ok(model_ops::measures_dependents(&model, &table, &name))
+}
+
+// TOM/CLR PowerShell 降级写入（本机需装 AMO/TOM DLL；HTTP 端点不可用时使用）。
+#[tauri::command]
+pub async fn tom_add_measure_ps(
+    port: u16,
+    catalog: String,
+    table: String,
+    name: String,
+    expr: String,
+    desc: Option<String>,
+    display_folder: Option<String>,
+    format_string: Option<String>,
+) -> Result<Value, String> {
+    tom_write::add_measure_via_powershell(
+        port,
+        &catalog,
+        &table,
+        &name,
+        &expr,
+        desc.as_deref(),
+        display_folder.as_deref(),
+        format_string.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn tom_update_measure_ps(
+    port: u16,
+    catalog: String,
+    table: String,
+    name: String,
+    expr: String,
+    desc: Option<String>,
+    display_folder: Option<String>,
+    format_string: Option<String>,
+) -> Result<Value, String> {
+    tom_write::update_measure_via_powershell(
+        port,
+        &catalog,
+        &table,
+        &name,
+        &expr,
+        desc.as_deref(),
+        display_folder.as_deref(),
+        format_string.as_deref(),
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn tom_delete_measure_ps(
+    port: u16,
+    catalog: String,
+    table: String,
+    name: String,
+) -> Result<Value, String> {
+    tom_write::delete_measure_via_powershell(port, &catalog, &table, &name).await
+}
+
+#[tauri::command]
+pub async fn tom_dotnet_snippet(
+    action: String,
+    catalog: String,
+    table: String,
+    name: String,
+    expr: Option<String>,
+) -> Result<String, String> {
+    let act = match action.as_str() {
+        "add" | "create" => tom_write::TomMeasureAction::Add,
+        "update" => tom_write::TomMeasureAction::Update,
+        "delete" => tom_write::TomMeasureAction::Delete,
+        other => return Err(format!("未知 TOM 操作: {other}")),
+    };
+    let req = tom_write::TomMeasureRequest {
+        action: act,
+        port: 0,
+        catalog: &catalog,
+        table: &table,
+        name: &name,
+        expression: expr.as_deref(),
+        description: None,
+        display_folder: None,
+        format_string: None,
+        assembly_dir: None,
+    };
+    req.build_dotnet_snippet()
+}
+
+// MSOLAP TCP 直连 / ADOMD.NET 查询降级。
+#[tauri::command]
+pub async fn msolap_tcp_reachable(port: u16, timeout_secs: Option<u64>) -> Result<bool, String> {
+    xmla::msolap_tcp_reachable(port, timeout_secs.unwrap_or(3)).await
+}
+
+#[tauri::command]
+pub async fn msolap_execute_tcp(
+    port: u16,
+    query: String,
+    catalog: String,
+    top_n: Option<usize>,
+) -> Result<Value, String> {
+    xmla::execute_tcp(port, &query, &catalog, top_n.unwrap_or(200)).await
+}
+
+#[tauri::command]
+pub async fn msolap_execute_adomd(
+    port: u16,
+    query: String,
+    catalog: String,
+    top_n: Option<usize>,
+) -> Result<Value, String> {
+    xmla::execute_via_adomd_powershell(port, &query, &catalog, top_n.unwrap_or(200)).await
+}
+
+#[tauri::command]
+pub fn msolap_connection_string(
+    port: u16,
+    timeout_secs: Option<u64>,
+    catalog: Option<String>,
+) -> Result<String, String> {
+    xmla::msolap_connection_string(port, timeout_secs.unwrap_or(60), catalog.as_deref())
+}
+
+// ---------------------------------------------------------------------------
+// 完整 HTML 图表模板
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn hc_build_trend_dax(args: Value) -> Result<String, String> {
+    html_charts_full::build_trend_dax(&args)
+}
+
+#[tauri::command]
+pub fn hc_build_share_ring_dax(args: Value) -> Result<String, String> {
+    html_charts_full::build_share_ring_dax(&args)
+}
+
+#[tauri::command]
+pub fn hc_build_bar_dax(args: Value) -> Result<String, String> {
+    html_charts_full::build_bar_dax(&args)
+}
+
+#[tauri::command]
+pub fn hc_build_kpi_row_dax(args: Value) -> Result<String, String> {
+    html_charts_full::build_kpi_row_dax(&args)
+}
+
+#[tauri::command]
+pub fn hc_chart_html(args: Value) -> Result<String, String> {
+    html_charts_full::chart_html(&args)
+}
+
+#[tauri::command]
+pub fn hc_add_html_page(args: Value) -> Result<String, String> {
+    html_charts_full::add_html_page(&args)
+}
+
+#[tauri::command]
+pub fn hc_chart_presets() -> Value {
+    html_charts_full::chart_presets()
+}
+
+/// 统一图表 DAX 分发器：覆盖全部 19 种图表类型（args.type 决定具体 builder）。
+#[tauri::command]
+pub fn hc_build_chart_dax(args: Value) -> Result<String, String> {
+    html_charts_full::build_chart_dax(&args)
+}
+
+/// 返回 12 个 CSS 组件块的中文名映射（块名 -> 中文说明）。
+#[tauri::command]
+pub fn hc_chart_block_names() -> Value {
+    html_charts_full::chart_block_names()
+}
+
+/// 返回指定配方下逐图的读法说明。
+#[tauri::command]
+pub fn hc_guide_items_for_recipe(recipe: String) -> Value {
+    html_charts_full::guide_items_for_recipe(&recipe)
+}
+
+/// 按块名拼装组件 CSS（base 固定置顶、去重、顺序稳定）。
+#[tauri::command]
+pub fn hc_component_css(blocks: Vec<String>) -> String {
+    let refs: Vec<&str> = blocks.iter().map(|s| s.as_str()).collect();
+    html_charts_full::component_css(&refs)
+}
+
+/// 生成完整样式 HTML（主题变量 + 组件 CSS；blocks 为空时带全部）。
+#[tauri::command]
+pub fn hc_full_style_html(theme: String, blocks: Vec<String>) -> String {
+    let refs: Vec<&str> = blocks.iter().map(|s| s.as_str()).collect();
+    html_charts_full::full_style_html(&theme, &refs)
+}
+
+// ---------------------------------------------------------------------------
+// 供应商元数据与错误提示
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn provider_meta() -> Value {
+    providers::provider_meta()
+}
+
+#[tauri::command]
+pub fn provider_list() -> Value {
+    providers::provider_list()
+}
+
+#[tauri::command]
+pub fn validate_provider(
+    provider: String,
+    api_key: String,
+    api_base: String,
+    model: Option<String>,
+) -> Result<Value, String> {
+    providers::validate_provider(
+        &provider,
+        &api_key,
+        &api_base,
+        model.as_deref().unwrap_or(""),
+    )
+}
+
+#[tauri::command]
+pub async fn list_models(
+    provider: String,
+    api_key: String,
+    api_base: String,
+) -> Result<Value, String> {
+    let client = reqwest::Client::new();
+    providers::list_models(&client, &provider, &api_key, &api_base).await
+}
+
+#[tauri::command]
+pub fn error_classify(text: Option<String>) -> Value {
+    error_hints::classify_error(text.as_deref())
+}
+
+#[tauri::command]
+pub fn error_mark(code: String, msg: String) -> String {
+    error_hints::mark_error_message(&code, &msg)
+}
+
+// ---------------------------------------------------------------------------
+// 字段参数（TMDL 离线编辑，与 pbip_tmdl_read/write 共用同一文件约定）
+// ---------------------------------------------------------------------------
+
+fn fp_read_tmdl(path: &str, relative: &str) -> Result<String, String> {
+    let r = pbip::read_tmdl_file(path, relative);
+    if r.get("success").and_then(|v| v.as_bool()) != Some(true) {
+        return Err(r
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("读取 TMDL 失败")
+            .to_string());
+    }
+    Ok(r.get("content")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string())
+}
+
+#[tauri::command]
+pub fn fp_parse(path: String, relative: String) -> Result<Value, String> {
+    let tmdl = fp_read_tmdl(&path, &relative)?;
+    let params = field_params::parse_parameters(&tmdl)?;
+    Ok(json!({"success": true, "params": params}))
+}
+
+#[tauri::command]
+pub fn fp_build(params: Vec<Value>) -> Result<String, String> {
+    field_params::build_parameter_tmdl(&params)
+}
+
+#[tauri::command]
+pub fn fp_upsert(path: String, relative: String, param: Value) -> Result<Value, String> {
+    let tmdl = fp_read_tmdl(&path, &relative)?;
+    let next = field_params::upsert_parameter(&tmdl, &param)?;
+    let w = pbip::write_tmdl_file(&path, &relative, &next);
+    Ok(json!({
+        "success": w.get("success").and_then(|v| v.as_bool()).unwrap_or(false),
+        "tmdl": next,
+        "detail": w,
+    }))
+}
+
+#[tauri::command]
+pub fn fp_delete(path: String, relative: String, name: String) -> Result<Value, String> {
+    let tmdl = fp_read_tmdl(&path, &relative)?;
+    let next = field_params::delete_parameter(&tmdl, &name)?;
+    let w = pbip::write_tmdl_file(&path, &relative, &next);
+    Ok(json!({
+        "success": w.get("success").and_then(|v| v.as_bool()).unwrap_or(false),
+        "tmdl": next,
+        "detail": w,
+    }))
+}
+
+#[tauri::command]
+pub fn fp_usage(path: String, relative: String, name: String) -> Result<Value, String> {
+    let tmdl = fp_read_tmdl(&path, &relative)?;
+    Ok(field_params::parameter_usage(&tmdl, &name))
+}
+
+// ---------------------------------------------------------------------------
+// 系统提示词
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn prompt_system(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    Ok(json!({
+        "system": prompts::system_prompt(&cfg),
+        "compact": prompts::compact_prompt(),
+    }))
+}
+
+#[tauri::command]
+pub fn prompt_tool_intro(tools: Vec<String>) -> Result<String, String> {
+    Ok(prompts::tool_intro(&tools))
+}
+
+// ---------------------------------------------------------------------------
+// 聊天核心：附件与消息规范化
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn chat_attachment_types() -> Value {
+    chat_core::attachment_types()
+}
+
+#[tauri::command]
+pub fn chat_validate_attachments(attachments: Vec<Value>) -> Result<Value, String> {
+    chat_core::validate_attachments(&attachments)
+}
+
+#[tauri::command]
+pub fn chat_attachment_from_path(
+    path: String,
+    mime: Option<String>,
+    name: Option<String>,
+) -> Result<Value, String> {
+    chat_core::attachment_from_path(&path, mime.as_deref(), name.as_deref())
+}
+
+#[tauri::command]
+pub fn chat_attachment_content(attachment: Value) -> Result<Value, String> {
+    let m = attachment
+        .as_object()
+        .ok_or_else(|| "附件必须是对象".to_string())?;
+    chat_core::attachment_to_content(m)
+}
+
+#[tauri::command]
+pub fn chat_normalize_message(message: Value) -> Result<Value, String> {
+    chat_core::normalize_message(&message)
+}
+
+/// MCP 服务器可执行文件的绝对路径：与主程序同目录的 nexus-mcp.exe。
+/// 设置页用它把配置片段里的占位路径替换成真实安装路径。
+#[tauri::command]
+pub fn mcp_exe_path() -> Result<String, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = exe.parent().ok_or_else(|| "无法定位程序目录".to_string())?;
+    Ok(dir.join("nexus-mcp.exe").to_string_lossy().to_string())
+}
+
+/* ============================================================
+ * 应用内自更新：GitHub Release 检查 / 下载 / 启动安装器
+ * 仓库由配置 updater_repo（owner/repo）指定，未配置时只读本地版本。
+ * ============================================================ */
+
+#[derive(serde::Deserialize)]
+struct GitHubRelease {
+    tag_name: String,
+    #[serde(default)]
+    assets: Vec<GitHubAsset>,
+}
+
+#[derive(serde::Deserialize)]
+struct GitHubAsset {
+    name: String,
+    browser_download_url: String,
+}
+
+fn updater_repo() -> String {
+    crate::core::config::load_config()
+        .get("updater_repo")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+fn parse_version(v: &str) -> Vec<u64> {
+    v.trim()
+        .trim_start_matches(|c: char| !c.is_ascii_digit())
+        .split('.')
+        .map(|p| p.parse::<u64>().unwrap_or(0))
+        .collect()
+}
+
+fn version_newer(latest: &str, current: &str) -> bool {
+    let a = parse_version(latest);
+    let b = parse_version(current);
+    let n = a.len().max(b.len());
+    for i in 0..n {
+        let x = *a.get(i).unwrap_or(&0);
+        let y = *b.get(i).unwrap_or(&0);
+        if x != y {
+            return x > y;
+        }
+    }
+    false
+}
+
+fn preferred_asset(release: &GitHubRelease) -> Option<&GitHubAsset> {
+    release
+        .assets
+        .iter()
+        .find(|a| {
+            a.name.to_lowercase().ends_with(".exe") && a.name.to_lowercase().contains("setup")
+        })
+        .or_else(|| {
+            release
+                .assets
+                .iter()
+                .find(|a| a.name.to_lowercase().ends_with(".msi"))
+        })
+        .or_else(|| {
+            release
+                .assets
+                .iter()
+                .find(|a| a.name.to_lowercase().ends_with(".exe"))
+        })
+}
+
+#[tauri::command]
+pub async fn updater_check() -> Result<serde_json::Value, String> {
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let repo = updater_repo();
+    if repo.is_empty() {
+        return Ok(serde_json::json!({
+            "success": true, "current_version": current,
+            "update_available": false,
+            "message": "未配置更新仓库（updater_repo）",
+        }));
+    }
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let client = crate::state::http_client_checked(15).map_err(|e| e.to_string())?;
+    let response = client
+        .get(&url)
+        .header("User-Agent", "Nexus-Updater")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("检查更新失败：{e}"))?;
+    if !response.status().is_success() {
+        return Err(format!("GitHub API 返回 {}", response.status()));
+    }
+    let release: GitHubRelease = response.json().await.map_err(|e| e.to_string())?;
+    let latest = release.tag_name.trim_start_matches('v').to_string();
+    let asset = preferred_asset(&release);
+    Ok(serde_json::json!({
+        "success": true,
+        "current_version": current,
+        "latest_version": latest,
+        "update_available": version_newer(&latest, &current),
+        "asset_name": asset.map(|a| a.name.clone()).unwrap_or_default(),
+        "release_url": format!("https://github.com/{repo}/releases/latest"),
+    }))
+}
+
+#[tauri::command]
+pub async fn updater_install(asset_name: Option<String>) -> Result<serde_json::Value, String> {
+    let repo = updater_repo();
+    if repo.is_empty() {
+        return Err("未配置更新仓库（updater_repo）".to_string());
+    }
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let client = crate::state::http_client_checked(30).map_err(|e| e.to_string())?;
+    let response = client
+        .get(&url)
+        .header("User-Agent", "Nexus-Updater")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    let release: GitHubRelease = response.json().await.map_err(|e| e.to_string())?;
+    let asset = if let Some(name) = asset_name.as_deref().filter(|s| !s.is_empty()) {
+        release
+            .assets
+            .iter()
+            .find(|a| a.name == name)
+            .ok_or_else(|| format!("发布资源不存在：{name}"))?
+    } else {
+        preferred_asset(&release).ok_or_else(|| "该版本没有可安装的 Windows 安装包".to_string())?
+    };
+    let bytes = client
+        .get(&asset.browser_download_url)
+        .header("User-Agent", "Nexus-Updater")
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .bytes()
+        .await
+        .map_err(|e| e.to_string())?;
+    let dir = crate::core::paths::cache_dir().join("updates");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(&asset.name);
+    std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
+    let ps = format!(
+        "Start-Process -FilePath '{}' -ArgumentList '/S' -Verb RunAs",
+        path.to_string_lossy().replace('\'', "''")
+    );
+    crate::core::pbi_diag::quiet_command("powershell")
+        .arg("-NoProfile")
+        .arg("-Command")
+        .arg(&ps)
+        .spawn()
+        .map_err(|e| format!("启动安装程序失败：{e}"))?;
+    Ok(
+        serde_json::json!({"success": true, "path": path.to_string_lossy(), "message": "安装程序已启动"}),
+    )
+}
