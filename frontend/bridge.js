@@ -58,6 +58,51 @@
         };
     }
 
+    // ------------------------------------------------------------
+    // 0.1 原生确认框
+    // ------------------------------------------------------------
+    // 关键修复：tauri-plugin-dialog 的 init-iife 会把 window.confirm 重写为
+    // async 函数（返回 Promise）。旧代码 `if (!confirm(...)) return` 对 Promise
+    // 取反恒为 false —— 守卫永远放行，点「取消」照样执行删除/清空。
+    // 两步处理：
+    //   1) 用隐藏 iframe 取回 WebView2 原生同步 confirm，恢复到 window 上
+    //      （本文件先于插件 init-iife 暴露全局，但脚本执行顺序在 DOM ready 前，
+    //       插件注入的 init-iife 由 Tauri 在页面脚本之前运行，故此处重写即生效）。
+    //   2) 提供异步 nexusConfirm（Tauri 原生模态、按钮文本本地化），破坏性
+    //      操作逐步迁移过去。
+    (function restoreNativeConfirm() {
+        try {
+            if (window !== window.top) return; // iframe 内未被重写
+            if (typeof window.confirm !== "function") return;
+            const iframe = document.createElement("iframe");
+            iframe.style.display = "none";
+            document.documentElement.appendChild(iframe);
+            const nativeConfirm = iframe.contentWindow.confirm;
+            iframe.remove();
+            if (typeof nativeConfirm === "function") {
+                window.confirm = function (message) { return nativeConfirm.call(window, message); };
+            }
+        } catch (e) {
+            // 极端环境：忽略，nexusConfirm 仍可用
+        }
+    })();
+
+    async function nexusConfirmDialog(message, title) {
+        const tauri = window.__TAURI__;
+        if (tauri && tauri.dialog && typeof tauri.dialog.confirm === "function") {
+            try {
+                return await tauri.dialog.confirm(message || "", {
+                    title: title || "Confirm",
+                    kind: "warning",
+                });
+            } catch (e) {
+                // 插件调用失败时回退原生，不吞错误答 true
+            }
+        }
+        return window.confirm(message || "");
+    }
+    window.nexusConfirm = nexusConfirmDialog;
+
     const num = (v, d) => {
         const n = Number(v);
         return Number.isFinite(n) ? n : (d === undefined ? 0 : d);

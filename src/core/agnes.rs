@@ -265,9 +265,42 @@ pub async fn test(client: &Client, cfg: &Config) -> Result<Value, String> {
     if !is_configured(cfg) {
         return Ok(json!({"success": false, "message": "未配置 Agnes API Key"}));
     }
-    match chat_text(client, cfg, "请只回复 OK", None, 30).await {
-        Ok(s) => Ok(json!({"success": true, "message": s.chars().take(80).collect::<String>()})),
-        Err(e) => Ok(json!({"success": false, "message": e})),
+    // 探针只验证 Key 与端点连通性，不带具体模型：模型会随 Agnes 迭代下线
+    // （agnes-2.0-flash 已不可用），GET /v1/models 永远有效且不消耗推理额度。
+    let key = api_key(cfg);
+    let resp = client.get(format!("{BASE_URL}/v1/models"))
+        .header("Authorization", format!("Bearer {key}"))
+        .timeout(std::time::Duration::from_secs(30))
+        .send()
+        .await;
+    match resp {
+        Ok(r) if r.status().is_success() => {
+            let count = r
+                .json::<Value>()
+                .await
+                .ok()
+                .and_then(|v| v.get("data").and_then(|d| d.as_array()).map(|a| a.len()))
+                .unwrap_or(0);
+            Ok(json!({"success": true, "message": format!("密钥有效，可用模型 {count} 个")}))
+        }
+        Ok(r) => {
+            let status = r.status().as_u16();
+            let body = r.text().await.unwrap_or_default();
+            let msg = serde_json::from_str::<Value>(&body)
+                .ok()
+                .and_then(|v| {
+                    v.get("error")
+                        .and_then(|e| e.get("message"))
+                        .and_then(|m| m.as_str())
+                        .map(str::to_string)
+                        .or_else(|| {
+                            v.get("message").and_then(|m| m.as_str()).map(str::to_string)
+                        })
+                })
+                .unwrap_or(body.chars().take(200).collect::<String>());
+            Ok(json!({"success": false, "message": format!("Agnes API 错误 {status}: {msg}")}))
+        }
+        Err(e) => Ok(json!({"success": false, "message": format!("无法连接 Agnes API: {e}")})),
     }
 }
 

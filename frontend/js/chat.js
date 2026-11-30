@@ -236,7 +236,15 @@ async function deleteSession(id, e) {
 }
 
 async function clearCurrentSessionHistory() {
-    if (!confirm('Clear all history of the current chat? This also clears the AI\'s context memory.')) return;
+    // 修复：原生 confirm() 在 Tauri WebView2 上返回值不可靠（同步对话框在部分
+    // WebView2 版本上点「取消」也返回 true），导致取消时历史仍被清空。
+    // 改走 Tauri dialog 插件的异步确认框（capabilities 已授 dialog:allow-confirm），
+    // 返回 Promise<boolean>，语义确定。无 Tauri 环境时回退原生 confirm。
+    const ok = await nexusConfirm(
+        'Clear all history of the current chat? This also clears the AI\'s context memory.',
+        'Clear history'
+    );
+    if (!ok) return;
 
     try {
         // 修复：必须调用 clear_chat_session（真正清空 chatlas 上下文 + chat_core

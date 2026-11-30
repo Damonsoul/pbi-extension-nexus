@@ -411,7 +411,14 @@ mod tests {
     fn write_read_and_cleanup_in_temp_dir() {
         let dir = std::env::temp_dir().join(format!("nexus-log-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("nexus-2026-11-27.log");
+        // 用相对今天的日期命名，避免硬编码日期随时间推移越过保留期
+        // 导致「近期文件」也被清理、断言随日期漂移而失败。
+        let today = chrono::Local::now().date_naive();
+        let recent = today.format("%Y-%m-%d").to_string();
+        let yesterday = (today - chrono::Duration::days(1))
+            .format("%Y-%m-%d")
+            .to_string();
+        let path = dir.join(format!("nexus-{recent}.log"));
         write_at(&path, "first");
         write_at(&path, "second");
         let tail = read_tail_from(&path, 1);
@@ -426,8 +433,11 @@ mod tests {
         let removed = cleanup_in(&dir, 3);
         assert_eq!(removed, 1);
         assert!(!old.exists());
-        // 近期文件不被删
+        // 近期文件不被删（今天与昨天都在保留期内）
         assert!(path.exists());
+        let near = dir.join(format!("nexus-{yesterday}.log"));
+        fs::write(&near, "near").unwrap();
+        assert!(near.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }
