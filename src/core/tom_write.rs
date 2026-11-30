@@ -12,6 +12,7 @@
 //! 不接受任何文件系统路径；目标实例不支持写入时返回明确中文错误并提示
 //! PBIP 离线度量管理作为替代方案。
 
+use crate::core::paths;
 use crate::core::xmla::{parse_powershell_json, run_powershell, truncate_text};
 use reqwest::header::CONTENT_TYPE;
 use serde_json::{json, Map, Value};
@@ -561,6 +562,7 @@ async fn tmsl_with_tom_fallback(
                 description: desc,
                 display_folder,
                 format_string,
+                move_names: Vec::new(),
                 assembly_dir: None,
             }
             .apply()
@@ -680,6 +682,9 @@ pub enum TomMeasureAction {
     Update,
     /// 删除度量值。
     Delete,
+    /// 只修改度量值的显示文件夹（移动），不动表达式/格式/描述。
+    /// 批量整体提交：一次 SaveChanges，避免逐条写入的往返开销。
+    MoveFolder,
 }
 
 impl TomMeasureAction {
@@ -688,6 +693,7 @@ impl TomMeasureAction {
             Self::Add => "create",
             Self::Update => "update",
             Self::Delete => "delete",
+            Self::MoveFolder => "movefolder",
         }
     }
 
@@ -696,6 +702,7 @@ impl TomMeasureAction {
             Self::Add => "新增",
             Self::Update => "修改",
             Self::Delete => "删除",
+            Self::MoveFolder => "移动文件夹",
         }
     }
 }
@@ -711,8 +718,12 @@ pub struct TomMeasureRequest<'a> {
     pub description: Option<&'a str>,
     pub display_folder: Option<&'a str>,
     pub format_string: Option<&'a str>,
-    /// 可选：AMO/TOM DLL 所在目录；为空时脚本自动在 exe/lib 与 cwd/lib 中查找。
-    pub assembly_dir: Option<&'a str>,
+    /// 批量移动：要移动的度量值名称列表（仅同一目标表内有效）。
+    /// 仅 `MoveFolder` 动作使用；其它动作为空。
+    pub move_names: Vec<String>,
+    /// 可选：AMO/TOM DLL 所在目录；为空时脚本自动查找打包资源/开发目录。
+    /// 用 owned String 以便 `with_bundled_assembly_dir()` 注入运行时解析出的路径。
+    pub assembly_dir: Option<String>,
 }
 
 const TOM_PS_TEMPLATE: &str = r#"$ErrorActionPreference = 'Stop'
@@ -721,11 +732,20 @@ $p = '__PAYLOAD__' | ConvertFrom-Json
 
 $asmDirs = @()
 if ($p.assemblyDir) { $asmDirs += $p.assemblyDir }
+# Rust 侧注入的 assets/lib 是首选；其余仅作开发/便携布局兜底。
 try {
     $exe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-    if ($exe) { $asmDirs += (Join-Path (Split-Path -Parent $exe) 'lib') }
+    if ($exe) {
+        $exeDir = Split-Path -Parent $exe
+        # 打包后 DLL 随 assets 资源落到 <exe>/assets/lib；开发期在 <exe>/lib 或工程 assets/lib。
+        $asmDirs += (Join-Path $exeDir 'assets\lib')
+        $asmDirs += (Join-Path $exeDir 'lib')
+        $asmDirs += (Join-Path $exeDir '..\assets\lib')
+    }
 } catch { }
+$asmDirs += (Join-Path (Get-Location).Path 'assets\lib')
 $asmDirs += (Join-Path (Get-Location).Path 'lib')
+$asmDirs += (Join-Path $PSScriptRoot 'assets\lib')
 
 $dlls = @(
     'Microsoft.AnalysisServices.Core.dll',
@@ -791,6 +811,29 @@ try {
             if (-not $m) { throw "度量值 '$($p.name)' 不存在" }
             $tbl.Measures.Remove($m) | Out-Null
         }
+        'movefolder' {
+            $tbl = $model.Tables[$p.table]
+            if (-not $tbl) { throw "表 '$($p.table)' 不存在" }
+            $target = ''
+            if ($null -ne $p.displayFolder) { $target = [string]$p.displayFolder }
+            $target = $target.Replace('/', '\').Trim()
+            $moved = 0
+            $missing = @()
+            foreach ($n in $p.moveNames) {
+                $m = $tbl.Measures.Find([string]$n)
+                if (-not $m) { $missing += [string]$n; continue }
+                if ($m.DisplayFolder -ne $target) {
+                    $m.DisplayFolder = $target
+                    $moved++
+                }
+            }
+            if ($missing.Count -gt 0) {
+                throw ("未找到度量值: " + ($missing -join ', '))
+            }
+            if ($moved -gt 0) { $model.SaveChanges() }
+            [Console]::Out.Write((@{ success = $true; action = $p.action; catalog = $p.catalog; table = $p.table; moved = $moved; folder = $target; transport = 'tom-powershell'; message = "已移动 $moved 个度量值" } | ConvertTo-Json -Compress -Depth 6))
+            exit 0
+        }
         default { throw "不支持的操作: $($p.action)" }
     }
 
@@ -823,6 +866,18 @@ fn validate_optional_field(value: Option<&str>, label: &str) -> Result<(), Strin
 }
 
 impl<'a> TomMeasureRequest<'a> {
+    /// 把 Rust 侧计算出的资源目录传给 PowerShell。
+    /// 不能靠 powershell.exe 的 MainModule 猜路径：它指向系统 PowerShell，而不是 Nexus 主程序。
+    pub fn with_bundled_assembly_dir(mut self) -> Self {
+        if self.assembly_dir.is_none() {
+            let dir = paths::assets_dir().join("lib");
+            if dir.is_dir() {
+                self.assembly_dir = Some(dir.to_string_lossy().into_owned());
+            }
+        }
+        self
+    }
+
     /// 校验全部输入；写入动作必须显式 catalog，create/update 必须有 DAX 表达式。
     pub fn validate(&self) -> Result<(), String> {
         if self.port == 0 {
@@ -830,8 +885,17 @@ impl<'a> TomMeasureRequest<'a> {
         }
         require_catalog(self.catalog)?;
         validate_identifier(self.table, "表名")?;
-        validate_identifier(self.name, "度量值名称")?;
-        if self.action != TomMeasureAction::Delete {
+        if self.action == TomMeasureAction::MoveFolder {
+            if self.move_names.is_empty() {
+                return Err("移动文件夹：度量值列表不能为空".to_string());
+            }
+            for n in &self.move_names {
+                validate_identifier(n, "度量值名称")?;
+            }
+        } else {
+            validate_identifier(self.name, "度量值名称")?;
+        }
+        if self.action != TomMeasureAction::Delete && self.action != TomMeasureAction::MoveFolder {
             let expr = self
                 .expression
                 .ok_or_else(|| "DAX 表达式不能为空".to_string())?;
@@ -840,7 +904,7 @@ impl<'a> TomMeasureRequest<'a> {
         validate_optional_field(self.description, "描述")?;
         validate_optional_field(self.display_folder, "显示文件夹")?;
         validate_optional_field(self.format_string, "格式字符串")?;
-        if let Some(dir) = self.assembly_dir {
+        if let Some(dir) = self.assembly_dir.as_deref() {
             if dir.chars().any(char::is_control) {
                 return Err("程序集目录不能包含控制字符".to_string());
             }
@@ -857,6 +921,9 @@ impl<'a> TomMeasureRequest<'a> {
         obj.insert("catalog".to_string(), json!(self.catalog));
         obj.insert("table".to_string(), json!(self.table));
         obj.insert("name".to_string(), json!(self.name));
+        if !self.move_names.is_empty() {
+            obj.insert("moveNames".to_string(), json!(self.move_names));
+        }
         if let Some(v) = self.expression {
             obj.insert("expression".to_string(), json!(v));
         }
@@ -869,10 +936,11 @@ impl<'a> TomMeasureRequest<'a> {
         if let Some(v) = self.format_string {
             obj.insert("formatString".to_string(), json!(v));
         }
-        obj.insert(
-            "assemblyDir".to_string(),
-            json!(self.assembly_dir.unwrap_or("")),
-        );
+        if let Some(dir) = self.assembly_dir.as_deref() {
+            obj.insert("assemblyDir".to_string(), json!(dir));
+        } else {
+            obj.insert("assemblyDir".to_string(), json!(""));
+        }
         serde_json::to_string(&Value::Object(obj)).map_err(|e| format!("TOM 载荷序列化失败：{e}"))
     }
 
@@ -910,6 +978,7 @@ impl<'a> TomMeasureRequest<'a> {
         let expr = csharp_literal(self.expression.unwrap_or(""));
         let catalog = csharp_literal(self.catalog);
         let table = csharp_literal(self.table);
+        let _ = &name;
         let operation = match self.action {
             TomMeasureAction::Add => format!(
                 "if (table.Measures.Find(\"{name}\") != null) throw new Exception(\"度量值已存在: {name}\");\n            var m = new Measure {{ Name = \"{name}\", Expression = \"{expr}\" }};\n            table.Measures.Add(m);"
@@ -920,6 +989,16 @@ impl<'a> TomMeasureRequest<'a> {
             TomMeasureAction::Delete => format!(
                 "var m = table.Measures.Find(\"{name}\");\n            if (m == null) throw new Exception(\"度量值不存在: {name}\");\n            table.Measures.Remove(m);"
             ),
+            TomMeasureAction::MoveFolder => {
+                let folder = csharp_literal(self.display_folder.unwrap_or(""));
+                let each = self
+                    .move_names
+                    .iter()
+                    .map(|n| format!("{{ var m = table.Measures.Find(\"{n}\"); if (m != null) m.DisplayFolder = \"{folder}\"; }}"))
+                    .collect::<Vec<_>>()
+                    .join("\n            ");
+                each
+            }
         };
         Ok(DOTNET_SNIPPET_TEMPLATE
             .replace("__PORT__", &self.port.to_string())
@@ -987,8 +1066,10 @@ pub async fn add_measure_via_powershell(
         description: desc,
         display_folder,
         format_string,
+        move_names: Vec::new(),
         assembly_dir: None,
     }
+    .with_bundled_assembly_dir()
     .apply()
     .await
 }
@@ -1014,8 +1095,10 @@ pub async fn update_measure_via_powershell(
         description: desc,
         display_folder,
         format_string,
+        move_names: Vec::new(),
         assembly_dir: None,
     }
+    .with_bundled_assembly_dir()
     .apply()
     .await
 }
@@ -1037,8 +1120,37 @@ pub async fn delete_measure_via_powershell(
         description: None,
         display_folder: None,
         format_string: None,
+        move_names: Vec::new(),
         assembly_dir: None,
     }
+    .with_bundled_assembly_dir()
+    .apply()
+    .await
+}
+
+/// 通过 PowerShell + .NET/CLR TOM 批量把度量值移动到目标文件夹。
+/// 只改 DisplayFolder，不动表达式/格式/描述；一次 SaveChanges 完成全部移动。
+pub async fn move_measures_to_folder_via_powershell(
+    port: u16,
+    catalog: &str,
+    table: &str,
+    names: Vec<String>,
+    target_folder: &str,
+) -> Result<Value, String> {
+    TomMeasureRequest {
+        action: TomMeasureAction::MoveFolder,
+        port,
+        catalog,
+        table,
+        name: "",
+        expression: None,
+        description: None,
+        display_folder: Some(target_folder),
+        format_string: None,
+        move_names: names,
+        assembly_dir: None,
+    }
+    .with_bundled_assembly_dir()
     .apply()
     .await
 }
@@ -1168,6 +1280,11 @@ mod tests {
             description: Some("销售额"),
             display_folder: Some("KPI"),
             format_string: Some("#,0.00"),
+            move_names: if action == TomMeasureAction::MoveFolder {
+                vec!["Total Sales".to_string()]
+            } else {
+                Vec::new()
+            },
             assembly_dir: None,
         }
     }
@@ -1202,6 +1319,86 @@ mod tests {
         let too_long = "x".repeat(MAX_OPTIONAL_FIELD_CHARS + 1);
         bad.description = Some(too_long.as_str());
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn tom_move_folder_script_only_touches_display_folder() {
+        let r = TomMeasureRequest {
+            action: TomMeasureAction::MoveFolder,
+            port: 49213,
+            catalog: "SalesModel",
+            table: "Sales",
+            name: "",
+            expression: None,
+            description: None,
+            display_folder: Some("KPI\\Q1"),
+            format_string: None,
+            move_names: vec!["M1".to_string(), "M2".to_string()],
+            assembly_dir: None,
+        };
+        assert!(r.validate().is_ok(), "移动动作不需要表达式");
+        let script = r.build_powershell_tom_script().unwrap();
+        assert!(script.contains("'movefolder'"));
+        assert!(script.contains("moveNames"));
+        // movefolder 分支只赋值 DisplayFolder（整个模板还含其它动作的分支，
+        // 因此只检查该分支切片，而不是全文）。
+        let start = script.find("'movefolder'").expect("要有 movefolder 分支");
+        let branch = &script[start..];
+        let end = branch.find("default { throw").unwrap_or(branch.len());
+        let branch = &branch[..end];
+        assert!(branch.contains("$m.DisplayFolder = $target"));
+        assert!(!branch.contains("$m.Expression ="));
+    }
+
+    #[test]
+    fn tom_script_embeds_rust_asset_assembly_dir() {
+        let dir = paths::assets_dir().join("lib");
+        assert!(dir.is_dir(), "assets/lib 必须随工程提供 TOM DLL");
+        let r = TomMeasureRequest {
+            action: TomMeasureAction::MoveFolder,
+            port: 49213,
+            catalog: "SalesModel",
+            table: "Sales",
+            name: "",
+            expression: None,
+            description: None,
+            display_folder: Some("KPI"),
+            format_string: None,
+            move_names: vec!["M1".to_string()],
+            assembly_dir: None,
+        }
+        .with_bundled_assembly_dir();
+        let script = r.build_powershell_tom_script().unwrap();
+        let embedded = dir
+            .to_string_lossy()
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"");
+        assert!(
+            script.contains(&format!("\"assemblyDir\":\"{embedded}\"")),
+            "PowerShell 载荷必须带 Rust 侧解析出的 assets/lib 路径"
+        );
+    }
+
+    #[test]
+    fn tom_move_folder_requires_names() {
+        let mut r = TomMeasureRequest {
+            action: TomMeasureAction::MoveFolder,
+            port: 49213,
+            catalog: "SalesModel",
+            table: "Sales",
+            name: "",
+            expression: None,
+            description: None,
+            display_folder: Some("KPI"),
+            format_string: None,
+            move_names: Vec::new(),
+            assembly_dir: None,
+        };
+        assert!(r.validate().is_err(), "空列表必须报错");
+        r.move_names = vec!["bad\u{0001}".to_string()];
+        assert!(r.validate().is_err(), "非法名称必须报错");
+        r.move_names = vec!["M1".to_string()];
+        assert!(r.validate().is_ok());
     }
 
     #[test]

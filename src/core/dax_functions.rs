@@ -5,8 +5,8 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
-use super::paths;
 use super::dax_desc_en::DESCRIPTION_EN;
+use super::paths;
 
 static DATA: OnceLock<Value> = OnceLock::new();
 

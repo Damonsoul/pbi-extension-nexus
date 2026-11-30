@@ -342,7 +342,17 @@ pub fn set_measures_folder_tmsl(
                 t
             }
         };
+        // 只改 displayFolder：TMSL 的 Alter 是整对象替换，缺省字段会被清空。
+        // 前端拖拽只带 {table, name}，因此这里绝不能把 expression/description/
+        // formatString 写成空值，否则会把原度量值的内容抹掉。
+        // 用 CreateOrReplace + 显式 expression 会覆盖用户公式，故仅当调用方
+        // 明确提供了完整字段时才生成 TMSL（否则交给 TOM 降级，只改文件夹）。
         let expr = s(m.get("expression"));
+        if expr.trim().is_empty() {
+            return Err(
+                "设置文件夹：缺少度量值表达式，无法安全生成 TMSL（将改用 TOM 路径）".to_string(),
+            );
+        }
         let desc = s(m.get("description"));
         let fmt = opt(m.get("format_string"));
         let def = measure_def(&name, &expr, Some(&desc), Some(target_folder), fmt);
@@ -729,8 +739,76 @@ pub async fn set_measures_folder_apply(
     target_table: &str,
     target_folder: &str,
 ) -> Result<Value, String> {
-    let ops = set_measures_folder_tmsl(catalog, measures, target_table, target_folder)?;
-    apply_tmsl_batch(port, catalog, "设置度量值文件夹", &ops).await
+    // 只保留目标表内的度量值（跨表项在 UI 侧已提示；这里再做一次防御）。
+    let names: Vec<String> = measures
+        .iter()
+        .filter(|m| {
+            let t = s(m.get("table"));
+            t.is_empty() || t == target_table
+        })
+        .filter_map(|m| {
+            let n = s(m.get("name"));
+            if n.is_empty() {
+                None
+            } else {
+                Some(n)
+            }
+        })
+        .collect();
+    if names.is_empty() {
+        return Err("没有可移动的度量值（需与目标表一致）".to_string());
+    }
+
+    // 首选 HTTP XMLA。本机 Power BI Desktop 通常不开放该端点，失败后必须
+    // 降级到 PowerShell + TOM/CLR（与 Python 原版 tom_handler 同路径）。
+    // 拖拽只带 {table, name}，无法安全构造 TMSL（Alter 会清空未给出的字段），
+    // 此时跳过 XMLA 直接走 TOM —— TOM 只改 DisplayFolder，不动其它属性。
+    let http_result = match set_measures_folder_tmsl(catalog, measures, target_table, target_folder)
+    {
+        Ok(ops) => apply_tmsl_batch(port, catalog, "设置度量值文件夹", &ops)
+            .await
+            .and_then(|v| {
+                if v.get("success").and_then(Value::as_bool) == Some(true) {
+                    Ok(v)
+                } else {
+                    Err(v
+                        .get("msg")
+                        .and_then(Value::as_str)
+                        .unwrap_or("XMLA 写入失败")
+                        .to_string())
+                }
+            }),
+        // 无需 TMSL：字段不全，直接走 TOM。
+        Err(_) => Err(String::new()),
+    };
+
+    match http_result {
+        Ok(v) => Ok(v),
+        Err(http_msg) => {
+            match crate::core::tom_write::move_measures_to_folder_via_powershell(
+                port,
+                catalog,
+                target_table,
+                names.clone(),
+                target_folder,
+            )
+            .await
+            {
+                Ok(v) => Ok(v),
+                Err(tom_err) => {
+                    let head = if http_msg.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{http_msg}；")
+                    };
+                    Ok(json!({
+                        "success": false,
+                        "msg": format!("移动度量值到文件夹失败：{head}TOM/CLR 也失败：{tom_err}")
+                    }))
+                }
+            }
+        }
+    }
 }
 
 pub async fn batch_delete_apply(

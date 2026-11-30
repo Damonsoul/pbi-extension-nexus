@@ -2427,6 +2427,7 @@ pub async fn tom_dotnet_snippet(
         description: None,
         display_folder: None,
         format_string: None,
+        move_names: Vec::new(),
         assembly_dir: None,
     };
     req.build_dotnet_snippet()
