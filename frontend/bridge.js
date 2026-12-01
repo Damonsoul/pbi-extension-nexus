@@ -1589,6 +1589,13 @@ async function browse_folder() {
                     }
                 });
             });
+            ev.listen("chat-auto-title", e => {
+                const p = e.payload || {};
+                // 后端已把标题落盘 record.json；前端只更新本地状态与历史抽屉。
+                if (p.conv_id && p.title && typeof window._nexus_autoTitle === "function") {
+                    window._nexus_autoTitle(p.conv_id, p.title);
+                }
+            });
             ev.listen("chat-compact-progress", e => {
                 const p = e.payload || {};
                 if (typeof updateCompactProgress === "function") updateCompactProgress(p);
@@ -1728,6 +1735,16 @@ async function browse_folder() {
         const autoCompact = await _maybeAutoCompact(sid, user_msg || "");
         const res = await _runChatStream(sid, user_msg || "", attachments, image_understand || "model", !!enable_search);
         await _appendStreamTurns(sid, user_msg || "", res, false);
+        // 首条消息成功后由后端 AI 生成会话标题（Python evaluate_js 同款行为）。
+        // 后端判定触发条件（首条 / 非斜杠命令 / 标题仍为默认值），失败静默；
+        // fire-and-forget，不阻塞本轮响应返回。
+        if (res && res.success !== false && (res.content || _streamSegments.length)) {
+            ti("conv_auto_title", {
+                conv_id: sid,
+                user_msg: user_msg || "",
+                assistant_content: (res && res.content) || "",
+            }).catch(() => {});
+        }
         // Python 返回形状：{"success": true, "segments_count": N}；前端 chat.js
         // 依赖 segments_count 判断「成功但空响应」。Rust 只返回 full content，
         // 这里用是否产生过 chat-delta 推断段数。

@@ -30,6 +30,7 @@ pub mod remote;
 pub mod skills;
 pub mod sync;
 pub mod time_intelligence;
+pub mod title_gen;
 pub mod token_usage;
 pub mod tom_write;
 pub mod tool_display;

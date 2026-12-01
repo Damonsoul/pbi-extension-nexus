@@ -758,21 +758,48 @@ function nexusHandleSendFailure(failText, text, attachments, sessionId) {
         '<div class="nexus-error-card" data-error="1">' +
         '<div class="nexus-error-text">' + nexusEscapeHtml(failText).replace(/\n/g, '<br>') + '</div>' +
         '<div class="nexus-error-actions">' +
-        '<button class="btn btn-sm btn-outline-primary" onclick="retryLastMessage()">Retry</button>' +
-        '<button class="btn btn-sm btn-outline-secondary" onclick="dismissLastError()">Close</button>' +
+        '<button class="btn btn-sm btn-outline-primary" data-nexus-error-action="retry">Retry</button>' +
+        '<button class="btn btn-sm btn-outline-secondary" data-nexus-error-action="dismiss">Close</button>' +
         '</div></div>';
     try {
         // Render as a complete html content block. shinychat renders "html"
-        // segments through its hast->React pipeline (trusted), so inline
-        // onclick attributes on the Retry/Close buttons stay clickable.
-        // (The streaming sendChunk API only takes (content, contentType);
-        // passing a role/type/payload triple would corrupt the stream state.)
+        // segments through hast->React, where inline onclick attributes become
+        // inert string props (React never executes string event handlers), so
+        // the buttons must use data-* actions picked up by the delegated
+        // listener registered in nexusInitErrorCardActions() below.
         window.ShinyChatBridge.sendMessage('assistant', card, 'html');
     } catch (e) {
         console.error('Error rendering the failure card:', e);
     }
     nexusRestoreDraft(text, attachments);
 }
+
+/**
+ * 失败卡片按钮的事件委托。卡片本身经 shinychat 的 hast->React 管道渲染，
+ * inline onclick 会被转成字符串值 prop 而永不触发，因此这里在 document 上
+ * 委托捕获 data-nexus-error-action 点击（一次性注册，重复调用安全）。
+ */
+function nexusInitErrorCardActions() {
+    if (window.__nx_error_actions_bound) return;
+    window.__nx_error_actions_bound = true;
+    document.addEventListener('click', function (ev) {
+        var target = ev.target;
+        if (!(target && target.closest)) return;
+        var btn = target.closest('[data-nexus-error-action]');
+        if (!btn) return;
+        // 卡片可能被 React 重渲染替换节点，只认 .nexus-error-card 内的按钮。
+        if (!btn.closest('.nexus-error-card')) return;
+        var action = btn.getAttribute('data-nexus-error-action');
+        if (action === 'retry') {
+            ev.preventDefault();
+            if (typeof window.retryLastMessage === 'function') window.retryLastMessage();
+        } else if (action === 'dismiss') {
+            ev.preventDefault();
+            if (typeof window.dismissLastError === 'function') window.dismissLastError();
+        }
+    });
+}
+nexusInitErrorCardActions();
 
 window.retryLastMessage = function () {
     var p = window.__nx_retry_payload;

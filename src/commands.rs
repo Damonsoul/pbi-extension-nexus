@@ -10,7 +10,8 @@ use crate::core::{
     agent_tools, agnes, backup, chat_core, config as cfgmod, dax_functions, daxlib_meta,
     error_hints, field_params, history, html_charts, html_charts_full, local_lib, logging,
     model_ops, pbi_ports, pbip, pricing, prompts, providers, remote, skills, sync as syncmod,
-    time_intelligence, token_usage, tom_write, tool_display, tool_registry, web_search, xmla,
+    time_intelligence, title_gen, token_usage, tom_write, tool_display, tool_registry,
+    web_search, xmla,
 };
 use crate::state::AppState;
 use tauri_plugin_opener::OpenerExt;
@@ -252,6 +253,177 @@ pub fn conv_save_usage(id: String, usage: Value) -> Result<Value, String> {
 pub fn conv_save_record(id: String, record: Value) -> Result<Value, String> {
     history::save_record(&id, record)?;
     Ok(json!({"success": true}))
+}
+
+/// 首条消息后由 AI 自动生成会话标题（移植 Python `_auto_generate_title`）。
+///
+/// Python 版在 chat_stream_v2 首轮成功后用激活模型发一次辅助调用生成标题，
+/// 落盘并 evaluate_js 推送 `window._nexus_autoTitle(conv_id, title)`。Rust 迁移期
+/// 丢失该环节导致会话一直显示「新对话」。这里作为独立命令实现：
+/// - 前端（bridge.js chat_stream_v2）在首轮成功后调用，传入用户消息与回复文本；
+/// - 后端判定触发条件（首条消息 / 非斜杠命令 / 标题仍是默认值）；
+/// - 用激活模型配置发起一次非流式辅助调用（用量计入会话 aux 统计）；
+/// - rename 落盘 record.json，并 emit "chat-auto-title" 让前端刷新标题。
+///
+/// 失败一律静默返回 ok=false（标题生成是锦上添花，不应打断对话主流程）。
+#[tauri::command]
+pub async fn conv_auto_title(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    conv_id: String,
+    user_msg: String,
+    assistant_content: String,
+) -> Result<Value, String> {
+    // 触发条件判定 + 当前标题读取（会话不存在也静默放弃）。
+    let (should, current_title) = match history::get_conversation(&conv_id)? {
+        Some(rec) => {
+            let user_turn_count = rec
+                .get("root")
+                .and_then(|r| r.get("turns"))
+                .and_then(|t| t.as_array())
+                .map(|a| a.iter().filter(|t| t.get("role").and_then(Value::as_str) == Some("user")).count())
+                .unwrap_or(0);
+            let title = rec
+                .get("meta")
+                .and_then(|m| m.get("title"))
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            (
+                title_gen::should_generate(&user_msg, user_turn_count, &title),
+                title,
+            )
+        }
+        None => (false, String::new()),
+    };
+    if !should {
+        return Ok(json!({"success": true, "generated": false}));
+    }
+
+    // 激活模型配置：与前端 profileFromCfg 相同的回退顺序。
+    let cfg = state.snapshot_config();
+    let profiles = cfg
+        .get("model_profiles")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let active_id = cfg.get("active_profile_id").and_then(Value::as_str);
+    let profile = profiles
+        .iter()
+        .find(|p| p.get("id").and_then(Value::as_str) == active_id)
+        .or_else(|| profiles.first())
+        .cloned()
+        .or_else(|| {
+            // 顶层裸配置兜底（与 profileFromCfg 的无 profile 分支一致）
+            Some(json!({
+                "provider": cfg.get("provider").unwrap_or(&json!("deepseek")),
+                "api_key": cfg.get("api_key").unwrap_or(&json!("")),
+                "api_base": cfg.get("api_base").unwrap_or(&json!("")),
+                "model_name": cfg.get("model_name").unwrap_or(&json!("deepseek-v4-flash")),
+            }))
+        })
+        .unwrap_or_default();
+    let api_base = profile
+        .get("api_base")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .trim_end_matches('/')
+        .to_string();
+    let api_key = profile
+        .get("api_key")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let model = profile
+        .get("model_name")
+        .and_then(Value::as_str)
+        .unwrap_or("deepseek-v4-flash")
+        .to_string();
+    if api_base.is_empty() {
+        return Ok(json!({"success": true, "generated": false, "reason": "no_api_base"}));
+    }
+
+    let pbi_name = state
+        .pbi
+        .lock()
+        .ok()
+        .and_then(|p| p.clone())
+        .map(|p| title_gen::pbi_name_from_state(&p))
+        .unwrap_or_default();
+
+    // 一次非流式辅助调用（stream=false）：标题只需完整文本。
+    let body = json!({
+        "model": model,
+        "stream": false,
+        "temperature": 0.3,
+        "messages": [
+            {"role": "system", "content": title_gen::title_system_prompt(&pbi_name)},
+            {"role": "user", "content": title_gen::title_user_prompt(&user_msg, &assistant_content)},
+        ],
+    });
+    let url = format!("{api_base}/chat/completions");
+    let resp = match state
+        .http
+        .post(&url)
+        .header("Authorization", format!("Bearer {api_key}"))
+        .json(&body)
+        .send()
+        .await
+    {
+        Ok(r) => r,
+        Err(e) => return Ok(json!({"success": true, "generated": false, "reason": format!("request: {e}")})),
+    };
+    if !resp.status().is_success() {
+        return Ok(json!({"success": true, "generated": false, "reason": "http_status"}));
+    }
+    let payload: Value = match resp.json().await {
+        Ok(v) => v,
+        Err(e) => return Ok(json!({"success": true, "generated": false, "reason": format!("json: {e}")})),
+    };
+    let raw = payload
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let title = title_gen::finalize_title(raw, &pbi_name);
+    if title.is_empty() || title == current_title {
+        return Ok(json!({"success": true, "generated": false}));
+    }
+
+    // 辅助调用用量计入会话 aux 统计（Python `_account_aux_usage`）。
+    let usage_in = payload
+        .get("usage")
+        .and_then(|u| u.get("prompt_tokens"))
+        .and_then(Value::as_i64);
+    let usage_out = payload
+        .get("usage")
+        .and_then(|u| u.get("completion_tokens"))
+        .and_then(Value::as_i64);
+    if let (Some(i), Some(o)) = (usage_in, usage_out) {
+        if let Ok(mut map) = state.token_usage.lock() {
+            let usage = map
+                .entry(conv_id.clone())
+                .or_insert_with(|| token_usage::load(&conv_id));
+            let ai = usage.get("auxInput").and_then(Value::as_i64).unwrap_or(0) + i;
+            let ao = usage.get("auxOutput").and_then(Value::as_i64).unwrap_or(0) + o;
+            usage["auxInput"] = json!(ai);
+            usage["auxOutput"] = json!(ao);
+            let _ = history::save_token_usage(&conv_id, usage.clone());
+        }
+    }
+
+    // 落盘 + 推送（前端 window._nexus_autoTitle 由事件桥转发 chat-auto-title）。
+    if history::rename_conversation(&conv_id, &title).is_err() {
+        return Ok(json!({"success": true, "generated": false, "reason": "rename_failed"}));
+    }
+    let _ = app.emit(
+        "chat-auto-title",
+        json!({"conv_id": conv_id, "title": title}),
+    );
+    Ok(json!({"success": true, "generated": true, "title": title}))
 }
 
 // ---------------------------------------------------------------------------

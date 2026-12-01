@@ -193,6 +193,7 @@ pub fn run() {
             commands::conv_save,
             commands::conv_save_usage,
             commands::conv_save_record,
+            commands::conv_auto_title,
             // 对话流
             commands::chat_stream,
             commands::chat_stop,
