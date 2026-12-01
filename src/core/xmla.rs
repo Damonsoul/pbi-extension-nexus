@@ -269,6 +269,67 @@ pub(crate) fn truncate_text(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
+/// 清理 PowerShell CLIXML stderr：`#< CLIXML` 头、`_x00XX_` 转义（ANSI 颜色码
+/// 与换行都被编码成这种形式）与多余空行。不清理的话用户看到的错误摘要全是
+/// `_x001B_[31;1m` 这类乱码（拖动度量值报错弹窗即是）。
+pub(crate) fn clean_clixml(s: &str) -> String {
+    let mut out = s
+        .replace("\r\n", "\n")
+        .lines()
+        .filter(|l| !l.trim().eq_ignore_ascii_case("#< CLIXML"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // _x00XX_ → 对应字符（XX 为两位十六进制）。
+    let bytes = out.as_bytes().to_vec();
+    let mut rebuilt: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        // 模式：_ x 0 0 H H _
+        if i + 7 < bytes.len()
+            && bytes[i] == b'_'
+            && bytes[i + 1] == b'x'
+            && bytes[i + 2] == b'0'
+            && bytes[i + 3] == b'0'
+            && bytes[i + 6] == b'_'
+            && bytes[i + 4].is_ascii_hexdigit()
+            && bytes[i + 5].is_ascii_hexdigit()
+        {
+            let hex = std::str::from_utf8(&bytes[i + 4..i + 6]).unwrap_or("20");
+            if let Ok(v) = u8::from_str_radix(hex, 16) {
+                // ANSI 转义序列（ESC 后跟 [ ... 字母）整段丢弃。
+                if v == 0x1B {
+                    i += 7;
+                    while i < bytes.len()
+                        && !(bytes[i].is_ascii_uppercase() || bytes[i] == b'm')
+                    {
+                        i += 1;
+                    }
+                    if i < bytes.len() {
+                        i += 1; // 吃掉结尾字母（m/A/K 等）
+                    }
+                    continue;
+                }
+                rebuilt.push(v);
+                i += 7;
+                continue;
+            }
+        }
+        rebuilt.push(bytes[i]);
+        i += 1;
+    }
+    out = String::from_utf8_lossy(&rebuilt).to_string();
+    // 折叠连续空行，截断整体长度。
+    let mut lines: Vec<&str> = Vec::new();
+    for l in out.lines() {
+        let t = l.trim_end();
+        if t.is_empty() && lines.last().map(|p: &&str| p.is_empty()).unwrap_or(false) {
+            continue;
+        }
+        lines.push(t);
+    }
+    truncate_text(lines.join("\n").trim(), 500)
+}
+
 /// 标准 base64 编码（无外部 crate 依赖）。
 pub(crate) fn base64_encode(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -394,14 +455,14 @@ pub(crate) fn parse_powershell_json(stdout: &str, stderr: &str) -> Result<Value,
     if trimmed.is_empty() {
         return Err(format!(
             "PowerShell 未返回任何输出；stderr 摘要：{}",
-            truncate_text(stderr.trim(), 500)
+            clean_clixml(stderr)
         ));
     }
     serde_json::from_str::<Value>(trimmed).map_err(|e| {
         format!(
             "PowerShell 输出不是合法 JSON：{e}；stdout 摘要：{}；stderr 摘要：{}",
             truncate_text(trimmed, 400),
-            truncate_text(stderr.trim(), 400)
+            clean_clixml(stderr)
         )
     })
 }
@@ -1057,6 +1118,23 @@ pub async fn model_tree_via_adomd(port: u16, catalog: &str) -> Result<Value, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clixml_stderr_is_cleaned_to_readable_text() {
+        // 用户拖动度量值到文件夹时实际看到的 stderr（颜色码 + 换行均被 CLIXML 编码）。
+        let raw = "#< CLIXML\r\n<Objs Version=\"1.1.0.1\" xmlns=\"http://schemas.microsoft.com/powershell/2004/04\">\
+<S S=\"Error\">_x001B_[31;1mJoin-Path:_x001B_[0m _x000D__x000A_</S>\
+<S S=\"Error\">_x001B_[36;1mLine |_x001B_[0m_x000D__x000A_</S></Objs>";
+        let cleaned = clean_clixml(raw);
+        assert!(!cleaned.contains("_x001B_"), "仍含 CLIXML 转义: {cleaned}");
+        assert!(!cleaned.contains("CLIXML"), "仍含 CLIXML 头: {cleaned}");
+        assert!(cleaned.contains("Join-Path"), "应保留错误正文: {cleaned}");
+        assert!(cleaned.contains("Line |"), "应保留行号正文: {cleaned}");
+        // _x000D__x000A_（CR/LF）被还原成换行。
+        assert!(cleaned.contains('\n'));
+        // 非 CLIXML 文本原样保留。
+        assert_eq!(clean_clixml("plain message"), "plain message");
+    }
 
     #[test]
     fn escaping_and_row_parsing() {

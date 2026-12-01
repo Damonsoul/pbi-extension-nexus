@@ -114,3 +114,35 @@ test('nexusApplyLang toggles document lang and persists selection', () => {
   assert.equal(d.documentElement.lang, 'en');
   assert.equal(persisted.nexus_ui_lang, 'en');
 });
+
+test('聊天页文案已进词典（英文源 → 中文）', () => {
+  const w = load(doc());
+  const cases = {
+    'New chat': '新建对话',
+    'Hi! I am the Nexus AI assistant': '你好！我是 Nexus AI 助手',
+    'I can help you manage Power BI models, write DAX formulas, analyze data and more.': '我可以帮你管理 Power BI 模型、编写 DAX 公式、分析数据等。',
+    'Analyze the current model': '分析当前模型',
+    'Get and analyze the model structure': '获取并分析模型结构',
+    'Optimize DAX formulas': '优化 DAX 公式',
+    'Improve measure performance': '提升度量值性能',
+    'Generate a data analysis report': '生成数据分析报告',
+    'Create a data analysis report': '创建数据分析报告',
+    'Clear history': '清理历史',
+  };
+  for (const [en, zh] of Object.entries(cases)) {
+    assert.equal(w.nexusT(en), zh, `缺少/错误翻译: ${en}`);
+  }
+});
+
+test('聊天欢迎卡片不被 shouldSkip 跳过，而真实消息内容仍跳过', () => {
+  // 用 stub 模拟 closest() 选择器匹配
+  const node = textNode('New chat');
+  node.parentElement = { tagName: 'DIV', closest: sel => sel.includes('.nexus-suggestion-title') ? {} : null };
+  const msg = textNode('Hello, this is the assistant reply');
+  msg.parentElement = { tagName: 'DIV', closest: sel => sel.includes('shiny-chat-container') ? {} : null };
+  const d = walkerDoc([node, msg]);
+  const w = load(d);
+  w.nexusApplyLang('zh');
+  assert.equal(node.nodeValue, '新建对话', '欢迎卡片应被翻译');
+  assert.equal(msg.nodeValue, 'Hello, this is the assistant reply', '真实消息不应被翻译');
+});

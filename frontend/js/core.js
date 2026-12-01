@@ -128,20 +128,12 @@ function showPage(pageId) {
                         if (window.ShinyChatBridge && !window.ShinyChatBridge._greetingSent) {
                             // 自定义预设问题卡片：整张卡片可点击 → 填入输入框（不自动提交）。
                             // 点击逻辑在 chat.js 的 document 委托监听中处理（.nexus-suggestion-item + data-fill）。
-                            var greetingHtml =
-                                '<h4>👋 Hi! I am the Nexus AI assistant</h4>\n' +
-                                '<p>I can help you manage Power BI models, write DAX formulas, analyze data and more.</p>\n' +
-                                '<ul class="nexus-suggestion-list">\n' +
-                                '<li class="nexus-suggestion-item" data-fill="Analyze the current model">' +
-                                '<div class="nexus-suggestion-title">Analyze the current model</div>' +
-                                '<div class="nexus-suggestion-body">Get and analyze the model structure</div></li>\n' +
-                                '<li class="nexus-suggestion-item" data-fill="Optimize DAX formulas">' +
-                                '<div class="nexus-suggestion-title">Optimize DAX formulas</div>' +
-                                '<div class="nexus-suggestion-body">Improve measure performance</div></li>\n' +
-                                '<li class="nexus-suggestion-item" data-fill="Generate a data analysis report">' +
-                                '<div class="nexus-suggestion-title">Generate a data analysis report</div>' +
-                                '<div class="nexus-suggestion-body">Create a data analysis report</div></li>\n' +
-                                '</ul>';
+                            // 欢迎语按当前界面语言生成（nexusGreetingHtml 定义在 chat.js；
+                            // 未加载时回退到同结构的英文源）。
+                            var greetingHtml = (typeof window.nexusGreetingHtml === 'function')
+                                ? window.nexusGreetingHtml()
+                                : ('<h4>👋 Hi! I am the Nexus AI assistant</h4>\n' +
+                                   '<p>I can help you manage Power BI models, write DAX formulas, analyze data and more.</p>');
                             window.ShinyChatBridge.sendGreeting(greetingHtml, false);
 
                             // Send preset slash commands（首次挂载也确保注册）

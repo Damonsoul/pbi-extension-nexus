@@ -86,6 +86,30 @@ function nexusGreetingHtml() {
         '<div class="nexus-suggestion-body">' + t('Create a data analysis report') + '</div></li>\n' +
         '</ul>';
 }
+// core.js 在 React 挂载后也会发欢迎语，需要访问同一个生成函数。
+window.nexusGreetingHtml = nexusGreetingHtml;
+
+// 切换界面语言后，若当前聊天还是空白（只有欢迎语），重发一次以套用新语言。
+window.addEventListener('nexus:langchange', function () {
+    try {
+        // 会话标题（New chat 是界面文案）
+        var titleEl = document.getElementById('chat-current-title');
+        if (titleEl && currentSessionTitle) {
+            titleEl.innerText = (currentSessionTitle === 'New chat' && typeof window.nexusT === 'function')
+                ? (window.nexusT('New chat') || currentSessionTitle)
+                : currentSessionTitle;
+        }
+        if (!window.ShinyChatBridge || typeof window.ShinyChatBridge.sendGreeting !== 'function') return;
+        if (typeof chatSessions !== 'undefined' && Array.isArray(chatSessions)) {
+            var active = chatSessions.find(function (s) { return s && s.id === currentSessionId; });
+            var turns = active && (active.turns || active.messages);
+            if (turns && turns.length) return; // 已有对话内容，不动
+        }
+        if (window.ShinyChatBridge._greetingSent) {
+            window.ShinyChatBridge.sendGreeting(nexusGreetingHtml(), false);
+        }
+    } catch (e) { /* 语言切换重绘失败不影响主流程 */ }
+});
 
 var _nexusChatSessionsLoading = false;
 async function loadChatSessions() {
@@ -201,7 +225,7 @@ function createNewSession() {
                 // 显示欢迎语（延迟等 clearMessages 在 React 中完成）
                 if (window.ShinyChatBridge) {
                     setTimeout(function() {
-                        window.ShinyChatBridge.sendGreeting(DEFAULT_GREETING_HTML, false);
+                        window.ShinyChatBridge.sendGreeting(nexusGreetingHtml(), false);
                     }, 300);
                 }
             }
@@ -327,7 +351,12 @@ async function switchSession(id, needRender) {
     currentSessionTitle = session ? session.title : 'New chat';
 
     var titleEl = document.getElementById('chat-current-title');
-    if (titleEl) titleEl.innerText = currentSessionTitle;
+    // 「New chat」是默认新会话标题，属于界面文案而非用户内容，按当前语言显示；
+    // 其它标题是用户/自动生成的内容，原样展示不翻译。
+    var shownTitle = (currentSessionTitle === 'New chat' && typeof window.nexusT === 'function')
+        ? (window.nexusT('New chat') || currentSessionTitle)
+        : currentSessionTitle;
+    if (titleEl) titleEl.innerText = shownTitle;
 
     if (needRender) {
         refreshHistoryDrawer();
@@ -436,7 +465,7 @@ async function loadConversation(id) {
                     // Empty conversation — clear and show greeting
                     window.ShinyChatBridge.clearMessages(true);
                     window.ShinyChatBridge.sendClearGreeting();
-                    window.ShinyChatBridge.sendGreeting(DEFAULT_GREETING_HTML, false);
+                    window.ShinyChatBridge.sendGreeting(nexusGreetingHtml(), false);
                 }
             }
 
@@ -449,7 +478,7 @@ async function loadConversation(id) {
             // switch_conversation 失败：显示 greeting 避免空白
             if (window.ShinyChatBridge) {
                 window.ShinyChatBridge.clearMessages(true);
-                window.ShinyChatBridge.sendGreeting(DEFAULT_GREETING_HTML, false);
+                window.ShinyChatBridge.sendGreeting(nexusGreetingHtml(), false);
             }
         }
     } catch (e) {
@@ -457,7 +486,7 @@ async function loadConversation(id) {
         // 异常时也显示 greeting
         if (window.ShinyChatBridge) {
             window.ShinyChatBridge.clearMessages(true);
-            window.ShinyChatBridge.sendGreeting(DEFAULT_GREETING_HTML, false);
+            window.ShinyChatBridge.sendGreeting(nexusGreetingHtml(), false);
         }
     }
 }
@@ -1013,7 +1042,7 @@ window._nexus_slashCommand = async function(command, userText) {
         // Also reset greeting so it reappears
         if (window.ShinyChatBridge) {
             setTimeout(function() {
-                window.ShinyChatBridge.sendGreeting(DEFAULT_GREETING_HTML, false);
+                window.ShinyChatBridge.sendGreeting(nexusGreetingHtml(), false);
             }, 300);
         }
     }

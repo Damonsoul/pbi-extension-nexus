@@ -97,6 +97,9 @@
             "Improve measure performance": "提升度量值性能",
             "Generate a data analysis report": "生成数据分析报告",
             "Create a data analysis report": "创建数据分析报告",
+            // 聊天页顶部栏（index.html 源文本小写 h 的 Clear history）
+            "Clear history": "清理历史",
+            "Agnes Image": "Agnes 图片理解",
             "附件": "Attachments", "输入需求... (Shift+Enter 换行)": "Ask anything… (Shift+Enter for new line)",
             "AI 可能会产生错误，请核对重要信息。": "AI can make mistakes. Please verify important information.",
             "AI 可能产生错误，请核对重要信息": "AI can make mistakes. Please verify important information",

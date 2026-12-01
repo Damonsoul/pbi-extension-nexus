@@ -759,10 +759,10 @@ pub async fn set_measures_folder_apply(
         return Err("没有可移动的度量值（需与目标表一致）".to_string());
     }
 
-    // 首选 HTTP XMLA。本机 Power BI Desktop 通常不开放该端点，失败后必须
-    // 降级到 PowerShell + TOM/CLR（与 Python 原版 tom_handler 同路径）。
-    // 拖拽只带 {table, name}，无法安全构造 TMSL（Alter 会清空未给出的字段），
-    // 此时跳过 XMLA 直接走 TOM —— TOM 只改 DisplayFolder，不动其它属性。
+    // 拖拽只带 {table, name}，无法安全构造 TMSL（Alter 是整对象替换，会清空
+    // 未给出的表达式/格式/描述）。此时优先走 PowerShell + TOM/CLR —— 与
+    // Python 原版 tom_handler.set_measures_folder 完全同路径，只改 DisplayFolder。
+    // 仅当调用方提供了完整字段（能安全生成 TMSL）时才尝试 HTTP XMLA。
     let http_result = match set_measures_folder_tmsl(catalog, measures, target_table, target_folder)
     {
         Ok(ops) => apply_tmsl_batch(port, catalog, "设置度量值文件夹", &ops)
@@ -795,17 +795,16 @@ pub async fn set_measures_folder_apply(
             .await
             {
                 Ok(v) => Ok(v),
-                Err(tom_err) => {
-                    let head = if http_msg.is_empty() {
-                        String::new()
+                Err(tom_err) => Ok(json!({
+                    "success": false,
+                    // 字段不全时本来就没有 HTTP 尝试（http_msg 为空），不要凭空
+                    // 加一句 “XMLA 失败”，让用户只看到真正的 TOM 错误。
+                    "msg": if http_msg.is_empty() {
+                        format!("移动度量值到文件夹失败：{tom_err}")
                     } else {
-                        format!("{http_msg}；")
-                    };
-                    Ok(json!({
-                        "success": false,
-                        "msg": format!("移动度量值到文件夹失败：{head}TOM/CLR 也失败：{tom_err}")
-                    }))
-                }
+                        format!("移动度量值到文件夹失败：{http_msg}；TOM/CLR 也失败：{tom_err}")
+                    }
+                })),
             }
         }
     }

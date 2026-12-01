@@ -13,7 +13,7 @@
 //! PBIP 离线度量管理作为替代方案。
 
 use crate::core::paths;
-use crate::core::xmla::{parse_powershell_json, run_powershell, truncate_text};
+use crate::core::xmla::{parse_powershell_json, run_powershell};
 use reqwest::header::CONTENT_TYPE;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -242,6 +242,50 @@ pub async fn is_available(port: u16) -> Result<bool, String> {
     Ok(post_xmla(port, &discover_body("DBSCHEMA_CATALOG", ""))
         .await
         .is_ok())
+}
+
+/// 本地 Power BI Desktop 的端口是 **MSOLAP TCP** 端点，从不提供 HTTP XMLA。
+/// 每条写入前都先打一次注定失败的 HTTP 请求会把错误信息淹在
+/// “连接 XMLA 失败”里，也浪费一次 60s 超时。这里先做一次 200ms 内的
+/// 连通性探测并缓存结果，只有确认存在 HTTP 服务时才走 TMSL。
+static HTTP_XMLA_PORTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u16, bool>>> =
+    std::sync::OnceLock::new();
+
+fn http_xmla_cache() -> &'static std::sync::Mutex<std::collections::HashMap<u16, bool>> {
+    HTTP_XMLA_PORTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// 快速判断某个端口是否有 HTTP XMLA 服务（而非 MSOLAP TCP）。
+/// 超时 300ms；结果按端口缓存，避免每次写入都探测。
+async fn http_xmla_reachable(port: u16) -> bool {
+    if let Ok(cache) = http_xmla_cache().lock() {
+        if let Some(v) = cache.get(&port) {
+            return *v;
+        }
+    }
+    let url = format!("http://127.0.0.1:{port}/xmla");
+    let client = match reqwest::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_millis(300))
+        .build()
+    {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+    // 只发一个空 SOAP 探测：HTTP 服务会回 4xx/5xx（仍是 HTTP）；TCP 服务会直接
+    // 断连或超时，两者可以区分。
+    let ok = client
+        .post(&url)
+        .header("Content-Type", "text/xml; charset=utf-8")
+        .header("SOAPAction", "\"urn:schemas-microsoft-com:xml-analysis:Discover\"")
+        .body(envelope(&discover_body("DBSCHEMA_CATALOG", "")))
+        .send()
+        .await
+        .is_ok();
+    if let Ok(mut cache) = http_xmla_cache().lock() {
+        cache.insert(port, ok);
+    }
+    ok
 }
 
 // ---------------------------------------------------------------------------
@@ -549,29 +593,43 @@ async fn tmsl_with_tom_fallback(
     action: TomMeasureAction,
     tmsl: &Value,
 ) -> Result<Value, String> {
-    match execute_tmsl(port, catalog, tmsl).await {
-        Ok(()) => Ok(ok_result(action.as_str(), catalog, table, name, tmsl)),
-        Err(http_err) => {
-            let result = TomMeasureRequest {
-                action,
-                port,
-                catalog,
-                table,
-                name,
-                expression: expr,
-                description: desc,
-                display_folder,
-                format_string,
-                move_names: Vec::new(),
-                assembly_dir: None,
-            }
-            .apply()
-            .await;
-            match result {
-                Ok(v) => Ok(v),
-                Err(tom_err) => Err(format!("{http_err}；TOM PowerShell 降级也失败：{tom_err}")),
-            }
+    // Power BI Desktop 只开 MSOLAP TCP，不提供 HTTP XMLA。先探测：确认没有
+    // HTTP 服务时直接走 TOM，避免把 “连接 XMLA 失败: error sending request”
+    // 这类噪音拼到用户可见的错误里（Python 版从来不打这条路径）。
+    let http_err = if http_xmla_reachable(port).await {
+        match execute_tmsl(port, catalog, tmsl).await {
+            Ok(()) => return Ok(ok_result(action.as_str(), catalog, table, name, tmsl)),
+            Err(e) => Some(e),
         }
+    } else {
+        None
+    };
+
+    let result = TomMeasureRequest {
+        action,
+        port,
+        catalog,
+        table,
+        name,
+        expression: expr,
+        description: desc,
+        display_folder,
+        format_string,
+        move_names: Vec::new(),
+        assembly_dir: None,
+    }
+    // 必须注入随包分发的 assets/lib：没有它 PowerShell 找不到 TOM 程序集，
+    // 会直接报 “未找到 Microsoft.AnalysisServices.Tabular 程序集”。
+    .with_bundled_assembly_dir()
+    .apply()
+    .await;
+    match result {
+        Ok(v) => Ok(v),
+        Err(tom_err) => Err(match http_err {
+            Some(e) => format!("{e}；TOM PowerShell 降级也失败：{tom_err}"),
+            // 没有 HTTP 端点时不要再把 “XMLA 失败” 写进错误，只报真正的 TOM 错误。
+            None => tom_err,
+        }),
     }
 }
 
@@ -733,29 +791,33 @@ $p = '__PAYLOAD__' | ConvertFrom-Json
 $asmDirs = @()
 if ($p.assemblyDir) { $asmDirs += $p.assemblyDir }
 # Rust 侧注入的 assets/lib 是首选；其余仅作开发/便携布局兜底。
-# 注意：Tauri GUI 进程的当前目录可能被系统回收（Get-Location 为空），
-# 所有路径拼接必须逐项 try/catch + 空值守卫，否则 $ErrorActionPreference='Stop'
-# 会让脚本在进入 TOM 逻辑前就以 CLIXML 错误退出。
+# 全部用 [IO.Path]::Combine 写字面量拼接，不用 Join-Path/Split-Path：
+# Tauri GUI 启动的 PowerShell 里 $PSScriptRoot 为空、Get-Location 可能失效，
+# 而 $ErrorActionPreference='Stop' 会让任何参数绑定失败直接终止脚本
+# （用户拖度量值到文件夹时看到的 CLIXML Join-Path 报错就源于此）。
+$sep = [IO.Path]::DirectorySeparatorChar
 try {
     $exe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
     if ($exe) {
-        $exeDir = Split-Path -Parent $exe
+        $exeDir = [IO.Path]::GetDirectoryName($exe)
         if ($exeDir) {
-            $asmDirs += (Join-Path $exeDir 'assets\lib')
-            $asmDirs += (Join-Path $exeDir 'lib')
-            $asmDirs += (Join-Path $exeDir '..\assets\lib')
+            $asmDirs += [IO.Path]::Combine($exeDir, 'assets', 'lib')
+            $asmDirs += [IO.Path]::Combine($exeDir, 'lib')
+            $asmDirs += [IO.Path]::Combine($exeDir, '..', 'assets', 'lib')
         }
     }
 } catch { }
 try {
-    $cwd = (Get-Location).Path
+    $cwd = [IO.Directory]::GetCurrentDirectory()
     if ($cwd) {
-        $asmDirs += (Join-Path $cwd 'assets\lib')
-        $asmDirs += (Join-Path $cwd 'lib')
+        if ([IO.Directory]::Exists($cwd)) {
+            $asmDirs += [IO.Path]::Combine($cwd, 'assets', 'lib')
+            $asmDirs += [IO.Path]::Combine($cwd, 'lib')
+        }
     }
 } catch { }
 try {
-    if ($PSScriptRoot) { $asmDirs += (Join-Path $PSScriptRoot 'assets\lib') }
+    if ($PSScriptRoot) { $asmDirs += [IO.Path]::Combine($PSScriptRoot, 'assets', 'lib') }
 } catch { }
 
 $dlls = @(
@@ -767,8 +829,8 @@ foreach ($d in $asmDirs) {
     if (-not $d) { continue }
     foreach ($dll in $dlls) {
         try {
-            $path = Join-Path $d $dll
-            if ($path -and (Test-Path -LiteralPath $path)) {
+            $path = [IO.Path]::Combine([string]$d, [string]$dll)
+            if ($path -and [IO.File]::Exists($path)) {
                 Add-Type -Path $path -ErrorAction Stop
             }
         } catch { }
@@ -779,7 +841,16 @@ foreach ($an in @('Microsoft.AnalysisServices.Core', 'Microsoft.AnalysisServices
 }
 $t = [Type]::GetType('Microsoft.AnalysisServices.Tabular.Server, Microsoft.AnalysisServices.Tabular')
 if (-not $t) {
-    [Console]::Out.Write((@{ success = $false; msg = '未找到 Microsoft.AnalysisServices.Tabular 程序集，请安装 AMO/TOM 或通过 assemblyDir 指定 DLL 目录。' } | ConvertTo-Json -Compress))
+    # 随包 DLL 是 .NET 8 编译：Windows PowerShell 5.1（.NET Framework）加载不了
+    # Core.dll（ReflectionTypeLoadException 被 Add-Type 吞掉）。给出可行动的提示。
+    $edition = $PSVersionTable.PSEdition
+    $ver = $PSVersionTable.PSVersion.ToString()
+    $hint = if ($edition -eq 'Desktop') {
+        '当前宿主是 Windows PowerShell 5.1（.NET Framework），无法加载 .NET 8 版 TOM 程序集；请安装 PowerShell 7 (pwsh) 并确保在 PATH 中。'
+    } else {
+        '未找到 Microsoft.AnalysisServices.Tabular 程序集；请检查 assets\lib 目录或通过 assemblyDir 指定 DLL 目录。'
+    }
+    [Console]::Out.Write((@{ success = $false; msg = "加载 TOM 程序集失败（$edition $ver）：$hint" } | ConvertTo-Json -Compress))
     exit 0
 }
 
@@ -971,7 +1042,7 @@ impl<'a> TomMeasureRequest<'a> {
         let value = parse_powershell_json(&stdout, &stderr).map_err(|e| {
             write_error(
                 self.action.label(),
-                &format!("{e}；stderr 摘要：{}", truncate_text(stderr.trim(), 300)),
+                &format!("{e}；stderr 摘要：{}", crate::core::xmla::clean_clixml(&stderr)),
             )
         })?;
         if value.get("success").and_then(Value::as_bool) == Some(true) {
