@@ -733,19 +733,30 @@ $p = '__PAYLOAD__' | ConvertFrom-Json
 $asmDirs = @()
 if ($p.assemblyDir) { $asmDirs += $p.assemblyDir }
 # Rust 侧注入的 assets/lib 是首选；其余仅作开发/便携布局兜底。
+# 注意：Tauri GUI 进程的当前目录可能被系统回收（Get-Location 为空），
+# 所有路径拼接必须逐项 try/catch + 空值守卫，否则 $ErrorActionPreference='Stop'
+# 会让脚本在进入 TOM 逻辑前就以 CLIXML 错误退出。
 try {
     $exe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
     if ($exe) {
         $exeDir = Split-Path -Parent $exe
-        # 打包后 DLL 随 assets 资源落到 <exe>/assets/lib；开发期在 <exe>/lib 或工程 assets/lib。
-        $asmDirs += (Join-Path $exeDir 'assets\lib')
-        $asmDirs += (Join-Path $exeDir 'lib')
-        $asmDirs += (Join-Path $exeDir '..\assets\lib')
+        if ($exeDir) {
+            $asmDirs += (Join-Path $exeDir 'assets\lib')
+            $asmDirs += (Join-Path $exeDir 'lib')
+            $asmDirs += (Join-Path $exeDir '..\assets\lib')
+        }
     }
 } catch { }
-$asmDirs += (Join-Path (Get-Location).Path 'assets\lib')
-$asmDirs += (Join-Path (Get-Location).Path 'lib')
-$asmDirs += (Join-Path $PSScriptRoot 'assets\lib')
+try {
+    $cwd = (Get-Location).Path
+    if ($cwd) {
+        $asmDirs += (Join-Path $cwd 'assets\lib')
+        $asmDirs += (Join-Path $cwd 'lib')
+    }
+} catch { }
+try {
+    if ($PSScriptRoot) { $asmDirs += (Join-Path $PSScriptRoot 'assets\lib') }
+} catch { }
 
 $dlls = @(
     'Microsoft.AnalysisServices.Core.dll',
@@ -755,10 +766,12 @@ $dlls = @(
 foreach ($d in $asmDirs) {
     if (-not $d) { continue }
     foreach ($dll in $dlls) {
-        $path = Join-Path $d $dll
-        if (Test-Path -LiteralPath $path) {
-            try { Add-Type -Path $path -ErrorAction Stop } catch { }
-        }
+        try {
+            $path = Join-Path $d $dll
+            if ($path -and (Test-Path -LiteralPath $path)) {
+                Add-Type -Path $path -ErrorAction Stop
+            }
+        } catch { }
     }
 }
 foreach ($an in @('Microsoft.AnalysisServices.Core', 'Microsoft.AnalysisServices.Tabular', 'Microsoft.AnalysisServices.Tabular.Json')) {
@@ -1450,6 +1463,22 @@ mod tests {
             .unwrap();
         assert!(del.contains("table.Measures.Remove(m)"));
         assert!(!del.contains("Expression ="));
+    }
+
+    #[test]
+    fn tom_powershell_script_guards_all_join_path_inputs() {
+        // 回归：Tauri GUI 启动的 PowerShell 有时 Get-Location / MainModule 为空。
+        // $ErrorActionPreference='Stop' 下未守卫的 Join-Path 会让脚本在进入 TOM
+        // 之前就以 CLIXML 错误退出（用户拖度量值到文件夹时遇到）。
+        let script = req(TomMeasureAction::MoveFolder)
+            .build_powershell_tom_script()
+            .unwrap();
+        // 每一处 Join-Path 都不允许直接拿未判空的表达式当 -Path。
+        assert!(!script.contains("Join-Path (Get-Location).Path"));
+        assert!(script.contains("if ($cwd)"));
+        assert!(script.contains("if ($PSScriptRoot)"));
+        assert!(script.contains("if ($exeDir)"));
+        assert!(script.contains("'movefolder'"));
     }
 
     #[test]

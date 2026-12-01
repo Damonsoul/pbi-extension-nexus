@@ -61,15 +61,19 @@
     });
   }
 
+  function t(text) {
+    return (typeof window.nexusT === 'function') ? window.nexusT(text) : text;
+  }
+
   function cardHtml(f) {
-    const newBadge = f.isNew ? '<span class="badge bg-success ms-1">New</span>' : '';
+    const newBadge = f.isNew ? '<span class="badge bg-success ms-1">' + escapeHtml(t('New')) + '</span>' : '';
     // 示例：优先使用多示例数组 f.examples，否则回退单示例 f.example
     const examples = (f.examples && f.examples.length)
       ? f.examples
       : (f.example ? [{ code: f.example, tryit: f.tryit, runnable: f.runnable }] : []);
     let example = '';
     if (examples.length) {
-      example = '<div class="mt-2"><span class="small text-muted fw-bold">Usage examples</span>';
+      example = '<div class="mt-2"><span class="small text-muted fw-bold">' + escapeHtml(t('Usage examples')) + '</span>';
       examples.forEach(function (ex, idx) {
         const code = ex.code || '';
         const exampleText = (typeof window.formatDaxExample === 'function')
@@ -79,15 +83,15 @@
         const showTry = (ex.runnable !== false) && (/EVALUATE/i.test(code) || !!ex.tryit);
         const tryBtn = showTry
           ? '<button class="btn btn-outline-secondary py-0 px-2" data-try-code="' + escapeAttr(code) + '" ' +
-            'title="Try this example on the DAX query page">' +
-            '<i class="bi bi-play-fill"></i> Try it</button>'
+            'title="' + escapeAttr(t('Try this example on the DAX query page')) + '">' +
+            '<i class="bi bi-play-fill"></i> ' + escapeHtml(t('Try it')) + '</button>'
           : '';
         example += '<div class="mt-2">' +
-          (examples.length > 1 ? 'Example ' + (idx + 1) + '</div>' : '') +
+          (examples.length > 1 ? escapeHtml(t('Example')) + ' ' + (idx + 1) + '</div>' : '') +
           '<div class="d-flex justify-content-end mb-1">' +
             '<div class="btn-group btn-group-sm">' + tryBtn +
               '<button class="btn btn-outline-secondary py-0 px-2" data-copy="' + escapeAttr(code) + '">' +
-                '<i class="bi bi-clipboard"></i> Copy</button>' +
+                '<i class="bi bi-clipboard"></i> ' + escapeHtml(t('Copy')) + '</button>' +
             '</div>' +
           '</div>' +
           '<pre class="bg-light border rounded p-2 mb-0 dax-hl-light" style="white-space:pre-wrap;font-size:0.85rem;overflow-x:auto;">' +
@@ -129,7 +133,7 @@
     const container = document.getElementById('daxref-list');
     if (!container) return;
     if (!list.length) {
-      container.innerHTML = '<div class="text-muted">No matching functions.</div>';
+      container.innerHTML = '<div class="text-muted">' + escapeHtml(t('No matching functions.')) + '</div>';
       return;
     }
     container.innerHTML = list.map(cardHtml).join('');

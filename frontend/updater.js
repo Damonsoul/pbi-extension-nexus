@@ -2,65 +2,157 @@
 // updater.js — 应用内自更新（检查 GitHub Release / 下载 / 安装）
 // ------------------------------------------------------------
 // 所有 GitHub 仓库地址由后端 config/updater 配置提供，前端不写死仓库名。
-// 点击「检查更新」→ updater_check；有版本时显示「下载并安装」；
-// 点击安装 → updater_install（后端下载、校验、交给系统安装器）。
+// · 手动：右上角按钮 / 关于页「Check for updates」都走 nexusCheckUpdate()。
+// · 自动：设置开启 auto_check_update 后，启动时静默检查一次；发现新版本
+//   右上角按钮亮橙色圆点，不弹窗打扰。
+// · 状态文本用英文源文案，交给 nexus-i18n.js 统一翻译（与全站一致）。
 // ============================================================
 (function () {
     "use strict";
 
     var _latest = null;
+    var _checking = false;
+
     function api() {
         return (window.appBridge && window.appBridge.api) || null;
     }
-    function status(text) {
-        var el = document.getElementById("nexus-update-status");
-        if (el) el.textContent = text;
+    function el(id) { return document.getElementById(id); }
+    function t(text) {
+        return (window.nexusT && window.nexusT(text)) || text;
+    }
+    function setStatus(key, append) {
+        var node = el("nexus-update-status");
+        if (!node) return;
+        // 固定英文源文本到 data-i18n；后续切换语言时 nexus-i18n.js 会
+        // 从该属性重新翻译，不会把已翻译的中文再当源文本。
+        node.setAttribute("data-i18n", key);
+        node.textContent = t(key);
+        // 版本号放在独立兄弟节点，语言切换时 i18n 只改 status 节点，不影响它。
+        var vNode = el("nexus-update-version");
+        if (vNode) vNode.textContent = append ? " " + append : "";
     }
     function showInstall(show) {
-        var btn = document.getElementById("nexus-update-install");
+        var btn = el("nexus-update-install");
         if (btn) btn.classList.toggle("d-none", !show);
     }
+    function markAvailable(available) {
+        var btn = el("tb-update");
+        var dot = el("tb-update-dot");
+        if (btn) btn.classList.toggle("has-update", !!available);
+        if (dot) dot.classList.toggle("d-none", !available);
+        if (btn) {
+            var label = available ? "Update available — check for updates" : "Check for updates";
+            // title/aria-label 由 nexus-i18n.js 的 observer 统一缓存原文并翻译。
+            btn.title = label;
+            btn.setAttribute("aria-label", label);
+        }
+    }
+
+    function renderResult(r) {
+        _latest = r;
+        var available = !!(r && r.update_available);
+        markAvailable(available);
+        if (available) {
+            setStatus("Update available", r.latest_version || "");
+            showInstall(true);
+        } else {
+            setStatus("Up to date", r && r.current_version ? r.current_version : "");
+            showInstall(false);
+        }
+        return available;
+    }
+
     window.nexusCheckUpdate = async function () {
+        if (_checking) return;
         var a = api();
-        if (!a || !a.updater_check) { status("当前环境不支持应用内更新"); return; }
-        status("正在检查更新...");
+        if (!a || !a.updater_check) { setStatus("Updates are unavailable in this environment"); return; }
+        _checking = true;
+        setStatus("Checking for updates...");
         try {
             var r = await a.updater_check();
             if (!r || r.success === false) {
-                status((r && (r.msg || r.error)) || "检查失败，请稍后重试");
+                setStatus("Update check failed — please try again later");
                 showInstall(false);
                 return;
             }
-            _latest = r;
-            if (r.update_available) {
-                status("发现新版本 " + (r.latest_version || ""));
-                showInstall(true);
-            } else {
-                status("已是最新版本" + (r.current_version ? " " + r.current_version : ""));
-                showInstall(false);
-            }
+            renderResult(r);
         } catch (e) {
-            status("检查失败：" + String((e && e.message) || e));
+            setStatus("Update check failed", String((e && e.message) || e));
             showInstall(false);
+        } finally {
+            _checking = false;
         }
     };
+
     window.nexusInstallUpdate = async function () {
         var a = api();
-        if (!a || !a.updater_install) { status("当前环境不支持应用内更新"); return; }
+        if (!a || !a.updater_install) { setStatus("Updates are unavailable in this environment"); return; }
         var target = _latest && _latest.asset_name;
         showInstall(false);
-        status("正在下载更新，请稍候...");
+        setStatus("Downloading update...");
         try {
             var r = await a.updater_install(target || undefined);
             if (!r || r.success === false) {
-                status("更新失败：" + ((r && (r.msg || r.error)) || "未知错误"));
+                setStatus("Update failed", (r && (r.msg || r.error)) || "Unknown error");
                 showInstall(true);
                 return;
             }
-            status("更新包已就绪，正在启动安装程序...");
+            setStatus("Installer launched");
         } catch (e) {
-            status("更新失败：" + String((e && e.message) || e));
+            setStatus("Update failed", String((e && e.message) || e));
             showInstall(true);
         }
     };
+
+    // 启动自动检查：只读 config 中的 auto_check_update，失败时保持静默。
+    async function autoCheckOnStartup() {
+        var a = api();
+        if (!a || !a.get_config || !a.updater_check) return;
+        try {
+            var cfg = await a.get_config();
+            var values = (cfg && cfg.values) || cfg || {};
+            if (values.auto_check_update !== true) return;
+            var r = await a.updater_check();
+            if (r && r.success !== false && r.update_available) {
+                _latest = r;
+                markAvailable(true);
+            }
+        } catch (_) {
+            // 自动检查是尽力而为：离线/接口不可用时不影响启动。
+        }
+    }
+
+    // 设置页开关：保存 auto_check_update 配置。
+    window.nexusSaveAutoCheckUpdate = async function (checkbox) {
+        var a = api();
+        if (!a || !a.save_config) return;
+        var msg = el("auto-check-update-msg");
+        var enabled = !!(checkbox && checkbox.checked);
+        var r = await a.save_config("auto_check_update", enabled);
+        if (msg) {
+            msg.textContent = t(r && r.success !== false ? "Saved" : "Save failed");
+            setTimeout(function () { msg.textContent = ""; }, 2500);
+        }
+    };
+
+    async function initAutoCheckSwitch() {
+        var a = api();
+        var cb = el("cfg-auto-check-update");
+        if (!a || !a.get_config || !cb) return;
+        try {
+            var cfg = await a.get_config();
+            var values = (cfg && cfg.values) || cfg || {};
+            cb.checked = values.auto_check_update === true;
+        } catch (_) { /* 静默保留默认关闭 */ }
+    }
+
+    function start() {
+        initAutoCheckSwitch();
+        autoCheckOnStartup();
+    }
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", start);
+    } else {
+        start();
+    }
 })();

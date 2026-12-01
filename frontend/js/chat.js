@@ -44,7 +44,9 @@ var isGenerating = false;
 // 待发送的附件（由「＋附件」或粘贴图片产生），提交时合并进消息
 var nexusPendingAttachments = [];
 
-// Default greeting HTML — keep in sync with core.js
+// English source greeting — keep in sync with core.js.
+// 显示时通过 nexusGreetingHtml() 按当前界面语言生成；data-fill 始终用英文原文，
+// 因为点卡片填进输入框的是「对 AI 的指令」，不随界面语言变化。
 var DEFAULT_GREETING_HTML =
     '<h4>👋 Hi! I am the Nexus AI assistant</h4>\n' +
     '<p>I can help you manage Power BI models, write DAX formulas, analyze data and more.</p>\n' +
@@ -59,6 +61,31 @@ var DEFAULT_GREETING_HTML =
     '<div class="nexus-suggestion-title">Generate a data analysis report</div>' +
     '<div class="nexus-suggestion-body">Create a data analysis report</div></li>\n' +
     '</ul>';
+
+// 按当前界面语言生成欢迎卡片 HTML。欢迎语渲染在 <shiny-chat-container> 内，
+// 该容器整体被 i18n 跳过（消息内容不翻译），所以这里在生成时就取译。
+function nexusGreetingHtml() {
+    var t = function (s) {
+        try {
+            if (window.I18n && window.I18n.getLang && window.I18n.getLang() === 'en') return s;
+            if (typeof window.nexusT === 'function') return window.nexusT(s) || s;
+        } catch (e) { /* 回退英文原文 */ }
+        return s;
+    };
+    return '<h4>\u{1F44B} ' + t('Hi! I am the Nexus AI assistant') + '</h4>\n' +
+        '<p>' + t('I can help you manage Power BI models, write DAX formulas, analyze data and more.') + '</p>\n' +
+        '<ul class="nexus-suggestion-list">\n' +
+        '<li class="nexus-suggestion-item" data-fill="Analyze the current model">' +
+        '<div class="nexus-suggestion-title">' + t('Analyze the current model') + '</div>' +
+        '<div class="nexus-suggestion-body">' + t('Get and analyze the model structure') + '</div></li>\n' +
+        '<li class="nexus-suggestion-item" data-fill="Optimize DAX formulas">' +
+        '<div class="nexus-suggestion-title">' + t('Optimize DAX formulas') + '</div>' +
+        '<div class="nexus-suggestion-body">' + t('Improve measure performance') + '</div></li>\n' +
+        '<li class="nexus-suggestion-item" data-fill="Generate a data analysis report">' +
+        '<div class="nexus-suggestion-title">' + t('Generate a data analysis report') + '</div>' +
+        '<div class="nexus-suggestion-body">' + t('Create a data analysis report') + '</div></li>\n' +
+        '</ul>';
+}
 
 var _nexusChatSessionsLoading = false;
 async function loadChatSessions() {

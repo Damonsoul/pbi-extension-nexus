@@ -87,6 +87,16 @@
             // ── 智能对话 ──────────────────────────────────────
             "当前对话": "Current Chat", "Agnes 图片理解": "Agnes Image Understanding",
             "联网搜索": "Web Search", "权限设置": "Permissions", "清理历史": "Clear History",
+            // 聊天欢迎卡片（chat.js / core.js 内联注入的英文源）
+            "New chat": "新建对话",
+            "Hi! I am the Nexus AI assistant": "你好！我是 Nexus AI 助手",
+            "I can help you manage Power BI models, write DAX formulas, analyze data and more.": "我可以帮你管理 Power BI 模型、编写 DAX 公式、分析数据等。",
+            "Analyze the current model": "分析当前模型",
+            "Get and analyze the model structure": "获取并分析模型结构",
+            "Optimize DAX formulas": "优化 DAX 公式",
+            "Improve measure performance": "提升度量值性能",
+            "Generate a data analysis report": "生成数据分析报告",
+            "Create a data analysis report": "创建数据分析报告",
             "附件": "Attachments", "输入需求... (Shift+Enter 换行)": "Ask anything… (Shift+Enter for new line)",
             "AI 可能会产生错误，请核对重要信息。": "AI can make mistakes. Please verify important information.",
             "AI 可能产生错误，请核对重要信息": "AI can make mistakes. Please verify important information",
@@ -452,6 +462,9 @@
         "Replace all": "全部替换", "Preview changes": "预览更改",
         "No changes": "无更改", "Apply changes": "应用更改",
         "Search functions": "搜索函数", "All functions": "全部函数",
+        "Usage examples": "使用示例", "Example": "示例",
+        "Try it": "试一试", "Try this example on the DAX query page": "在 DAX 查询页试运行此示例",
+        "No matching functions.": "没有匹配的函数。",
         "Function details": "函数详情", "Copy code": "复制代码",
         "Current target": "当前展示", "Set as lineage target": "设为血缘分析目标",
         "No data": "无数据", "Loading": "加载中",
@@ -609,7 +622,12 @@
 
     function shouldSkip(el) {
         if (!el) return true;
-        // 聊天消息内容不翻译；仅翻译页面 UI 标签
+        // 聊天消息内容不翻译；仅翻译页面 UI 标签。
+        // 但欢迎卡片（.nexus-suggestion-*）虽渲染在 <shiny-chat-container> 内，
+        // 它属于可交互 UI（点击填入输入框），必须跟着界面语言翻译。
+        if (el.closest && el.closest(
+            ".nexus-suggestion-item, .nexus-suggestion-title, .nexus-suggestion-body, .nexus-greeting"
+        )) return false;
         if (el.closest && el.closest("shiny-chat-container, .chat-message, .shiny-chat-message")) return true;
         var tag = el.tagName && el.tagName.toLowerCase();
         return tag === "script" || tag === "style" || tag === "noscript" || tag === "code" || tag === "pre";
@@ -748,6 +766,14 @@
         else walk(el, appliedLang || "zh");
     };
     window.nexusDictSize = Object.keys(DICT.en).length;
+    // 供 JS 动态生成的文本取译（如更新状态），与 DOM 翻译共用同一本字典。
+    window.nexusT = function (text) {
+        if (!text) return text;
+        var lang = appliedLang || "zh";
+        if (lang === "en") return text;
+        var mapped = translation(text, lang);
+        return mapped || text;
+    };
     document.addEventListener("DOMContentLoaded", function () {
         var saved = "zh";
         try { saved = localStorage.getItem(LANG_KEY) || "zh"; } catch (e) {}
@@ -1577,6 +1603,21 @@
         'Selected package description': '选中包描述',
         'Wrap selected measures from the model view as local library functions': '把模型视图里选中的度量值封装成本地库函数',
         'Import a package from a .daxlib file': '从 .daxlib 文件导入本地库包',
+        'Check for updates automatically on startup': '启动时自动检查更新',
+        'When enabled, Nexus checks GitHub Releases once at startup and marks the top-right button if a newer version is available.': '开启后，Nexus 在启动时检查 GitHub Releases；若有新版本，右上角按钮会亮起提示。',
+        'Update available': '有可用更新',
+        'Update available — check for updates': '有可用更新 — 点击查看',
+        'Up to date': '已是最新版本',
+        'Checking for updates...': '正在检查更新...',
+        'Update check failed — please try again later': '检查失败，请稍后重试',
+        'Update check failed': '检查失败',
+        'Updates are unavailable in this environment': '当前环境不支持应用内更新',
+        'Downloading update...': '正在下载更新...',
+        'Installer launched': '安装程序已启动',
+        'Update failed': '更新失败',
+        'Unknown error': '未知错误',
+        'Saved': '已保存',
+        'Save failed': '保存失败',
         'DAX function reference': 'DAX 函数参考',
         'New measure (edit inline, Alt+1, Esc to exit)': '新增度量值（内联编辑，Alt+1，Esc 退出）',
         'Measures (multi-select)': '度量值（可多选）',

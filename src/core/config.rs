@@ -55,6 +55,7 @@ pub fn defaults() -> Config {
     m.insert("context_window".into(), json!(0));
     m.insert("tool_output_limit".into(), json!(10000));
     m.insert("compact_verify".into(), json!(true));
+    m.insert("auto_check_update".into(), json!(false));
     m
 }
 
@@ -179,6 +180,7 @@ mod tests {
             "context_window",
             "tool_output_limit",
             "compact_verify",
+            "auto_check_update",
         ] {
             assert!(d.contains_key(key), "missing default key: {key}");
         }

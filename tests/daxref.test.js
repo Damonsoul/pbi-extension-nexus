@@ -334,3 +334,50 @@ test('jsdom：后端报错时显示错误文案而不是白屏', async () => {
   const text = w.document.querySelector('#daxRefResults').textContent || '';
   assert.match(text, /backend down|daxref/i, '应显示错误提示，实际: ' + text);
 });
+
+/* ------------------------------ 当前页面标签本地化 ------------------------------ */
+test('jsdom：当前 DAX 速查页面按钮/示例标签跟随语言', async () => {
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM(
+    '<!doctype html><body>' +
+      '<div id="page-daxref" class="page"><h5></h5>' +
+      '<input id="daxref-search"><button id="daxref-clear"></button>' +
+      '<span id="daxref-count"></span><div id="daxref-cats"></div><div id="daxref-list"></div></div>' +
+      '</body>',
+    { url: 'http://localhost' }
+  );
+  const w = dom.window;
+  const labels = {
+    en: { New: 'New', 'Usage examples': 'Usage examples', 'Try it': 'Try it', Copy: 'Copy' },
+    zh: { New: '新建', 'Usage examples': '使用示例', 'Try it': '试一试', Copy: '复制' },
+  };
+  let lang = 'en';
+  w.I18n = { get lang() { return lang; }, getLang: () => lang };
+  w.nexusT = (text) => labels[lang][text] || text;
+  w.appBridge = {
+    api: {
+      dax_list_functions: async () => ({
+        success: true,
+        functions: [{ name: 'SUM', group: 'Aggregation', description: 'sum', examples: [{ code: 'EVALUATE 1' }] }],
+      }),
+    },
+  };
+  const src = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'daxref.js'), 'utf8');
+  const sandbox = { window: w, globalThis: w, document: w.document, console, Date, Number, String, Array, Object, JSON, Promise, setTimeout, clearTimeout };
+  vm.createContext(sandbox);
+  vm.runInContext(src, sandbox);
+  await new Promise((r) => setTimeout(r, 60));
+  let html = w.document.querySelector('#daxref-list').innerHTML;
+  assert.match(html, /Usage examples/);
+  assert.match(html, /Try it/);
+  assert.match(html, /Copy/);
+
+  lang = 'zh';
+  await w.initDaxRef();
+  w.dispatchEvent(new w.Event('nexus:langchange'));
+  await new Promise((r) => setTimeout(r, 60));
+  html = w.document.querySelector('#daxref-list').innerHTML;
+  assert.match(html, /使用示例/);
+  assert.match(html, /试一试/);
+  assert.match(html, /复制/);
+});
