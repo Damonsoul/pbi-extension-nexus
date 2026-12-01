@@ -27,7 +27,8 @@ jobs:
       - name: Test frontend
         shell: pwsh
         run: |
-          $tests = Get-ChildItem -Path tests -Filter *.test.js -Name
+          # PowerShell 不会展开 *.test.js，显式列出文件并传完整路径，否则 node 只在仓库根找。
+          $tests = Get-ChildItem -Path tests -Filter *.test.js | ForEach-Object { $_.FullName }
           node --test $tests
       - name: Check formatting
         run: cargo fmt --all -- --check
