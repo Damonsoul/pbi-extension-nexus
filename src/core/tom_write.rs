@@ -914,14 +914,14 @@ try {
             if ($missing.Count -gt 0) {
                 throw ("未找到度量值: " + ($missing -join ', '))
             }
-            if ($moved -gt 0) { $model.SaveChanges() }
+            if ($moved -gt 0) { $model.SaveChanges() | Out-Null }
             [Console]::Out.Write((@{ success = $true; action = $p.action; catalog = $p.catalog; table = $p.table; moved = $moved; folder = $target; transport = 'tom-powershell'; message = "已移动 $moved 个度量值" } | ConvertTo-Json -Compress -Depth 6))
             exit 0
         }
         default { throw "不支持的操作: $($p.action)" }
     }
 
-    $model.SaveChanges()
+    $model.SaveChanges() | Out-Null
     [Console]::Out.Write((@{ success = $true; action = $p.action; catalog = $p.catalog; table = $p.table; name = $p.name; transport = 'tom-powershell'; message = '已通过 TOM/CLR (PowerShell) 提交并 SaveChanges' } | ConvertTo-Json -Compress -Depth 6))
 } catch {
     [Console]::Out.Write((@{ success = $false; msg = $_.Exception.Message } | ConvertTo-Json -Compress -Depth 6))

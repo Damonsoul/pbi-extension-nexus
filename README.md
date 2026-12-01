@@ -34,8 +34,8 @@ Nexus is a local-first desktop companion for Power BI semantic models, built wit
 
 ### Build from source
 ```powershell
-git clone <your-repository-url>
-cd nexus
+git clone https://github.com/Damonsoul/pbi-extension-nexus.git
+cd pbi-extension-nexus
 cargo build --release
 ```
 The executable is at `target/release/nexus-rust.exe`. For a full installer: `cargo tauri build`.
@@ -120,8 +120,8 @@ Nexus 是本地优先的 Power BI 语义模型桌面工具，使用 Rust 与 Tau
 
 ### 从源码构建
 ```powershell
-git clone <your-repository-url>
-cd nexus
+git clone https://github.com/Damonsoul/pbi-extension-nexus.git
+cd pbi-extension-nexus
 cargo build --release
 ```
 可执行文件位于 `target/release/nexus-rust.exe`。完整安装包：`cargo tauri build`。

@@ -17,7 +17,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          # jsdom 31 需要 Node ≥ 20.19；24 与本地验证环境一致
+          node-version: 24
       - name: Install frontend test dependencies
         run: npm ci
       - name: Check Rust

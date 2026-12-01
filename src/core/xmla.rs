@@ -450,6 +450,9 @@ pub async fn run_powershell_prefer(
 }
 
 /// PowerShell 输出解析：期望 stdout 为单行压缩 JSON。
+/// 容错：pwsh 在某些宿主下会追加对象格式化表（如 `$model.SaveChanges()` 的
+/// Impact 回显）到 stdout。这里先用 serde 整串解析，失败时尝试截取首个完整
+/// JSON 对象（按括号配对）再解析，避免“trailing characters”把成功判成失败。
 pub(crate) fn parse_powershell_json(stdout: &str, stderr: &str) -> Result<Value, String> {
     let trimmed = stdout.trim();
     if trimmed.is_empty() {
@@ -457,6 +460,48 @@ pub(crate) fn parse_powershell_json(stdout: &str, stderr: &str) -> Result<Value,
             "PowerShell 未返回任何输出；stderr 摘要：{}",
             clean_clixml(stderr)
         ));
+    }
+    if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
+        return Ok(v);
+    }
+    // 从首个 '{' 起括号配平，得到第一个完整 JSON 对象的字节区间。
+    if let Some(start) = trimmed.find('{') {
+        let bytes = trimmed.as_bytes();
+        let mut depth: i32 = 0;
+        let mut in_str = false;
+        let mut escape = false;
+        for (i, b) in bytes.iter().enumerate().skip(start) {
+            let c = *b as char;
+            if escape {
+                escape = false;
+                continue;
+            }
+            if c == '\\' && in_str {
+                escape = true;
+                continue;
+            }
+            if c == '"' {
+                in_str = !in_str;
+                continue;
+            }
+            if in_str {
+                continue;
+            }
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let end = i + 1;
+                        if let Ok(v) = serde_json::from_str::<Value>(&trimmed[start..end]) {
+                            return Ok(v);
+                        }
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
     }
     serde_json::from_str::<Value>(trimmed).map_err(|e| {
         format!(
@@ -1118,6 +1163,25 @@ pub async fn model_tree_via_adomd(port: u16, catalog: &str) -> Result<Value, Str
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn powershell_json_tolerates_trailing_formatting_table() {
+        // 复现用户实际输出：SaveChanges() 在 pwsh 下返回 Impact 对象，被格式化
+        // 追加到 JSON 之后，旧解析器报 “trailing characters”，把成功判成失败。
+        let raw = "{\"catalog\":\"c\",\"action\":\"create\",\"success\":true,\
+\"transport\":\"tom-powershell\",\"table\":\"BI\",\"name\":\"门店-发起申请数\"}\
+\u{1b}[32;1mImpact\u{1b}[0m \u{1b}[32;1mXmlaResults\u{1b}[0m\r\n------\r\nMicrosoft.AnalysisServices.Tabular.Obj";
+        let v = parse_powershell_json(raw, "").expect("应容忍尾随表格");
+        assert_eq!(v.get("success").and_then(Value::as_bool), Some(true));
+        assert_eq!(v.get("name").and_then(Value::as_str), Some("门店-发起申请数"));
+
+        // JSON 字符串内含花括号与转义不应破坏配平。
+        let tricky = "{\"success\":true,\"msg\":\"} {not json}\"}trailing";
+        let v = parse_powershell_json(tricky, "").unwrap();
+        assert_eq!(v["msg"], "} {not json}");
+        // 完全不是 JSON 时才报错。
+        assert!(parse_powershell_json("no json here", "err").is_err());
+    }
 
     #[test]
     fn clixml_stderr_is_cleaned_to_readable_text() {

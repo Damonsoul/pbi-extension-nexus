@@ -2731,11 +2731,14 @@ struct GitHubAsset {
 }
 
 fn updater_repo() -> String {
+    // 默认指向官方发布仓库，安装后无需任何配置即可检查更新；
+    // 用户可在配置里写 updater_repo 覆盖为自己的 fork。
     crate::core::config::load_config()
         .get("updater_repo")
         .and_then(serde_json::Value::as_str)
-        .unwrap_or("")
-        .trim()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Damonsoul/pbi-extension-nexus")
         .to_string()
 }
 
