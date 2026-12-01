@@ -25,7 +25,10 @@ jobs:
       - name: Test Rust
         run: cargo test --lib
       - name: Test frontend
-        run: node --test tests/*.test.js
+        shell: pwsh
+        run: |
+          $tests = Get-ChildItem -Path tests -Filter *.test.js -Name
+          node --test $tests
       - name: Check formatting
         run: cargo fmt --all -- --check
         continue-on-error: true
