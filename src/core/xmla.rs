@@ -702,18 +702,53 @@ $p = '__PAYLOAD__' | ConvertFrom-Json
 # 必须按绝对路径 LoadFrom（与 Python 版 init_clr 一致），并给出可诊断的搜索路径。
 $dlls = @('Microsoft.AnalysisServices.Core.dll','Microsoft.AnalysisServices.AdomdClient.dll')
 $loadErrors = @()
+# PowerShell 宿主可能已经预加载同名程序集（特别是 Core.dll）。此时 LoadFrom 会报
+# “Assembly with same name is already loaded”，但类型其实已可用；不能把这个错误
+# 当成加载失败，更不能继续 fallback 到 Assembly.Load（磁盘 DLL 不在 GAC 时会失败）。
+function Assembly-Usable([string]$simpleName) {
+    foreach ($a in [System.AppDomain]::CurrentDomain.GetAssemblies()) {
+        try { if ($a.GetName().Name -eq $simpleName) { return $true } } catch { }
+    }
+    return $false
+}
+function Assembly-LoadedType([string]$simpleName, [string]$typeName) {
+    foreach ($a in [System.AppDomain]::CurrentDomain.GetAssemblies()) {
+        try {
+            if ($a.GetName().Name -eq $simpleName -and $a.GetType($typeName, $false)) { return $true }
+        } catch { }
+    }
+    return $false
+}
 foreach ($dll in $dlls) {
     $done = $false
-    foreach ($dir in $p.dllDirs) {
-        $full = Join-Path $dir $dll
-        if (Test-Path -LiteralPath $full) {
-            try { [System.Reflection.Assembly]::LoadFrom($full) | Out-Null; $done = $true; break }
-            catch { $loadErrors += $_.Exception.Message }
+    $simpleName = [System.IO.Path]::GetFileNameWithoutExtension($dll)
+    $probe = if ($simpleName -eq 'Microsoft.AnalysisServices.AdomdClient') { 'Microsoft.AnalysisServices.AdomdClient.AdomdConnection' } else { 'Microsoft.AnalysisServices.Core.Server' }
+    # 同名程序集已加载但业务类型不可解析时，说明上下文不对（例如加载进 ReflectionOnly）。
+    if (Assembly-LoadedType $simpleName $probe) { $done = $true }
+    if (-not $done) {
+        foreach ($dir in $p.dllDirs) {
+            $full = Join-Path $dir $dll
+            if (Test-Path -LiteralPath $full) {
+                try {
+                    [System.Reflection.Assembly]::LoadFrom($full) | Out-Null
+                    if (Assembly-LoadedType $simpleName $probe) { $done = $true; break }
+                    $loadErrors += "LoadFrom($full) 未暴露 $probe"
+                }
+                catch {
+                    $msg = $_.Exception.Message
+                    # 竞态或宿主预热：检查是否刚好已加载；否则才记为错误。
+                    if (Assembly-LoadedType $simpleName $probe) { $done = $true; break }
+                    $loadErrors += $msg
+                }
+            }
         }
     }
     if (-not $done) {
-        try { [System.Reflection.Assembly]::Load($dll) | Out-Null; $done = $true }
-        catch { $loadErrors += $_.Exception.Message }
+        # 最后才尝试从 GAC/应用上下文解析；失败时带上前面所有错误便于诊断。
+        try {
+            [System.Reflection.Assembly]::Load($dll) | Out-Null
+            if (Assembly-LoadedType $simpleName $probe) { $done = $true }
+        } catch { $loadErrors += $_.Exception.Message }
     }
     if (-not $done) {
         [Console]::Out.Write((@{ success = $false; msg = "无法加载 $dll。搜索目录: $($p.dllDirs -join ' | ')。错误: $($loadErrors -join '; ')" } | ConvertTo-Json -Compress -Depth 8))
@@ -1280,6 +1315,10 @@ mod tests {
         assert!(script.contains("Provider=MSOLAP"));
         // 单引号被加倍，避免注入
         assert!(script.contains("''matt''"));
+        // 已加载同名程序集不能再盲目 LoadFrom，也不能 fallback 到 Assembly.Load。
+        assert!(script.contains("GetAssemblies()"));
+        assert!(script.contains("Assembly-LoadedType"));
+        assert!(script.contains("Microsoft.AnalysisServices.Core.Server"));
         assert!(build_adomd_query_powershell_script(0, "EVALUATE 1", "", 1).is_err());
         assert!(build_adomd_query_powershell_script(49213, "  ", "", 1).is_err());
     }
