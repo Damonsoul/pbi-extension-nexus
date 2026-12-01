@@ -1029,19 +1029,51 @@ pub async fn util_copy_text(text: String) -> Result<Value, String> {
     }
 }
 
+/// 已安装的 WebView2 Evergreen 运行时版本（取 Application 下带 msedgewebview2.exe 的最高目录）。
+fn webview2_version() -> Option<String> {
+    let mut roots: Vec<std::path::PathBuf> = Vec::new();
+    for key in ["ProgramFiles(x86)", "ProgramFiles"] {
+        if let Some(v) = std::env::var_os(key) {
+            roots.push(std::path::PathBuf::from(v));
+        }
+    }
+    let mut found: Vec<String> = Vec::new();
+    for root in roots {
+        let base = root.join("Microsoft").join("EdgeWebView").join("Application");
+        if let Ok(entries) = std::fs::read_dir(&base) {
+            for entry in entries.flatten() {
+                if entry.path().join("msedgewebview2.exe").is_file() {
+                    found.push(entry.file_name().to_string_lossy().to_string());
+                }
+            }
+        }
+    }
+    found.sort_by_key(|v| {
+        v.split('.')
+            .map(|p| p.parse::<u64>().unwrap_or(0))
+            .collect::<Vec<_>>()
+    });
+    found.pop()
+}
+
+/// 自检项状态：ok / warn / fail。
+fn check_item(key: &str, status: &str, detail: String) -> Value {
+    json!({"key": key, "status": status, "detail": detail})
+}
+
 #[tauri::command]
 pub fn util_self_check(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     let cfg = state.snapshot_config();
     let cache_dir = crate::core::paths::cache_dir();
     // 缓存目录可写探测：创建目录 → 写探针文件 → 删除；任一步失败即视为不可写。
-    let cache_writable = (|| -> Result<bool, String> {
+    let cache_probe: Result<(), String> = (|| {
         std::fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
         let probe = cache_dir.join(".selfcheck_probe");
         std::fs::write(&probe, b"ok").map_err(|e| e.to_string())?;
         std::fs::remove_file(&probe).map_err(|e| e.to_string())?;
-        Ok(true)
-    })()
-    .unwrap_or(false);
+        Ok(())
+    })();
+    let cache_writable = cache_probe.is_ok();
     let assets_ok = crate::core::paths::assets_dir()
         .join("dax_functions.json")
         .is_file();
@@ -1061,13 +1093,97 @@ pub fn util_self_check(state: State<'_, Arc<AppState>>) -> Result<Value, String>
             .and_then(|p| p.get("api_key").and_then(Value::as_str))
             .map(|s| !s.is_empty())
             .unwrap_or(false);
+    let asset_count = std::fs::read_dir(crate::core::paths::assets_dir())
+        .map(|d| d.count())
+        .unwrap_or(0);
+    let provider = cfgmod::get_str(&cfg, "provider");
+    let provider_label = if provider.is_empty() {
+        "未配置模型服务".to_string()
+    } else {
+        provider.clone()
+    };
+
+    // 本地库路径：未配置是「可选未设置」，配置了但目录不存在才是问题。
+    let lib_path = cfgmod::get_str(&cfg, "local_lib_path");
+    let lib_item = if lib_path.trim().is_empty() {
+        check_item(
+            "local_lib",
+            "warn",
+            "未设置本地库路径（可选）；设置 → 通用 → 本地库路径里指定后可用 .daxlib 包。".into(),
+        )
+    } else if std::path::Path::new(&lib_path).is_dir() {
+        check_item("local_lib", "ok", format!("{lib_path}（可访问）"))
+    } else {
+        check_item(
+            "local_lib",
+            "fail",
+            format!("{lib_path} 不存在或不可访问；在设置里重新选择目录。"),
+        )
+    };
+
+    // WebView2：应用本身就是 WebView2 渲染，运行到这里说明运行时可用；
+    // 仍把版本号读出来，便于反馈问题时核对。
+    let wv2_item = match webview2_version() {
+        Some(v) => check_item("webview2", "ok", format!("WebView2 运行时 {v}")),
+        None => check_item(
+            "webview2",
+            "warn",
+            "未在默认安装目录找到 WebView2 版本（应用仍可运行）；如需重装请下载 Evergreen Runtime。".into(),
+        ),
+    };
+
+    let items = vec![
+        check_item(
+            "config",
+            if cache_writable { "ok" } else { "fail" },
+            match &cache_probe {
+                Ok(()) => format!("配置目录可写：{}", cache_dir.to_string_lossy()),
+                Err(e) => format!("配置目录不可写（{}）：{e}", cache_dir.to_string_lossy()),
+            },
+        ),
+        wv2_item,
+        lib_item,
+        check_item(
+            "assets",
+            if assets_ok { "ok" } else { "fail" },
+            if assets_ok {
+                format!("界面资源完整（{asset_count} 项）")
+            } else {
+                format!("缺少 dax_functions.json（{}）", crate::core::paths::assets_dir().to_string_lossy())
+            },
+        ),
+        check_item(
+            "model",
+            if model_configured { "ok" } else { "warn" },
+            if model_configured {
+                format!("模型服务 {provider_label}，密钥已配置")
+            } else {
+                format!("模型服务 {provider_label}，尚未填写 API Key；AI 对话与函数市场可用性会受限。")
+            },
+        ),
+        check_item(
+            "runtime",
+            "ok",
+            format!(
+                "运行时正常：{} / {}",
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            ),
+        ),
+    ];
+    // 保留 Python 形状的扁平字段（有调用方仍在读），同时给出 items 供前端渲染——
+    // 只返回扁平字段时前端归一化得到空数组，表现为「点了没反应」。
     let checks = json!({
+        "success": true,
+        "items": items,
         "config_loaded": true,
         "cache_dir": cache_dir.to_string_lossy().to_string(),
         "cache_writable": cache_writable,
-        "asset_count": std::fs::read_dir(crate::core::paths::assets_dir()).map(|d| d.count()).unwrap_or(0),
+        "asset_count": asset_count,
         "assets_ok": assets_ok,
-        "model_provider": cfgmod::get_str(&cfg, "provider"),
+        "local_lib_path": lib_path,
+        "webview2_version": webview2_version(),
+        "model_provider": provider,
         "model_configured": model_configured,
     });
     *state.last_self_check.lock().map_err(|e| e.to_string())? = Some(checks.clone());

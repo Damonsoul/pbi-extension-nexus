@@ -1317,6 +1317,10 @@ function showFnDupeWarnings(res) {
 }
 
 // ===== 设置页「环境自检」 =====
+function _scT(text) {
+    return (typeof window.nexusT === 'function') ? window.nexusT(text) : text;
+}
+
 async function runSelfCheck() {
     const listEl = document.getElementById('selfcheck-list');
     if (!listEl) return;
@@ -1324,30 +1328,48 @@ async function runSelfCheck() {
     const origin = btn ? btn.innerHTML : '';
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Self-checking...';
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' + escapeHtml(_scT('Checking…'));
     }
     listEl.innerHTML = '';
     try {
         const res = await appBridge.api.run_self_check();
         if (!res || !res.success) {
             const msg = (res && res.msg) || 'Unknown error';
-            listEl.innerHTML = '<div class="text-danger">Self-check request failed: ' + escapeHtml(msg) + '</div>';
+            listEl.innerHTML = '<div class="text-danger">' + escapeHtml(_scT('Self-check failed')) + '：' + escapeHtml(msg) + '</div>';
             return;
         }
+        const labels = {
+            config: _scT('Config directory'), webview2: _scT('WebView2 runtime'), local_lib: _scT('Local library path'),
+            assets: _scT('GUI assets'), model: _scT('Model service'), runtime: _scT('Runtime permissions'),
+        };
         const iconMap = {
             ok: 'bi-check-circle text-success',
             warn: 'bi-exclamation-circle text-warning',
             fail: 'bi-x-circle text-danger'
         };
-        const items = res.items || [];
-        listEl.innerHTML = items.map(function (it) {
-            const cls = iconMap[it.status] || iconMap.warn;
-            return '<div class="selfcheck-item"><i class="bi ' + cls + '"></i> <b>' +
-                escapeHtml(it.label || '') + '</b>：<span class="text-muted">' +
-                escapeHtml(it.detail || '') + '</span></div>';
-        }).join('');
+        let items = Array.isArray(res.items) ? res.items : [];
+        if (!items.length) {
+            listEl.innerHTML = '<div class="text-warning">' + escapeHtml(_scT('Self-check returned no results. Check logs and retry.')) + '</div>';
+            return;
+        }
+        const counts = { ok: 0, warn: 0, fail: 0 };
+        items.forEach(function (it) { counts[it.status] = (counts[it.status] || 0) + 1; });
+        const summaryCls = counts.fail ? 'text-danger' : (counts.warn ? 'text-warning' : 'text-success');
+        const summaryText = counts.fail
+            ? _scT('{n} issues found; follow the hints below.').replace('{n}', counts.fail)
+            : (counts.warn ? _scT('Looks good, with {n} reminder(s).').replace('{n}', counts.warn) : _scT('All checks passed.'));
+        listEl.innerHTML =
+            '<div class="mb-1 fw-semibold ' + summaryCls + '">' + escapeHtml(summaryText) + '</div>' +
+            items.map(function (it) {
+                const cls = iconMap[it.status] || iconMap.warn;
+                return '<div class="selfcheck-item"><i class="bi ' + cls + '"></i> <b>' +
+                    escapeHtml(it.label || labels[it.key] || it.key || '') + '</b>' +
+                    (it.detail ? '：<span class="text-muted">' + escapeHtml(it.detail) + '</span>' : '') +
+                    '</div>';
+            }).join('');
+        if (typeof window.nexusTranslate === 'function') window.nexusTranslate(listEl);
     } catch (e) {
-        listEl.innerHTML = '<div class="text-danger">Self-check request failed: ' + escapeHtml(String(e)) + '</div>';
+        listEl.innerHTML = '<div class="text-danger">' + escapeHtml(_scT('Self-check failed')) + '：' + escapeHtml(String(e)) + '</div>';
     } finally {
         if (btn) {
             btn.disabled = false;

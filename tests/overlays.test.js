@@ -75,6 +75,26 @@ test('bridge.js 的 nexusConfirm 优先走 Tauri dialog 插件，失败回退原
   assert.ok(/return window\.confirm/.test(bridge), '插件不可用时应回退原生 confirm');
 });
 
+test('自检按钮存在且绑定 runSelfCheck，后端命令返回 items', () => {
+  const root = path.join(__dirname, '..');
+  const html = fs.readFileSync(path.join(root, 'frontend', 'index.html'), 'utf8');
+  assert.match(html, /id="selfcheck-list"/, '设置页缺少自检结果容器');
+  assert.match(html, /onclick="runSelfCheck\(\)"/, '设置页缺少自检按钮');
+
+  const store = fs.readFileSync(path.join(root, 'frontend', 'js', 'store.js'), 'utf8');
+  assert.match(store, /appBridge\.api\.run_self_check\(\)/, '前端未调用 run_self_check');
+
+  // 后端必须返回 items 数组，否则前端归一化后是空数组，界面看起来「点了没反应」。
+  const rust = fs.readFileSync(path.join(root, 'src', 'commands.rs'), 'utf8');
+  const start = rust.indexOf('pub fn util_self_check');
+  assert.ok(start > 0, '找不到 util_self_check');
+  const body = rust.slice(start, start + 8000);
+  assert.match(body, /"items":\s*items/, 'util_self_check 未返回 items');
+  assert.match(body, /"webview2"/, '自检未覆盖 WebView2');
+  assert.match(body, /"local_lib"/, '自检未覆盖本地库路径');
+  assert.match(body, /"runtime"/, '自检未覆盖运行时');
+});
+
 test('clearCurrentSessionHistory 使用异步 nexusConfirm 且 await 其结果', () => {
   const fn = chat.match(/async function clearCurrentSessionHistory\(\)[\s\S]*?\n\}/);
   assert.ok(fn, 'chat.js 必须有 clearCurrentSessionHistory');

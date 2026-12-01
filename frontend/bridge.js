@@ -1012,10 +1012,11 @@
         try {
             const r = await ti("util_self_check", {});
             // Rust 返回 {success, items:[{key,status,detail,hint?}]}；Python 形状
-            // 是 {success, items:[{key,label,status,detail}]}——label 缺失时给中文标签。
+            // 是 {success, items:[{key,label,status,detail}]}——label 缺失时给默认标签。
             const LABELS = {
-                config: "Config file", local_lib: "Local library path", assets: "Data assets",
-                model: "Model profile", key: "Model key", assets_ok: "Data assets",
+                config: "Config directory", webview2: "WebView2 runtime", local_lib: "Local library path",
+                assets: "GUI assets", model: "Model service", runtime: "Runtime permissions",
+                key: "Model key", assets_ok: "GUI assets",
             };
             const items = (r && (r.items || r.checks) || []);
             const norm = (Array.isArray(items) ? items : Object.entries(items).map(([k, v]) => Object.assign({ key: k }, typeof v === "object" ? v : { status: v })))
