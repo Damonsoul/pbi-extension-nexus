@@ -92,7 +92,7 @@ test('委托点击真正触发 retry / dismiss（JSDOM 模拟）', () => {
   d.body.appendChild(d.createElement('div')); // 点击目标之外的空白处
 
   // 复刻 chat.js 的委托实现（源码内嵌，避免执行整个 2900 行脚本）
-  const src = chat.match(/function nexusInitErrorCardActions[\s\S]*?\n\}\n/);
+  const src = chat.match(/function nexusInitErrorCardActions[\s\S]*?\n\}/);
   assert.ok(src, '委托函数源码必须可提取');
   dom.window.__nx_error_actions_bound = false;
   const fn = new dom.window.Function('document', 'window', src[0] + '\nnexusInitErrorCardActions();');
