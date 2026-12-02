@@ -1100,17 +1100,34 @@ pub async fn model_tree_via_adomd(port: u16, catalog: &str) -> Result<Value, Str
         ("SELECT * FROM $SYSTEM.TMSCHEMA_COLUMNS", "COLUMNS"),
         ("SELECT * FROM $SYSTEM.TMSCHEMA_MEASURES", "MEASURES"),
     ];
-    // 三个 DMV 并行查询：每个 PowerShell 子进程各建一条连接，互不阻塞。
-    // 串行时单次血缘/模型树要 3 × (2~5s)，并行后总耗时 ≈ 最慢一路。
+    // 三个 DMV 并行查询：优先复用进程内 .NET 连接到 MSOLAP；只有桥接不可用
+    // 或查询失败时才启动 PowerShell 子进程。串行时单次血缘/模型树要 3 × (2~5s)，
+    // 并行 + 原生桥接后总耗时 ≈ 最慢一路且不再启动子进程。
     async fn dmv_rows(
         port: u16,
         statement: &str,
         catalog: &str,
         label: &str,
     ) -> Result<Vec<Map<String, Value>>, String> {
-        let value = execute_via_adomd_powershell(port, statement, catalog, 50_000)
-            .await
-            .map_err(|e| format!("ADOMD 查询 {label} 失败：{e}"))?;
+        let native_payload = json!({
+            "op": "adomd.query",
+            "port": port,
+            "query": statement,
+            "catalog": catalog,
+            "topN": 50_000,
+        });
+        let value = match crate::core::native_dotnet::call_native(&native_payload) {
+            Ok(value) => value,
+            Err(native_err) => {
+                if !crate::core::native_dotnet::native_available() {
+                    execute_via_adomd_powershell(port, statement, catalog, 50_000)
+                        .await
+                        .map_err(|e| format!("ADOMD 查询 {label} 失败：{e}"))?
+                } else {
+                    return Err(format!("ADOMD 查询 {label} 失败：{native_err}"));
+                }
+            }
+        };
         let data = value
             .get("data")
             .and_then(Value::as_array)

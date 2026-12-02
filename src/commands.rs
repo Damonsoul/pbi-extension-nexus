@@ -911,8 +911,17 @@ async fn chat_stream_with_tools(
                     "block": request_block,
                 }),
             );
-            let content = match agent_tools::run(&state, &cfg, &name, &args_map).await {
-                Ok(s) => s,
+            let (content, tool_failed) = match agent_tools::run(&state, &cfg, &name, &args_map).await {
+                Ok(s) => {
+                    let failed = serde_json::from_str::<Value>(&s)
+                        .ok()
+                        .map(|v| {
+                            v.get("success").and_then(Value::as_bool) == Some(false)
+                                || v.get("error").is_some()
+                        })
+                        .unwrap_or(false);
+                    (s, failed)
+                }
                 Err(e) => {
                     let error_block = json!({
                         "type": "tool_result",
@@ -939,9 +948,13 @@ async fn chat_stream_with_tools(
                             "block": error_block,
                         }),
                     );
-                    format!("{{\"error\":{}}}", json!(e))
+                    (format!("{{\"error\":{}}}", json!(e)), true)
                 }
             };
+            if tool_failed {
+                messages.push(json!({"role":"tool","tool_call_id":id,"content":content}));
+                continue;
+            }
             let (ui_value, value_type, value_preview) =
                 tool_display::display_for_tool(&name, &content);
             // request_call：与 Python 一致的 {"id","name","arguments"} JSON 字符串，
@@ -2502,15 +2515,21 @@ pub async fn xmla_available(port: u16) -> Result<bool, String> {
 
 #[tauri::command]
 pub async fn xmla_model_tree(port: u16, catalog: String) -> Result<Value, String> {
-    match tom_write::model_tree(port, &catalog).await {
-        Ok(tree) => Ok(tree),
+    let key = format!("{port}:{catalog}");
+    if let Some(tree) = crate::state::cached_model_tree(&key, 60) {
+        return Ok(tree);
+    }
+    let tree = match tom_write::model_tree(port, &catalog).await {
+        Ok(tree) => tree,
         // HTTP XMLA 不可用时，走 MSOLAP + ADOMD.NET 查询 DMV 构造同结构模型树。
         Err(http_err) => xmla::model_tree_via_adomd(port, &catalog)
             .await
             .map_err(|adomd_err| {
                 format!("XMLA-over-HTTP 读取模型树失败：{http_err}；ADOMD 降级也失败：{adomd_err}")
-            }),
-    }
+            })?,
+    };
+    crate::state::set_cached_model_tree(key, tree.clone());
+    Ok(tree)
 }
 
 #[tauri::command]
@@ -2524,7 +2543,7 @@ pub async fn xmla_add_measure(
     display_folder: Option<String>,
     format_string: Option<String>,
 ) -> Result<Value, String> {
-    tom_write::add_measure(
+    let result = tom_write::add_measure(
         port,
         &catalog,
         &table,
@@ -2534,7 +2553,11 @@ pub async fn xmla_add_measure(
         display_folder.as_deref(),
         format_string.as_deref(),
     )
-    .await
+    .await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 #[tauri::command]
@@ -2548,7 +2571,7 @@ pub async fn xmla_update_measure(
     display_folder: Option<String>,
     format_string: Option<String>,
 ) -> Result<Value, String> {
-    tom_write::update_measure(
+    let result = tom_write::update_measure(
         port,
         &catalog,
         &table,
@@ -2558,7 +2581,11 @@ pub async fn xmla_update_measure(
         display_folder.as_deref(),
         format_string.as_deref(),
     )
-    .await
+    .await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 #[tauri::command]
@@ -2568,7 +2595,11 @@ pub async fn xmla_delete_measure(
     table: String,
     name: String,
 ) -> Result<Value, String> {
-    tom_write::delete_measure(port, &catalog, &table, &name).await
+    let result = tom_write::delete_measure(port, &catalog, &table, &name).await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 /* ---------- 模型视图维护操作（core/model_ops，TMSL） ---------- */
@@ -2584,7 +2615,7 @@ pub async fn model_batch_replace(
     s_desc: bool,
     s_folder: bool,
 ) -> Result<Value, String> {
-    model_ops::batch_replace_apply(
+    let result = model_ops::batch_replace_apply(
         port,
         &catalog,
         &items,
@@ -2592,7 +2623,11 @@ pub async fn model_batch_replace(
         create_new,
         (s_name, s_expr, s_desc, s_folder),
     )
-    .await
+    .await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 #[tauri::command]
@@ -2603,8 +2638,13 @@ pub async fn model_set_measures_folder(
     target_table: String,
     target_folder: String,
 ) -> Result<Value, String> {
-    model_ops::set_measures_folder_apply(port, &catalog, &measures, &target_table, &target_folder)
-        .await
+    let result =
+        model_ops::set_measures_folder_apply(port, &catalog, &measures, &target_table, &target_folder)
+            .await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 #[tauri::command]
@@ -2613,12 +2653,20 @@ pub async fn model_batch_delete(
     catalog: String,
     measures: Vec<Value>,
 ) -> Result<Value, String> {
-    model_ops::batch_delete_apply(port, &catalog, &measures).await
+    let result = model_ops::batch_delete_apply(port, &catalog, &measures).await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 #[tauri::command]
 pub async fn model_add_last_refresh(port: u16, catalog: String) -> Result<Value, String> {
-    model_ops::add_last_refresh_apply(port, &catalog).await
+    let result = model_ops::add_last_refresh_apply(port, &catalog).await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 #[tauri::command]
@@ -2628,7 +2676,11 @@ pub async fn model_update_holidays(
     start: i32,
     end: i32,
 ) -> Result<Value, String> {
-    model_ops::update_holidays_apply(port, &catalog, start, end).await
+    let result = model_ops::update_holidays_apply(port, &catalog, start, end).await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 #[tauri::command]
@@ -2638,7 +2690,11 @@ pub async fn model_create_date_table(
     start_year: i32,
     end_year: i32,
 ) -> Result<Value, String> {
-    model_ops::create_date_table_apply(port, &catalog, start_year, end_year).await
+    let result = model_ops::create_date_table_apply(port, &catalog, start_year, end_year).await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 #[tauri::command]
@@ -2651,7 +2707,7 @@ pub async fn model_generate_ti(
     folder_prefix: String,
     target_table: String,
 ) -> Result<Value, String> {
-    model_ops::generate_time_intelligence_apply(
+    let result = model_ops::generate_time_intelligence_apply(
         port,
         &catalog,
         &base_measures,
@@ -2660,7 +2716,11 @@ pub async fn model_generate_ti(
         &folder_prefix,
         &target_table,
     )
-    .await
+    .await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 #[tauri::command]
@@ -2686,7 +2746,7 @@ pub async fn tom_add_measure_ps(
     display_folder: Option<String>,
     format_string: Option<String>,
 ) -> Result<Value, String> {
-    tom_write::add_measure_via_powershell(
+    let result = tom_write::add_measure_via_powershell(
         port,
         &catalog,
         &table,
@@ -2696,7 +2756,11 @@ pub async fn tom_add_measure_ps(
         display_folder.as_deref(),
         format_string.as_deref(),
     )
-    .await
+    .await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 #[tauri::command]
@@ -2710,7 +2774,7 @@ pub async fn tom_update_measure_ps(
     display_folder: Option<String>,
     format_string: Option<String>,
 ) -> Result<Value, String> {
-    tom_write::update_measure_via_powershell(
+    let result = tom_write::update_measure_via_powershell(
         port,
         &catalog,
         &table,
@@ -2720,7 +2784,11 @@ pub async fn tom_update_measure_ps(
         display_folder.as_deref(),
         format_string.as_deref(),
     )
-    .await
+    .await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 #[tauri::command]
@@ -2730,7 +2798,11 @@ pub async fn tom_delete_measure_ps(
     table: String,
     name: String,
 ) -> Result<Value, String> {
-    tom_write::delete_measure_via_powershell(port, &catalog, &table, &name).await
+    let result = tom_write::delete_measure_via_powershell(port, &catalog, &table, &name).await;
+    if result.is_ok() {
+        crate::state::clear_model_tree_cache();
+    }
+    result
 }
 
 #[tauri::command]

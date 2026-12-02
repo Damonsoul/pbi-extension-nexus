@@ -729,6 +729,64 @@ pub async fn batch_replace_apply(
     scope: (bool, bool, bool, bool),
 ) -> Result<Value, String> {
     let ops = batch_replace_tmsl(catalog, items, rules, create_new, scope)?;
+    let arr = ops.as_array().cloned().unwrap_or_default();
+    if arr.is_empty() {
+        return Ok(json!({"success": true, "applied": 0, "message": "批量替换度量值：未发生任何更改。"}));
+    }
+
+    // 本地 PBI Desktop 通常只有 MSOLAP TCP，没有 HTTP XMLA；优先进程内 TOM。
+    if crate::core::native_dotnet::native_available() {
+        crate::core::native_dotnet::connect_tom(port)?;
+        let mut applied = 0usize;
+        for (i, op) in arr.iter().enumerate() {
+            let (action, body) = match (op.get("create"), op.get("alter")) {
+                (Some(c), _) => ("create", c),
+                (_, Some(a)) => ("alter", a),
+                _ => {
+                    return Ok(json!({
+                        "success": false,
+                        "msg": format!("批量替换失败（第 {} / {} 个操作）：不支持的 TMSL 命令", i + 1, arr.len())
+                    }))
+                }
+            };
+            let table = s(body.get("parentObject").and_then(|x| x.get("table"))
+                .or_else(|| body.get("object").and_then(|x| x.get("table"))));
+            let obj = body.get("object");
+            let old_name = s(obj.and_then(|x| x.get("measure")));
+            let def = body.get("measure").ok_or_else(|| format!("批量替换失败（第 {} / {} 个操作）：缺少度量值定义", i + 1, arr.len()))?;
+            let name = s(def.get("name"));
+            let mut payload = json!({
+                "op": "tom.apply",
+                "action": action,
+                "port": port,
+                "catalog": catalog,
+                "table": table,
+                "name": name,
+            });
+            if action == "alter" && !old_name.is_empty() && old_name != name {
+                payload["oldName"] = json!(old_name);
+            }
+            for k in ["expression", "description", "displayFolder", "formatString"] {
+                if let Some(v) = def.get(k) {
+                    payload[k] = v.clone();
+                }
+            }
+            if let Err(e) = crate::core::native_dotnet::tom_measure_apply(&payload) {
+                return Ok(json!({
+                    "success": false,
+                    "msg": format!("批量替换失败（第 {} / {} 个操作）：{}", i + 1, arr.len(), e)
+                }));
+            }
+            applied += 1;
+        }
+        crate::state::clear_model_tree_cache();
+        return Ok(json!({
+            "success": true,
+            "applied": applied,
+            "transport": "dotnet-native",
+            "message": format!("批量替换度量值：已提交 {} 个 TOM 操作。", applied)
+        }));
+    }
     apply_tmsl_batch(port, catalog, "批量替换度量值", &ops).await
 }
 
@@ -835,7 +893,74 @@ pub async fn batch_delete_apply(
     measures: &[Value],
 ) -> Result<Value, String> {
     let ops = batch_delete_tmsl(catalog, measures)?;
-    apply_tmsl_batch(port, catalog, "批量删除度量值", &ops).await
+    let http_result = apply_tmsl_batch(port, catalog, "批量删除度量值", &ops)
+        .await
+        .unwrap_or_else(|e| json!({"success": false, "msg": e}));
+    if http_result.get("success").and_then(Value::as_bool) == Some(true) {
+        return Ok(http_result);
+    }
+
+    // 本地 PBI Desktop 只有 MSOLAP TCP，HTTP XMLA 通常不可用。此时走进程内
+    // TOM 桥接一次删除多个度量值；桥接不可用时逐个降级 PowerShell。
+    let mut grouped: HashMap<String, Vec<String>> = HashMap::new();
+    for m in measures {
+        let table = s(m.get("table"));
+        let name = s(m.get("name"));
+        if table.is_empty() || name.is_empty() {
+            continue;
+        }
+        grouped.entry(table).or_default().push(name);
+    }
+    if grouped.is_empty() {
+        return Ok(json!({"success": true, "applied": 0, "message": "批量删除度量值：未发生任何更改。"}));
+    }
+
+    let mut deleted = 0usize;
+    for (table, names) in grouped {
+        let payload = json!({
+            "op": "tom.apply",
+            "action": "deletemany",
+            "port": port,
+            "catalog": catalog,
+            "table": table,
+            "names": names,
+        });
+        let result = crate::core::native_dotnet::tom_measure_apply(&payload);
+        let result = match result {
+            Ok(v) => Ok(v),
+            Err(native_err) => {
+                if !crate::core::native_dotnet::native_available() {
+                    let mut ok = 0usize;
+                    for n in &names {
+                        crate::core::tom_write::delete_measure_via_powershell(
+                            port, catalog, &table, n,
+                        )
+                        .await?;
+                        ok += 1;
+                    }
+                    Ok(json!({"success": true, "deleted": ok, "transport": "tom-powershell"}))
+                } else {
+                    Err(native_err)
+                }
+            }
+        };
+        match result {
+            Ok(v) => deleted += v.get("deleted").and_then(Value::as_u64).unwrap_or(0) as usize,
+            Err(e) => {
+                return Ok(json!({
+                    "success": false,
+                    "msg": format!("批量删除度量值失败：{e}；XMLA：{}",
+                        http_result.get("msg").and_then(Value::as_str).unwrap_or("不可用"))
+                }))
+            }
+        }
+    }
+    Ok(json!({
+        "success": true,
+        "applied": deleted,
+        "transport": "dotnet-native",
+        "message": format!("批量删除度量值：已提交 {deleted} 个 TMSL 操作。")
+    }))
 }
 
 pub async fn add_last_refresh_apply(port: u16, catalog: &str) -> Result<Value, String> {

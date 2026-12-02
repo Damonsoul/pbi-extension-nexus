@@ -105,6 +105,64 @@ namespace NexusNative
             Database db = string.IsNullOrEmpty(catalog) ? _tom.Databases[0] : _tom.Databases[catalog];
             if (db == null) throw new InvalidOperationException("数据库不存在: " + catalog);
             string action = StringField(request, "action");
+            if (action == "createcalculatedtable")
+            {
+                if (db.Model.Tables.Find(table) != null)
+                    throw new InvalidOperationException("表已存在: " + table);
+                Table t = new Table { Name = table };
+                Partition p = new Partition { Name = "Partition" };
+                CalculatedPartitionSource src = new CalculatedPartitionSource {
+                    Expression = StringField(request, "expression") ?? ""
+                };
+                p.Source = src;
+                t.Partitions.Add(p);
+                db.Model.Tables.Add(t);
+                db.Model.SaveChanges();
+                return Json(new Dictionary<string, object> {
+                    {"success", true}, {"transport", "dotnet-native"}, {"action", action},
+                    {"catalog", db.Name}, {"table", table}
+                });
+            }
+            if (action == "create")
+            {
+                Table t = db.Model.Tables.Find(table);
+                if (t == null) throw new InvalidOperationException("表不存在: " + table);
+                if (t.Measures.Find(name) != null) throw new InvalidOperationException("度量值已存在: " + name);
+                Microsoft.AnalysisServices.Tabular.Measure created = new Microsoft.AnalysisServices.Tabular.Measure { Name = name };
+                t.Measures.Add(created);
+                SetIfPresent(request, "expression", v => created.Expression = v);
+                SetIfPresent(request, "description", v => created.Description = v);
+                SetIfPresent(request, "displayFolder", v => created.DisplayFolder = v);
+                SetIfPresent(request, "formatString", v => created.FormatString = v);
+                db.Model.SaveChanges();
+                return Json(new Dictionary<string, object> {
+                    {"success", true}, {"transport", "dotnet-native"}, {"action", action},
+                    {"catalog", db.Name}, {"table", table}, {"name", name}
+                });
+            }
+            if (action == "alter")
+            {
+                Table t = db.Model.Tables.Find(table);
+                if (t == null) throw new InvalidOperationException("表不存在: " + table);
+                string oldName = StringField(request, "oldName");
+                if (string.IsNullOrEmpty(oldName)) oldName = name;
+                Microsoft.AnalysisServices.Tabular.Measure target = t.Measures.Find(oldName);
+                if (target == null) throw new InvalidOperationException("度量值不存在: " + oldName);
+                if (target.Name != name)
+                {
+                    if (t.Measures.Find(name) != null) throw new InvalidOperationException("度量值已存在: " + name);
+                    target.Name = name;
+                }
+                SetIfPresent(request, "expression", v => target.Expression = v);
+                SetIfPresent(request, "description", v => target.Description = v);
+                SetIfPresent(request, "displayFolder", v => target.DisplayFolder = v);
+                SetIfPresent(request, "formatString", v => target.FormatString = v);
+                db.Model.SaveChanges();
+                return Json(new Dictionary<string, object> {
+                    {"success", true}, {"transport", "dotnet-native"}, {"action", action},
+                    {"catalog", db.Name}, {"table", table}, {"name", name}
+                });
+            }
             if (action == "movefolder")
             {
                 Table t = db.Model.Tables.Find(table);
@@ -134,17 +192,35 @@ namespace NexusNative
                 tbl.Measures.Add(measure);
             }
             else if (measure == null) throw new InvalidOperationException("度量值不存在: " + name);
-            if (action == "delete")
+            if (action == "delete" || action == "deletemany")
             {
-                tbl.Measures.Remove(measure);
+                int deleted = 0;
+                if (action == "deletemany")
+                {
+                    foreach (string measureName in ArrayField(request, "names"))
+                    {
+                        Microsoft.AnalysisServices.Tabular.Measure m = tbl.Measures.Find(measureName);
+                        if (m == null) throw new InvalidOperationException("度量值不存在: " + measureName);
+                        tbl.Measures.Remove(m);
+                        deleted++;
+                    }
+                }
+                else
+                {
+                    tbl.Measures.Remove(measure);
+                    deleted = 1;
+                }
+                db.Model.SaveChanges();
+                return Json(new Dictionary<string, object> {
+                    {"success", true}, {"transport", "dotnet-native"}, {"action", action},
+                    {"deleted", deleted}, {"catalog", db.Name}, {"table", table}
+                });
             }
-            else
-            {
-                SetIfPresent(request, "expression", v => measure.Expression = v);
-                SetIfPresent(request, "description", v => measure.Description = v);
-                SetIfPresent(request, "displayFolder", v => measure.DisplayFolder = v);
-                SetIfPresent(request, "formatString", v => measure.FormatString = v);
-            }
+
+            SetIfPresent(request, "expression", v => measure.Expression = v);
+            SetIfPresent(request, "description", v => measure.Description = v);
+            SetIfPresent(request, "displayFolder", v => measure.DisplayFolder = v);
+            SetIfPresent(request, "formatString", v => measure.FormatString = v);
             db.Model.SaveChanges();
             return Json(new Dictionary<string, object> {
                 {"success", true}, {"transport", "dotnet-native"}, {"action", action},

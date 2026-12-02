@@ -81,23 +81,14 @@ pub fn pbi_conn_args(state: State<'_, Arc<AppState>>) -> Value {
 /// 取实时模型树：优先 HTTP XMLA（PBI Desktop 开了 XMLA 端点时），
 /// 失败降级 MSOLAP + ADOMD.NET 查 TMSCHEMA DMV——与 `xmla_model_tree` 命令
 /// 同一路径，保证「连接成功但血缘失败」不再出现。
-async fn live_model_tree(
-    state: &State<'_, Arc<AppState>>,
+pub(crate) async fn live_model_tree(
     port: u16,
     catalog: &str,
 ) -> Result<Value, String> {
     // 60 秒 TTL 缓存：同一会话里反复点血缘/度量值时不再重复 3 路 DMV 查询。
     let key = format!("{port}:{catalog}");
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    if let Ok(cache) = state.model_tree_cache.lock() {
-        if let Some((k, tree, saved_at)) = cache.as_ref() {
-            if *k == key && now.saturating_sub(*saved_at) < 60 {
-                return Ok(tree.clone());
-            }
-        }
+    if let Some(tree) = crate::state::cached_model_tree(&key, 60) {
+        return Ok(tree);
     }
     let tree = match crate::core::tom_write::model_tree(port, catalog).await {
         Ok(t) => t,
@@ -107,9 +98,7 @@ async fn live_model_tree(
                 format!("XMLA-over-HTTP 读取模型树失败：{http_err}；ADOMD 降级也失败：{adomd_err}")
             })?,
     };
-    if let Ok(mut cache) = state.model_tree_cache.lock() {
-        *cache = Some((key, tree.clone(), now));
-    }
+    crate::state::set_cached_model_tree(key, tree.clone());
     Ok(tree)
 }
 
@@ -575,7 +564,7 @@ pub fn lineage_from_tree(model: &Value, include_columns: bool) -> Value {
 
 #[tauri::command]
 pub async fn model_all_measures_lineage(
-    state: State<'_, Arc<AppState>>,
+    _state: State<'_, Arc<AppState>>,
     port: u16,
     catalog: String,
     include_columns: Option<bool>,
@@ -583,14 +572,14 @@ pub async fn model_all_measures_lineage(
     if port == 0 {
         return Ok(json!({"success": false, "msg": "未连接"}));
     }
-    let model = live_model_tree(&state, port, &catalog).await?;
+    let model = live_model_tree(port, &catalog).await?;
     let rendered = lineage_from_tree(&model, include_columns.unwrap_or(true));
     Ok(rendered)
 }
 
 #[tauri::command]
 pub async fn model_measure_lineage(
-    state: State<'_, Arc<AppState>>,
+    _state: State<'_, Arc<AppState>>,
     port: u16,
     catalog: String,
     table: String,
@@ -600,7 +589,7 @@ pub async fn model_measure_lineage(
     if port == 0 {
         return Ok(json!({"success": false, "msg": "未连接"}));
     }
-    let model = live_model_tree(&state, port, &catalog).await?;
+    let model = live_model_tree(port, &catalog).await?;
     let g = DepGraph::build(&model, include_columns.unwrap_or(true));
     let target_key = format!("[{}]", measure);
     let canon = match g.lookup.get(&target_key.to_lowercase()) {
@@ -617,7 +606,7 @@ pub async fn model_measure_lineage(
 
 #[tauri::command]
 pub async fn model_measures_lineage(
-    state: State<'_, Arc<AppState>>,
+    _state: State<'_, Arc<AppState>>,
     port: u16,
     catalog: String,
     targets: Vec<Value>,
@@ -626,7 +615,7 @@ pub async fn model_measures_lineage(
     if port == 0 {
         return Ok(json!({"success": false, "msg": "未连接"}));
     }
-    let model = live_model_tree(&state, port, &catalog).await?;
+    let model = live_model_tree(port, &catalog).await?;
     let g = DepGraph::build(&model, include_columns.unwrap_or(true));
     let mut nodes: HashSet<String> = HashSet::new();
     let mut edges: HashSet<(String, String)> = HashSet::new();
@@ -669,7 +658,7 @@ pub async fn model_measures_lineage(
 
 #[tauri::command]
 pub async fn model_measure_dependents_compat(
-    state: State<'_, Arc<AppState>>,
+    _state: State<'_, Arc<AppState>>,
     port: u16,
     catalog: String,
     table: String,
@@ -678,7 +667,7 @@ pub async fn model_measure_dependents_compat(
     if port == 0 {
         return Ok(json!({"success": false, "msg": "未连接"}));
     }
-    let model = live_model_tree(&state, port, &catalog).await?;
+    let model = live_model_tree(port, &catalog).await?;
     Ok(crate::core::model_ops::measures_dependents(
         &model, &table, &measure,
     ))

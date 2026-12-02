@@ -1175,6 +1175,10 @@ impl<'a> TomMeasureRequest<'a> {
             return Err("TOM 端口号无效".to_string());
         }
         require_catalog(self.catalog)?;
+        if self.table.trim().is_empty() {
+            // 运行在度量值表的工具（add_html_theme 等）会把表名留空，桥接侧回退默认表。
+            return Ok(());
+        }
         validate_identifier(self.table, "表名")?;
         if self.action == TomMeasureAction::MoveFolder {
             if self.move_names.is_empty() {
@@ -1183,10 +1187,12 @@ impl<'a> TomMeasureRequest<'a> {
             for n in &self.move_names {
                 validate_identifier(n, "度量值名称")?;
             }
-        } else {
+        } else if self.action != TomMeasureAction::Delete {
             validate_identifier(self.name, "度量值名称")?;
         }
-        if self.action != TomMeasureAction::Delete && self.action != TomMeasureAction::MoveFolder {
+        if self.action != TomMeasureAction::Delete
+            && self.action != TomMeasureAction::MoveFolder
+        {
             let expr = self
                 .expression
                 .ok_or_else(|| "DAX 表达式不能为空".to_string())?;

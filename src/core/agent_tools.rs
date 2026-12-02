@@ -542,9 +542,16 @@ async fn model_lookup(
     if port == 0 {
         return Err("当前连接缺少端口，请重新连接。".to_string());
     }
-    let tree = match crate::core::tom_write::model_tree(port, catalog).await {
-        Ok(t) => t,
-        Err(_) => crate::core::xmla::model_tree_via_adomd(port, catalog).await?,
+    let key = format!("{port}:{catalog}");
+    let tree = if let Some(t) = crate::state::cached_model_tree(&key, 60) {
+        t
+    } else {
+        let t = match crate::core::tom_write::model_tree(port, catalog).await {
+            Ok(t) => t,
+            Err(_) => crate::core::xmla::model_tree_via_adomd(port, catalog).await?,
+        };
+        crate::state::set_cached_model_tree(key, t.clone());
+        t
     };
     let needle = arg_str(args, "name").to_lowercase();
     let query = if needle.is_empty() {
@@ -954,30 +961,29 @@ try {{
             let (port, catalog) = pbi_conn(state)?;
             let table = arg_str(args, "table_name");
             let expr = arg_str(args, "expression");
-            let script = format!(
-                r#"
-Add-Type -AssemblyName Microsoft.AnalysisServices.Tabular
-$server = New-Object Microsoft.AnalysisServices.Tabular.Server
-try {{
-  $server.Connect("Provider=MSOLAP;Data Source=localhost:{port};Timeout=60000")
-  $db = if ([string]::IsNullOrEmpty("{catalog}")) {{ $server.Databases[0] }} else {{ $server.Databases["{catalog}"] }}
-  if ($db.Model.Tables.Contains("{table}")) {{ throw "表已存在: {table}" }}
-  $t = New-Object Microsoft.AnalysisServices.Tabular.Table
-  $t.Name = "{table}"
-  $p = New-Object Microsoft.AnalysisServices.Tabular.Partition
-  $p.Name = "Partition"
-  $src = New-Object Microsoft.AnalysisServices.Tabular.CalculatedPartitionSource
-  $src.Expression = "{expr}"
-  $p.Source = $src
-  $t.Partitions.Add($p) | Out-Null
-  $db.Model.Tables.Add($t) | Out-Null
-  $db.Model.SaveChanges()
-  Write-Output "OK"
-}} catch {{ Write-Error $_.Exception.Message; exit 1 }} finally {{ if ($server.Connected) {{ $server.Disconnect() }} }}
-"#
-            );
-            let r = crate::core::xmla::run_powershell(&script).await?;
-            Ok(compact(&json!({"success": true, "result": r})))
+            if table.is_empty() {
+                return Err("计算表名称不能为空".into());
+            }
+            if expr.is_empty() {
+                return Err("计算表表达式不能为空".into());
+            }
+            // 计算表也走进程内 TOM：此前这条路径用 PowerShell 且把 stderr 包成
+            // success:true，实际是 WindowsImpersonationContext 失败却显示成功。
+            let payload = json!({
+                "op": "tom.apply",
+                "action": "createcalculatedtable",
+                "port": port,
+                "catalog": catalog,
+                "table": table,
+                "expression": expr,
+            });
+            if !crate::core::native_dotnet::native_available() {
+                return Err("原生 .NET TOM 桥接不可用，无法可靠创建计算表".into());
+            }
+            crate::core::native_dotnet::connect_tom(port)?;
+            let r = crate::core::native_dotnet::tom_measure_apply(&payload)?;
+            crate::state::clear_model_tree_cache();
+            Ok(compact(&r))
         }
         "format_dax" => {
             let expr = arg_str(args, "expression");
@@ -1536,14 +1542,37 @@ try {{
         }
         other if other.starts_with("add_html_") => {
             let (port, catalog) = pbi_conn(state)?;
-            let title = arg_str(args, "title");
+            // 兼容三种模型传参：工具 schema 的 {name,css}、HTML 图表常用的
+            // {table_name,expression}、以及 {title,...}。此前只认 title，导致
+            // 「HTML 度量值标题不能为空」的假失败。
+            let name = arg_str(args, "name");
+            let css = arg_str(args, "css");
+            let table_name = arg_str(args, "table_name");
+            let expression = arg_str(args, "expression");
+            let title = {
+                let t = arg_str(args, "title");
+                if !t.is_empty() {
+                    t
+                } else if !name.is_empty() && !css.is_empty() {
+                    name.clone()
+                } else if !expression.is_empty() && !table_name.is_empty() {
+                    table_name.clone()
+                } else {
+                    String::new()
+                }
+            };
             if title.is_empty() {
-                return Err("HTML 度量值标题不能为空".into());
+                return Err("HTML 度量值标题不能为空（请提供 title 或 name/css）".into());
             }
             let measure = arg_str(args, "measure");
-            let table = arg_str(args, "table_name");
+            let table = arg_str(args, "table");
+            let table = if table.is_empty() { table_name.clone() } else { table };
             let theme = arg_str(args, "theme_measure");
-            let expr = if measure.is_empty() {
+            let expr = if !expression.is_empty() {
+                expression
+            } else if !css.is_empty() {
+                format!("\"{}\"", css.replace('"', "\"\""))
+            } else if measure.is_empty() {
                 if theme.is_empty() {
                     format!(r#"<div><strong>{}</strong></div>"#, title)
                 } else {
@@ -1558,7 +1587,7 @@ try {{
                 port,
                 &catalog,
                 if table.is_empty() {
-                    "度量值"
+                    "__NexusTheme"
                 } else {
                     &table
                 },

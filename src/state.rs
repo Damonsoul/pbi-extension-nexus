@@ -2,11 +2,48 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 use serde_json::Value;
 
 use crate::core::config::Config;
+
+/// 实时模型树缓存：跨命令共享，避免血缘、模型视图、AI 工具各自重复查询 DMV。
+static MODEL_TREE_CACHE: OnceLock<Mutex<Option<(String, Value, u64)>>> = OnceLock::new();
+
+pub fn model_tree_cache() -> &'static Mutex<Option<(String, Value, u64)>> {
+    MODEL_TREE_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+pub fn cached_model_tree(key: &str, ttl_secs: u64) -> Option<Value> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let cache = model_tree_cache().lock().ok()?;
+    let (saved_key, tree, saved_at) = cache.as_ref()?;
+    if saved_key == key && now.saturating_sub(*saved_at) < ttl_secs {
+        Some(tree.clone())
+    } else {
+        None
+    }
+}
+
+pub fn set_cached_model_tree(key: String, tree: Value) {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut cache) = model_tree_cache().lock() {
+        *cache = Some((key, tree, now));
+    }
+}
+
+pub fn clear_model_tree_cache() {
+    if let Ok(mut cache) = model_tree_cache().lock() {
+        *cache = None;
+    }
+}
 
 pub struct AppState {
     pub config: Mutex<Config>,
@@ -23,8 +60,6 @@ pub struct AppState {
     pub last_self_check: Mutex<Option<Value>>,
     /// 会话 token 用量累计（conv_id -> usage）
     pub token_usage: Mutex<HashMap<String, Value>>,
-    /// 实时模型树缓存（血缘/模型视图共用）：port:catalog -> {tree, saved_at 秒}
-    pub model_tree_cache: Mutex<Option<(String, Value, u64)>>,
 }
 
 /// 独立 HTTP 客户端（自更新等后台请求，不与聊天超时共用）。
@@ -85,7 +120,6 @@ impl AppState {
             abort_generation: AtomicU64::new(0),
             last_self_check: Mutex::new(None),
             token_usage: Mutex::new(HashMap::new()),
-            model_tree_cache: Mutex::new(None),
         })
     }
 
