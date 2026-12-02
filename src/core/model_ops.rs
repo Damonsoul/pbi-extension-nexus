@@ -785,15 +785,34 @@ pub async fn set_measures_folder_apply(
     match http_result {
         Ok(v) => Ok(v),
         Err(http_msg) => {
-            match crate::core::tom_write::move_measures_to_folder_via_powershell(
-                port,
-                catalog,
-                target_table,
-                names.clone(),
-                target_folder,
-            )
-            .await
-            {
+            let native_payload = json!({
+                "op": "tom.apply",
+                "action": "movefolder",
+                "port": port,
+                "catalog": catalog,
+                "table": target_table,
+                "folder": target_folder,
+                "names": names.clone(),
+            });
+            let native_result = crate::core::native_dotnet::tom_measure_apply(&native_payload);
+            let result = match native_result {
+                Ok(v) => Ok(v),
+                Err(native_err) => {
+                    if !crate::core::native_dotnet::native_available() {
+                        crate::core::tom_write::move_measures_to_folder_via_powershell(
+                            port,
+                            catalog,
+                            target_table,
+                            names.clone(),
+                            target_folder,
+                        )
+                        .await
+                    } else {
+                        Err(native_err)
+                    }
+                }
+            };
+            match result {
                 Ok(v) => Ok(v),
                 Err(tom_err) => Ok(json!({
                     "success": false,

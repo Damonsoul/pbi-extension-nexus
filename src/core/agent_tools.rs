@@ -682,6 +682,91 @@ fn arg_str(args: &Map<String, Value>, key: &str) -> String {
         .to_string()
 }
 
+/// Python `Repository.get_package_code` 的 Rust 等价：mode=auto 先本地后在线，
+/// 显式 local 只读本地库，显式 online/0 只读市场；找不到返回 None。
+fn library_package_code(
+    config: &crate::core::config::Config,
+    id: &str,
+    mode: &str,
+    version: &str,
+) -> (Option<String>, Value, String) {
+    let id = id.trim();
+    if id.is_empty() {
+        return (None, json!({}), String::new());
+    }
+    let m = mode.trim().to_lowercase();
+    let order: &[&str] = match m.as_str() {
+        "auto" | "" | "none" => &["local", "online"],
+        "online" | "0" => &["online"],
+        "local" => &["local"],
+        _ => &[],
+    };
+    for source in order {
+        match *source {
+            "local" => {
+                let pkg = crate::core::local_lib::read_package(config, id);
+                if pkg.get("success").and_then(Value::as_bool) != Some(true) {
+                    continue;
+                }
+                let code = pkg.get("code").and_then(Value::as_str).unwrap_or("");
+                if code.trim().is_empty() {
+                    continue;
+                }
+                let info = pkg.get("info").cloned().unwrap_or_else(|| json!({}));
+                return (Some(code.to_string()), info, "local".to_string());
+            }
+            "online" => {
+                let pkg = crate::core::local_lib::market_package(id, version);
+                if pkg.get("success").and_then(Value::as_bool) != Some(true) {
+                    continue;
+                }
+                let code = pkg.get("code").and_then(Value::as_str).unwrap_or("");
+                if code.trim().is_empty() {
+                    continue;
+                }
+                let info = pkg.get("info").cloned().unwrap_or_else(|| json!({}));
+                return (Some(code.to_string()), info, "online".to_string());
+            }
+            _ => {}
+        }
+    }
+    (None, json!({}), String::new())
+}
+
+/// 按函数名定位并替换/移除一个函数块，保留包级 annotation 与其它函数。
+fn replace_function_region(code: &str, name: &str, replacement: &str) -> String {
+    let lines: Vec<&str> = code.lines().collect();
+    let re = regex::Regex::new(r#"(?i)^\s*function\s+['"]?([^'"\n=]+?)['"]?\s*="#).unwrap();
+    let heads: Vec<usize> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, line)| re.captures(line).map(|_| i))
+        .collect();
+    let target = name.trim().to_lowercase();
+    for (idx, &head) in heads.iter().enumerate() {
+        let captured = re
+            .captures(lines[head])
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().trim().to_lowercase())
+            .unwrap_or_default();
+        if captured != target {
+            continue;
+        }
+        let mut start = head;
+        while start > 0 && lines[start - 1].trim_start().starts_with("///") {
+            start -= 1;
+        }
+        let end = heads.get(idx + 1).copied().unwrap_or(lines.len());
+        let mut out: Vec<String> = lines[..start].iter().map(|l| l.to_string()).collect();
+        if !replacement.trim().is_empty() {
+            out.extend(replacement.lines().map(|l| l.to_string()));
+        }
+        out.extend(lines[end..].iter().map(|l| l.to_string()));
+        return out.join("\n");
+    }
+    code.to_string()
+}
+
 fn compact(v: &Value) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| v.to_string())
 }
@@ -943,91 +1028,446 @@ try {{
         }
         "install_library_package" => {
             let cfg = crate::core::config::load_config();
-            let id = arg_str(args, "package_name");
-            let version = arg_str(args, "version");
-            let r = crate::core::local_lib::install_from_market(&cfg, &id, &version);
-            Ok(compact(&r))
+            let id = arg_str(args, "package_name").trim().to_string();
+            let version = arg_str(args, "version").trim().to_string();
+            let mode = arg_str(args, "mode").to_lowercase();
+            if id.is_empty() {
+                return Ok(compact(&json!({"success": false, "msg": "包名不能为空"})));
+            }
+            let (code, meta, resolved) = library_package_code(&cfg, &id, &mode, &version);
+            if code.is_none() {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!("未找到函数库包：{id}（可先用 search_library_functions 确认包名）"),
+                })));
+            }
+            let session_path = crate::core::paths::cache_dir().join("mcp-session.json");
+            let session: Value = std::fs::read_to_string(&session_path)
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_else(|| json!({}));
+            let port = session.get("port").and_then(Value::as_u64).unwrap_or(0) as u16;
+            let catalog = session
+                .get("catalog")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if port == 0 || catalog.is_empty() {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": "请先连接 Power BI 模型（connect_to_pbi）",
+                })));
+            }
+            let r = crate::core::tom_write::deploy_tmdl_content(
+                port,
+                &catalog,
+                code.as_deref().unwrap_or(""),
+                meta.get("name").and_then(Value::as_str).unwrap_or(&id),
+            )
+            .await;
+            Ok(compact(&match r {
+                Ok(mut v) => {
+                    if let Some(obj) = v.as_object_mut() {
+                        obj.entry("package").or_insert_with(|| {
+                            json!(meta.get("name").and_then(Value::as_str).unwrap_or(&id))
+                        });
+                        obj.entry("version").or_insert_with(|| {
+                            json!(meta
+                                .get("version")
+                                .and_then(Value::as_str)
+                                .unwrap_or(&version))
+                        });
+                        obj.entry("source").or_insert_with(|| json!(&resolved));
+                    }
+                    v
+                }
+                Err(e) => json!({"success": false, "msg": format!("安装失败：{e}")}),
+            }))
         }
         "get_library_package_functions" => {
-            let id = arg_str(args, "package_name");
-            let version = arg_str(args, "version");
-            let pkg = crate::core::local_lib::market_package(&id, &version);
-            Ok(compact(&pkg))
+            let cfg = crate::core::config::load_config();
+            let id = arg_str(args, "package_name").trim().to_string();
+            let mode = arg_str(args, "mode").to_lowercase();
+            if id.is_empty() {
+                return Ok(compact(&json!({"success": false, "msg": "包名不能为空"})));
+            }
+            let (code, meta, resolved) = library_package_code(&cfg, &id, &mode, "");
+            let Some(code) = code else {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!("未找到函数库包：{id}"),
+                })));
+            };
+            let funcs = crate::core::daxlib_meta::parse_daxlib_functions(&code);
+            let items: Vec<Value> = funcs
+                .iter()
+                .map(|f| {
+                    let doc = f.get("doc").and_then(Value::as_str).unwrap_or("");
+                    let summary = doc
+                        .lines()
+                        .map(|line| line.trim().trim_start_matches('/').trim())
+                        .find(|line| !line.is_empty() && !line.starts_with('@'))
+                        .unwrap_or("")
+                        .chars()
+                        .take(160)
+                        .collect::<String>();
+                    let signature = f
+                        .get("signature")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .chars()
+                        .take(300)
+                        .collect::<String>();
+                    json!({
+                        "name": f.get("name").and_then(Value::as_str).unwrap_or(""),
+                        "signature": signature,
+                        "summary": summary,
+                    })
+                })
+                .collect();
+            Ok(compact(&json!({
+                "success": true,
+                "package": meta.get("name").and_then(Value::as_str).unwrap_or(&id),
+                "version": meta.get("version").and_then(Value::as_str).unwrap_or(""),
+                "source": resolved,
+                "count": items.len(),
+                "functions": items,
+            })))
         }
         "get_local_library_function" => {
             let cfg = crate::core::config::load_config();
-            let pkg_id = arg_str(args, "package_name");
-            let fname = arg_str(args, "function_name");
+            let pkg_id = arg_str(args, "package_name").trim().to_string();
+            let fname = arg_str(args, "function_name").trim().to_string();
+            if pkg_id.is_empty() {
+                return Ok(compact(&json!({"success": false, "msg": "包名不能为空"})));
+            }
             let pkg = crate::core::local_lib::read_package(&cfg, &pkg_id);
-            let funcs = crate::core::daxlib_meta::parse_daxlib_functions(
-                pkg.get("code").and_then(Value::as_str).unwrap_or(""),
-            );
-            match funcs
-                .into_iter()
-                .find(|f| f.get("name").and_then(Value::as_str) == Some(fname.as_str()))
-            {
-                Some(f) => Ok(compact(
-                    &json!({"success": true, "package": pkg_id, "function": fname,
-                    "tmdl": f.get("body").and_then(Value::as_str).unwrap_or(""), "detail": f}),
-                )),
-                None => Err(format!("函数 {pkg_id}.{fname} 不存在")),
+            if pkg.get("success").and_then(Value::as_bool) != Some(true) {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!("本地库中没有包：{pkg_id}"),
+                })));
+            }
+            let canonical = pkg
+                .get("info")
+                .and_then(|info| info.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or(&pkg_id)
+                .to_string();
+            let code = pkg.get("code").and_then(Value::as_str).unwrap_or("");
+            let available = crate::core::local_lib::list_function_names(code);
+            match crate::core::local_lib::get_function(code, &fname) {
+                Some(tmdl) => Ok(compact(&json!({
+                    "success": true,
+                    "package": canonical,
+                    "function": fname,
+                    "tmdl": tmdl,
+                }))),
+                None => Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!("包 {canonical} 中没有函数：{fname}"),
+                    "available": available,
+                }))),
             }
         }
-        "create_local_library_function" | "update_local_library_function" => {
+        "create_local_library_function" => {
             let cfg = crate::core::config::load_config();
-            let pkg_id = arg_str(args, "package_name");
+            let pkg_id = arg_str(args, "package_name").trim().to_string();
             let tmdl = arg_str(args, "function_tmdl");
-            let name = crate::core::local_lib::list_function_names(&tmdl)
+            let description = arg_str(args, "description");
+            let tags = arg_str(args, "tags");
+            if pkg_id.is_empty() {
+                return Ok(compact(&json!({"success": false, "msg": "包名不能为空"})));
+            }
+            let names = crate::core::local_lib::list_function_names(&tmdl);
+            let name = names.first().cloned().unwrap_or_default();
+            if name.is_empty() {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": "函数定义缺少 `function '名称' =` 开头的那一行",
+                })));
+            }
+            let errors = crate::core::daxlib_meta::validate_function_tmdl(&tmdl);
+            if !errors.is_empty() {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!("函数定义未通过校验：{}", errors.join("；")),
+                    "errors": errors,
+                    "functions": [],
+                    "count": 0,
+                })));
+            }
+            // 与 Python create_local_library_function 一致：已存在的函数不能直接覆盖。
+            let existing = crate::core::local_lib::read_package(&cfg, &pkg_id);
+            if existing.get("success").and_then(Value::as_bool) == Some(true) {
+                let old_names = crate::core::local_lib::list_function_names(
+                    existing.get("code").and_then(Value::as_str).unwrap_or(""),
+                );
+                let dupes: Vec<String> = names
+                    .iter()
+                    .filter(|n| old_names.iter().any(|o| o.eq_ignore_ascii_case(n)))
+                    .cloned()
+                    .collect();
+                if !dupes.is_empty() {
+                    let canonical = existing
+                        .get("info")
+                        .and_then(|i| i.get("name"))
+                        .and_then(Value::as_str)
+                        .unwrap_or(&pkg_id);
+                    return Ok(compact(&json!({
+                        "success": false,
+                        "msg": format!(
+                            "包 {canonical} 中已存在函数：{}，如需改动请调用 update_local_library_function",
+                            dupes.join(", ")
+                        ),
+                    })));
+                }
+            }
+            let was_existing = existing.get("success").and_then(Value::as_bool) == Some(true);
+            let mut r = crate::core::local_lib::save_function_with_meta(
+                &cfg,
+                &pkg_id,
+                &name,
+                &tmdl,
+                Some(&description),
+                Some(&tags),
+            );
+            if let Some(obj) = r.as_object_mut() {
+                obj.insert("action".into(), json!("added"));
+                obj.insert("package".into(), json!(&pkg_id));
+                obj.insert("package_created".into(), json!(!was_existing));
+                obj.insert("count".into(), json!(names.len()));
+                let msg = if was_existing {
+                    format!(
+                        "已在本地库包 {pkg_id} 中新增 {} 个函数：{}",
+                        names.len(),
+                        names.join(", ")
+                    )
+                } else {
+                    format!(
+                        "已创建本地库包 {pkg_id} 并写入 {} 个函数：{}",
+                        names.len(),
+                        names.join(", ")
+                    )
+                };
+                obj.insert("msg".into(), json!(msg));
+            }
+            Ok(compact(&r))
+        }
+        "update_local_library_function" => {
+            let cfg = crate::core::config::load_config();
+            let pkg_id = arg_str(args, "package_name").trim().to_string();
+            let fname = arg_str(args, "function_name").trim().to_string();
+            let tmdl = arg_str(args, "function_tmdl");
+            if pkg_id.is_empty() {
+                return Ok(compact(&json!({"success": false, "msg": "包名不能为空"})));
+            }
+            let pkg = crate::core::local_lib::read_package(&cfg, &pkg_id);
+            if pkg.get("success").and_then(Value::as_bool) != Some(true) {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!("本地库中没有包：{pkg_id}"),
+                })));
+            }
+            let canonical = pkg
+                .get("info")
+                .and_then(|info| info.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or(&pkg_id)
+                .to_string();
+            let code = pkg.get("code").and_then(Value::as_str).unwrap_or("");
+            let available = crate::core::local_lib::list_function_names(code);
+            let Some(old_tmdl) = crate::core::local_lib::get_function(code, &fname) else {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!(
+                        "包 {canonical} 中没有函数：{fname}，如需新增请调用 create_local_library_function"
+                    ),
+                    "available": available,
+                })));
+            };
+            if old_tmdl.trim() == tmdl.trim() {
+                return Ok(compact(&json!({
+                    "success": true,
+                    "action": "unchanged",
+                    "function": fname,
+                    "package": canonical,
+                })));
+            }
+            let new_name = crate::core::local_lib::list_function_names(&tmdl)
                 .first()
                 .cloned()
-                .unwrap_or_default();
-            if name.is_empty() {
-                return Err("TMDL 中未找到函数名（function 'pkg.name' = ...）".into());
+                .unwrap_or_else(|| fname.clone());
+            let stripped = replace_function_region(code, &fname, "");
+            let r = crate::core::local_lib::save_package_functions(&cfg, &pkg_id, &stripped);
+            if r.get("success").and_then(Value::as_bool) != Some(true) {
+                return Ok(compact(&r));
             }
-            let r = crate::core::local_lib::save_function(&cfg, &pkg_id, &name, &tmdl);
-            Ok(compact(&r))
+            let mut v = crate::core::local_lib::save_function_with_meta(
+                &cfg, &pkg_id, &new_name, &tmdl, None, None,
+            );
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert(
+                    "action".into(),
+                    json!(if new_name.eq_ignore_ascii_case(&fname) {
+                        "updated"
+                    } else {
+                        "renamed"
+                    }),
+                );
+                obj.insert("function".into(), json!(&new_name));
+                obj.insert("old_function".into(), json!(&fname));
+                obj.insert("package".into(), json!(&canonical));
+            }
+            Ok(compact(&v))
         }
         "patch_local_library_function" => {
             let cfg = crate::core::config::load_config();
-            let pkg_id = arg_str(args, "package_name");
-            let fname = arg_str(args, "function_name");
+            let pkg_id = arg_str(args, "package_name").trim().to_string();
+            let fname = arg_str(args, "function_name").trim().to_string();
             let old_text = arg_str(args, "old_text");
             let new_text = arg_str(args, "new_text");
             let replace_all = args
                 .get("replace_all")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
+            if pkg_id.is_empty() {
+                return Ok(compact(&json!({"success": false, "msg": "包名不能为空"})));
+            }
+            if old_text.is_empty() {
+                return Ok(compact(
+                    &json!({"success": false, "msg": "old_text 不能为空"}),
+                ));
+            }
             let pkg = crate::core::local_lib::read_package(&cfg, &pkg_id);
-            let code = pkg
-                .get("code")
+            if pkg.get("success").and_then(Value::as_bool) != Some(true) {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!("本地库中没有包：{pkg_id}"),
+                })));
+            }
+            let canonical = pkg
+                .get("info")
+                .and_then(|info| info.get("name"))
                 .and_then(Value::as_str)
-                .unwrap_or("")
+                .unwrap_or(&pkg_id)
                 .to_string();
-            if !code.contains(&old_text) {
-                return Err("old_text 未在函数原文中逐字找到".into());
+            let code = pkg.get("code").and_then(Value::as_str).unwrap_or("");
+            let available = crate::core::local_lib::list_function_names(code);
+            let Some(original) = crate::core::local_lib::get_function(code, &fname) else {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!("包 {canonical} 中没有函数：{fname}"),
+                    "available": available,
+                })));
+            };
+            let occurrences = original.matches(&old_text).count();
+            if occurrences == 0 {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": "在函数中找不到 old_text 片段。请先用 get_local_library_function 读取原文，注意缩进与换行必须完全一致",
+                })));
+            }
+            if occurrences > 1 && !replace_all {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!(
+                        "该片段在函数中出现 {occurrences} 次；请提供更长的唯一片段，或设置 replace_all=true 全部替换"
+                    ),
+                    "occurrences": occurrences,
+                })));
             }
             let patched = if replace_all {
-                code.replace(&old_text, &new_text)
+                original.replace(&old_text, &new_text)
             } else {
-                code.replacen(&old_text, &new_text, 1)
+                original.replacen(&old_text, &new_text, 1)
             };
-            let r = crate::core::local_lib::save_function(&cfg, &pkg_id, &fname, &patched);
-            Ok(compact(&r))
+            let errors = crate::core::daxlib_meta::validate_function_tmdl(&patched);
+            if !errors.is_empty() {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!("修改后未通过校验，未写入：{}", errors.join("；")),
+                    "errors": errors,
+                })));
+            }
+            let new_name = crate::core::local_lib::list_function_names(&patched)
+                .first()
+                .cloned()
+                .unwrap_or_else(|| fname.clone());
+            let stripped = replace_function_region(code, &fname, "");
+            let r = crate::core::local_lib::save_package_functions(&cfg, &pkg_id, &stripped);
+            if r.get("success").and_then(Value::as_bool) != Some(true) {
+                return Ok(compact(&r));
+            }
+            let mut v = crate::core::local_lib::save_function_with_meta(
+                &cfg, &pkg_id, &new_name, &patched, None, None,
+            );
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert("action".into(), json!("patched"));
+                obj.insert("function".into(), json!(&new_name));
+                obj.insert("package".into(), json!(&canonical));
+                obj.insert(
+                    "replacements".into(),
+                    json!(if replace_all { occurrences } else { 1 }),
+                );
+            }
+            Ok(compact(&v))
         }
         "delete_local_library_function" => {
             let cfg = crate::core::config::load_config();
-            let r = crate::core::local_lib::delete_function(
-                &cfg,
-                &arg_str(args, "package_name"),
-                &arg_str(args, "function_name"),
-            );
-            Ok(compact(&r))
+            let pkg_id = arg_str(args, "package_name").trim().to_string();
+            let fname = arg_str(args, "function_name").trim().to_string();
+            if pkg_id.is_empty() {
+                return Ok(compact(&json!({"success": false, "msg": "包名不能为空"})));
+            }
+            let pkg = crate::core::local_lib::read_package(&cfg, &pkg_id);
+            if pkg.get("success").and_then(Value::as_bool) != Some(true) {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!("本地库中没有包：{pkg_id}"),
+                })));
+            }
+            let canonical = pkg
+                .get("info")
+                .and_then(|info| info.get("name"))
+                .and_then(Value::as_str)
+                .unwrap_or(&pkg_id)
+                .to_string();
+            let code = pkg.get("code").and_then(Value::as_str).unwrap_or("");
+            let available = crate::core::local_lib::list_function_names(code);
+            if crate::core::local_lib::get_function(code, &fname).is_none() {
+                return Ok(compact(&json!({
+                    "success": false,
+                    "msg": format!("包 {canonical} 中没有函数：{fname}"),
+                    "available": available,
+                })));
+            }
+            let r = crate::core::local_lib::delete_function(&cfg, &pkg_id, &fname);
+            let mut v = r;
+            if let Some(obj) = v.as_object_mut() {
+                obj.insert(
+                    "msg".into(),
+                    json!(format!("已从 {canonical} 删除函数 {fname}")),
+                );
+                obj.insert("package".into(), json!(&canonical));
+                obj.insert("function".into(), json!(&fname));
+            }
+            Ok(compact(&v))
         }
         "delete_local_library_package" => {
             let cfg = crate::core::config::load_config();
-            let id = arg_str(args, "package_name");
-            let r = crate::core::local_lib::save_package_functions(&cfg, &id, "");
-            Ok(compact(&r))
+            let id = arg_str(args, "package_name").trim().to_string();
+            if id.is_empty() {
+                return Ok(compact(&json!({"success": false, "msg": "包名不能为空"})));
+            }
+            let r = crate::core::local_lib::delete_package(&cfg, &id);
+            let mut v = r;
+            if v.get("success").and_then(Value::as_bool) == Some(true) {
+                if let Some(obj) = v.as_object_mut() {
+                    obj.insert("msg".into(), json!(format!("已删除本地库包 {id}")));
+                }
+            }
+            Ok(compact(&v))
         }
         "list_field_parameters" => {
             let dir = crate::core::paths::cache_dir().join("field_parameters");
@@ -1162,6 +1602,67 @@ mod tests {
             55,
             "应迁移 Python ALL_TOOLS + 可选 HTML 工具 + 原内置工具"
         );
+    }
+
+    #[tokio::test]
+    async fn library_tools_respect_local_mode_and_manifest() {
+        let root = std::env::temp_dir().join(format!("nexus-lib-tools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("ToolTest").join("lib")).unwrap();
+        std::fs::write(
+            root.join("ToolTest").join("manifest.daxlib"),
+            r#"{"id":"ToolTest","version":"1.0.0","description":"local","authors":"User","tags":["Local"]}"#,
+        )
+        .unwrap();
+        let code = "function 'ToolTest.Echo' = (x : STRING = \"ok\") => x & \"!!!\"\n";
+        std::fs::write(
+            root.join("ToolTest").join("lib").join("functions.tmdl"),
+            code,
+        )
+        .unwrap();
+
+        let state = crate::state::AppState::new().unwrap();
+        let mut cfg = crate::core::config::load_config();
+        cfg.insert(
+            "local_lib_path".into(),
+            json!(root.to_string_lossy().to_string()),
+        );
+
+        let mut args = Map::new();
+        args.insert("package_name".into(), json!("ToolTest"));
+        args.insert("mode".into(), json!("local"));
+        let res = run(&state, &cfg, "get_library_package_functions", &args)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_str(&res).unwrap();
+        assert_eq!(v["success"], true, "res={res}");
+        assert_eq!(v["source"], "local");
+        assert_eq!(v["count"], 1);
+        assert_eq!(v["functions"][0]["name"], "ToolTest.Echo");
+
+        let mut args = Map::new();
+        args.insert("package_name".into(), json!("ToolTest"));
+        args.insert("function_name".into(), json!("Echo"));
+        let res = run(&state, &cfg, "get_local_library_function", &args)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_str(&res).unwrap();
+        assert_eq!(v["success"], false);
+        assert_eq!(v["available"][0], "ToolTest.Echo");
+        assert!(v["msg"].as_str().unwrap().contains("ToolTest"));
+
+        args.insert("function_name".into(), json!("ToolTest.Echo"));
+        let res = run(&state, &cfg, "get_local_library_function", &args)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_str(&res).unwrap();
+        assert_eq!(v["success"], true, "res={res}");
+        assert!(v["tmdl"]
+            .as_str()
+            .unwrap()
+            .contains("function 'ToolTest.Echo'"));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

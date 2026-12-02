@@ -10,8 +10,8 @@ use crate::core::{
     agent_tools, agnes, backup, chat_core, config as cfgmod, dax_functions, daxlib_meta,
     error_hints, field_params, history, html_charts, html_charts_full, local_lib, logging,
     model_ops, pbi_ports, pbip, pricing, prompts, providers, remote, skills, sync as syncmod,
-    time_intelligence, title_gen, token_usage, tom_write, tool_display, tool_registry,
-    web_search, xmla,
+    time_intelligence, title_gen, token_usage, tom_write, tool_display, tool_registry, web_search,
+    xmla,
 };
 use crate::state::AppState;
 use tauri_plugin_opener::OpenerExt;
@@ -281,7 +281,11 @@ pub async fn conv_auto_title(
                 .get("root")
                 .and_then(|r| r.get("turns"))
                 .and_then(|t| t.as_array())
-                .map(|a| a.iter().filter(|t| t.get("role").and_then(Value::as_str) == Some("user")).count())
+                .map(|a| {
+                    a.iter()
+                        .filter(|t| t.get("role").and_then(Value::as_str) == Some("user"))
+                        .count()
+                })
                 .unwrap_or(0);
             let title = rec
                 .get("meta")
@@ -372,14 +376,20 @@ pub async fn conv_auto_title(
         .await
     {
         Ok(r) => r,
-        Err(e) => return Ok(json!({"success": true, "generated": false, "reason": format!("request: {e}")})),
+        Err(e) => {
+            return Ok(
+                json!({"success": true, "generated": false, "reason": format!("request: {e}")}),
+            )
+        }
     };
     if !resp.status().is_success() {
         return Ok(json!({"success": true, "generated": false, "reason": "http_status"}));
     }
     let payload: Value = match resp.json().await {
         Ok(v) => v,
-        Err(e) => return Ok(json!({"success": true, "generated": false, "reason": format!("json: {e}")})),
+        Err(e) => {
+            return Ok(json!({"success": true, "generated": false, "reason": format!("json: {e}")}))
+        }
     };
     let raw = payload
         .get("choices")
@@ -1211,7 +1221,10 @@ fn webview2_version() -> Option<String> {
     }
     let mut found: Vec<String> = Vec::new();
     for root in roots {
-        let base = root.join("Microsoft").join("EdgeWebView").join("Application");
+        let base = root
+            .join("Microsoft")
+            .join("EdgeWebView")
+            .join("Application");
         if let Ok(entries) = std::fs::read_dir(&base) {
             for entry in entries.flatten() {
                 if entry.path().join("msedgewebview2.exe").is_file() {
@@ -1321,7 +1334,10 @@ pub fn util_self_check(state: State<'_, Arc<AppState>>) -> Result<Value, String>
             if assets_ok {
                 format!("界面资源完整（{asset_count} 项）")
             } else {
-                format!("缺少 dax_functions.json（{}）", crate::core::paths::assets_dir().to_string_lossy())
+                format!(
+                    "缺少 dax_functions.json（{}）",
+                    crate::core::paths::assets_dir().to_string_lossy()
+                )
             },
         ),
         check_item(
@@ -1330,7 +1346,9 @@ pub fn util_self_check(state: State<'_, Arc<AppState>>) -> Result<Value, String>
             if model_configured {
                 format!("模型服务 {provider_label}，密钥已配置")
             } else {
-                format!("模型服务 {provider_label}，尚未填写 API Key；AI 对话与函数市场可用性会受限。")
+                format!(
+                    "模型服务 {provider_label}，尚未填写 API Key；AI 对话与函数市场可用性会受限。"
+                )
             },
         ),
         check_item(
@@ -2104,6 +2122,12 @@ pub fn token_reset(state: State<'_, Arc<AppState>>, session_id: String) -> Resul
 // ---------------------------------------------------------------------------
 
 /// 扫描本地 Power BI Desktop 实例（端口 / 报表名 / PID），供左下角连接区使用。
+/// 启动时自检 .NET 8 / hostfxr / 托管桥接是否可用，供前端提示安装运行时。
+#[tauri::command]
+pub fn dotnet_status() -> Result<Value, String> {
+    Ok(crate::core::native_dotnet::dotnet_status())
+}
+
 #[tauri::command]
 pub fn scan_ports() -> Result<Value, String> {
     let list = pbi_ports::scan_ports();
@@ -2184,14 +2208,27 @@ pub async fn xmla_connect(state: State<'_, Arc<AppState>>, port: u16) -> Result<
         );
     }
 
-    // 降级：PowerShell + ADOMD.NET
-    let adomd = xmla::execute_via_adomd_powershell(
-        port,
-        "SELECT [CATALOG_NAME] FROM $SYSTEM.DBSCHEMA_CATALOGS",
-        "",
-        1,
-    )
-    .await;
+    // 降级：进程内 .NET/ADOMD（主），PowerShell 仅作运行时不可用时的兜底。
+    let native = crate::core::native_dotnet::call_native(&json!({
+        "op": "adomd.query",
+        "port": port,
+        "query": "SELECT [CATALOG_NAME] FROM $SYSTEM.DBSCHEMA_CATALOGS",
+        "catalog": "",
+        "topN": 1,
+    }));
+    let adomd = match native {
+        Ok(v) => Ok(v),
+        Err(e) if crate::core::native_dotnet::native_available() => Err(e),
+        Err(_) => {
+            xmla::execute_via_adomd_powershell(
+                port,
+                "SELECT [CATALOG_NAME] FROM $SYSTEM.DBSCHEMA_CATALOGS",
+                "",
+                1,
+            )
+            .await
+        }
+    };
 
     match adomd {
         Ok(result) => {
@@ -2225,15 +2262,20 @@ pub async fn xmla_connect(state: State<'_, Arc<AppState>>, port: u16) -> Result<
                 "连接成功",
                 &[
                     ("port", port.to_string()),
-                    ("transport", "adomd-powershell".into()),
+                    ("transport", result.get("transport").and_then(Value::as_str).unwrap_or("adomd").to_string()),
                     ("catalog", db.clone()),
                     ("elapsed_ms", started.elapsed().as_millis().to_string()),
                 ],
             );
+            let transport = result
+                .get("transport")
+                .and_then(Value::as_str)
+                .unwrap_or("adomd")
+                .to_string();
             *state.pbi.lock().map_err(|e| e.to_string())? =
-                Some(json!({"port": port, "catalog": db, "transport": "adomd-powershell"}));
+                Some(json!({"port": port, "catalog": db, "transport": transport}));
             Ok(json!({"success": true, "port": port, "database": db,
-                      "msg": format!("已连接: {db}"), "transport": "adomd-powershell"}))
+                      "msg": format!("已连接: {db}"), "transport": transport}))
         }
         Err(raw) => {
             let elapsed = started.elapsed().as_millis();

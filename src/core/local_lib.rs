@@ -165,21 +165,63 @@ fn package_dir(config: &Config, id: &str) -> Option<PathBuf> {
         return Some(direct);
     }
     if let Ok(entries) = std::fs::read_dir(&root) {
+        let mut found: Option<PathBuf> = None;
         for e in entries.flatten() {
             let p = e.path();
             if !p.is_dir() {
                 continue;
             }
             if let Some(m) = manifest_of(&p) {
-                if m.get("id").and_then(Value::as_str).unwrap_or("") == id
-                    || m.get("name").and_then(Value::as_str).unwrap_or("") == id
-                {
+                let name = m.get("id").and_then(Value::as_str).unwrap_or("");
+                let alias = m.get("name").and_then(Value::as_str).unwrap_or("");
+                // 与 Python get_local_package_info 一致：优先精确 id，再大小写无关兜底。
+                if name == id || alias == id {
                     return Some(p);
+                }
+                if name.eq_ignore_ascii_case(id) || alias.eq_ignore_ascii_case(id) {
+                    found = Some(p);
                 }
             }
         }
+        if let Some(p) = found {
+            return Some(p);
+        }
+    }
+    // 兼容历史数据：目录存在且含 functions.tmdl，但缺少 manifest。
+    // Python 的 fetch_local_packages 会跳过这种包，但用户已经通过工具写入的
+    // 函数和 nexus-mcp 的 get_local_function_code 仍应能读到，不能据此报“函数不存在”。
+    if direct.is_dir() && direct.join("lib").join("functions.tmdl").is_file() {
+        return Some(direct);
     }
     None
+}
+
+/// 新建本地包时补齐 manifest，与 Python `save_local_package` 一致。
+/// 没有 manifest 的包不会被 fetch_local_packages / 函数市场识别，
+/// 这正是 ToolTest 函数已写入但 UI 与工具都查不到的根因。
+fn ensure_manifest(dir: &Path, id: &str, description: Option<&str>, tags: Option<&str>) -> bool {
+    let manifest_path = dir.join("manifest.daxlib");
+    if manifest_path.is_file() {
+        return true;
+    }
+    let tags = tags
+        .unwrap_or("Local")
+        .split(',')
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>();
+    let manifest = json!({
+        "id": id,
+        "version": "1.0.0",
+        "authors": "User",
+        "description": description.unwrap_or(""),
+        "tags": tags,
+    });
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&manifest).unwrap_or_else(|_| manifest.to_string()),
+    )
+    .is_ok()
 }
 
 fn package_dir_or_create(config: &Config, id: &str) -> Option<PathBuf> {
@@ -290,6 +332,9 @@ pub fn save_package_functions(config: &Config, id: &str, code: &str) -> Value {
         Some(d) => d,
         None => return json!({"success": false, "error": "无效的包名或未配置本地库路径"}),
     };
+    if !ensure_manifest(&dir, id, None, None) {
+        return json!({"success": false, "error": "写入 manifest 失败"});
+    }
     let p = dir.join("lib").join("functions.tmdl");
     if let Some(parent) = p.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -300,18 +345,39 @@ pub fn save_package_functions(config: &Config, id: &str, code: &str) -> Value {
     }
 }
 
-pub fn save_function(config: &Config, id: &str, name: &str, code: &str) -> Value {
+/// Python `create_local_library_function` 会在包不存在时写 manifest + functions.tmdl；
+/// Rust 之前只建目录，导致新包在函数市场与 read_package 中都不存在。
+pub fn save_function_with_meta(
+    config: &Config,
+    id: &str,
+    name: &str,
+    code: &str,
+    description: Option<&str>,
+    tags: Option<&str>,
+) -> Value {
     let dir = match package_dir_or_create(config, id) {
         Some(d) => d,
         None => return json!({"success": false, "error": "无效的包名或未配置本地库路径"}),
     };
+    if !ensure_manifest(&dir, id, description, tags) {
+        return json!({"success": false, "error": "写入 manifest 失败"});
+    }
     let p = dir.join("lib").join("functions.tmdl");
     let old = read_text(&p).unwrap_or_default();
     let new = replace_block(&old, name, Some(code));
     match std::fs::write(&p, &new) {
-        Ok(()) => json!({"success": true, "functions": list_function_names(&new)}),
+        Ok(()) => json!({
+            "success": true,
+            "package": id,
+            "function": name,
+            "functions": list_function_names(&new),
+        }),
         Err(e) => json!({"success": false, "error": format!("写入失败: {}", e)}),
     }
+}
+
+pub fn save_function(config: &Config, id: &str, name: &str, code: &str) -> Value {
+    save_function_with_meta(config, id, name, code, None, None)
 }
 
 pub fn delete_function(config: &Config, id: &str, name: &str) -> Value {
@@ -916,6 +982,45 @@ mod tests {
         let del = delete_package(&cfg, "P");
         assert_eq!(del["success"], true);
         assert!(!pkg.exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn create_package_writes_manifest_and_reads_back() {
+        let root = temp_root("create_manifest");
+        let mut cfg = Config::new();
+        cfg.insert(
+            "local_lib_path".into(),
+            json!(root.to_string_lossy().to_string()),
+        );
+        let code = "/// doc\nfunction 'ToolTest.Echo' = (x : STRING = \"ok\") => x & \"!!!\"\n";
+        let r = save_function_with_meta(
+            &cfg,
+            "ToolTest",
+            "ToolTest.Echo",
+            code,
+            Some("全量工具测试用本地函数"),
+            Some("Local,Test"),
+        );
+        assert_eq!(r["success"], true, "error={:?}", r["error"]);
+        let pkg_dir = root.join("ToolTest");
+        assert!(pkg_dir.join("manifest.daxlib").is_file());
+        let manifest: Value = serde_json::from_str(
+            &std::fs::read_to_string(pkg_dir.join("manifest.daxlib")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(manifest["id"], "ToolTest");
+        assert_eq!(manifest["tags"].as_array().unwrap().len(), 2);
+
+        let list = list_packages(&cfg);
+        assert!(list["packages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == "ToolTest"));
+        let detail = read_package(&cfg, "tooltest");
+        assert_eq!(detail["success"], true, "大小写不敏感兜底应生效");
+        assert_eq!(detail["functions"][0]["name"], "ToolTest.Echo");
         let _ = std::fs::remove_dir_all(&root);
     }
 

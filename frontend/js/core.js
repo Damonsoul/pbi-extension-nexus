@@ -35,9 +35,15 @@ function toggleSidebar() {
     try { localStorage.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? '1' : '0'); } catch (e) { /* 忽略 */ }
 }
 
-window.addEventListener('appBridgeready', function() {
+window.addEventListener('appBridgeready', async function() {
     applySidebarState();
-    scanPorts(true); 
+    try {
+        const runtime = await appBridge.api.dotnet_status();
+        if (runtime && runtime.available === false && typeof showNexusToast === 'function') {
+            showNexusToast(runtime.message || 'Please install .NET 8 Desktop Runtime (x64).');
+        }
+    } catch (e) { /* 自检失败不阻断启动 */ }
+    await scanPorts(true);
     loadSettings();
     loadBranding(); 
     if (typeof initModelView === 'function') initModelView();
@@ -227,19 +233,25 @@ async function registerPbiExternalTool() {
 }
 
 async function scanPorts(isAutoInit = false) {
-    const instances = await appBridge.api.scan_ports();
+    let instances = [];
+    try {
+        const raw = await appBridge.api.scan_ports();
+        instances = Array.isArray(raw) ? raw : ((raw && raw.instances) || []);
+    } catch (e) { instances = []; }
     const s = document.getElementById('port-select');
     s.innerHTML = '';
-    
-    instances.forEach(item => { 
-        let o = document.createElement('option'); 
-        o.value = item.port; 
-        o.text = `${item.name} (${item.port})`; 
-        s.add(o); 
+
+    instances.forEach(item => {
+        let o = document.createElement('option');
+        o.value = item.port;
+        o.text = `${item.name} (${item.port})`;
+        s.add(o);
     });
 
-    if (isAutoInit && instances.length === 1) {
-        setTimeout(() => connectPBI(), 300);
+    if (isAutoInit && instances.length > 0) {
+        // 启动时自动连接第一个已运行的 Power BI Desktop 实例。
+        s.value = String(instances[0].port);
+        setTimeout(() => connectPBI(), 100);
     } else if (instances.length === 0) {
         const container = document.getElementById('model-tree-container');
         if (container) container.innerHTML = '<div class="text-center p-5 text-muted"><i class="bi bi-exclamation-circle fs-2"></i><br>No running Power BI Desktop detected</div>';

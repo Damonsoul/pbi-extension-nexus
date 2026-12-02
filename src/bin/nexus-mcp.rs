@@ -211,6 +211,84 @@ fn tools() -> Vec<Value> {
             json!({}),
             &[],
         ),
+        tool(
+            "install_library_package",
+            "把函数库包安装进当前模型（写入操作）",
+            json!({
+                "package_name": {"type": "string"},
+                "mode": {"type": "string", "description": "auto|online|local，默认 auto"},
+                "version": {"type": "string", "description": "默认最新"}
+            }),
+            &["package_name"],
+        ),
+        tool(
+            "get_library_package_functions",
+            "安装前预览：列出函数包中的全部函数（名称、签名、说明）",
+            json!({
+                "package_name": {"type": "string"},
+                "mode": {"type": "string", "description": "auto|online|local，默认 auto"}
+            }),
+            &["package_name"],
+        ),
+        tool(
+            "get_local_library_function",
+            "读取本地库函数的完整 TMDL 定义",
+            json!({
+                "package_name": {"type": "string"},
+                "function_name": {"type": "string"}
+            }),
+            &["package_name", "function_name"],
+        ),
+        tool(
+            "create_local_library_function",
+            "在本地库新建函数（包不存在时自动创建）",
+            json!({
+                "package_name": {"type": "string"},
+                "function_tmdl": {"type": "string", "description": "完整 TMDL 函数块"},
+                "description": {"type": "string"},
+                "tags": {"type": "string", "description": "逗号分隔，默认 Local"}
+            }),
+            &["package_name", "function_tmdl"],
+        ),
+        tool(
+            "update_local_library_function",
+            "整体替换本地库函数（可顺带改名）",
+            json!({
+                "package_name": {"type": "string"},
+                "function_name": {"type": "string"},
+                "function_tmdl": {"type": "string"}
+            }),
+            &["package_name", "function_name", "function_tmdl"],
+        ),
+        tool(
+            "patch_local_library_function",
+            "按原文片段局部替换本地库函数",
+            json!({
+                "package_name": {"type": "string"},
+                "function_name": {"type": "string"},
+                "old_text": {"type": "string", "description": "需与原文逐字一致"},
+                "new_text": {"type": "string"},
+                "replace_all": {"type": "boolean"}
+            }),
+            &["package_name", "function_name", "old_text", "new_text"],
+        ),
+        tool(
+            "delete_local_library_function",
+            "从本地函数库包中删除一个函数",
+            json!({
+                "package_name": {"type": "string"},
+                "function_name": {"type": "string"}
+            }),
+            &["package_name", "function_name"],
+        ),
+        tool(
+            "delete_local_library_package",
+            "删除整个本地函数库包（不可恢复）",
+            json!({
+                "package_name": {"type": "string"}
+            }),
+            &["package_name"],
+        ),
     ]
 }
 
@@ -355,6 +433,26 @@ async fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
         "list_local_dax_library" => {
             let cfg = nexus_rust::core::config::load_config();
             Ok(nexus_rust::core::local_lib::list_packages(&cfg))
+        }
+        name @ ("install_library_package"
+        | "get_library_package_functions"
+        | "get_local_library_function"
+        | "create_local_library_function"
+        | "update_local_library_function"
+        | "patch_local_library_function"
+        | "delete_local_library_function"
+        | "delete_local_library_package") => {
+            // GUI 对话与 MCP 共用同一套工具实现，避免两边行为漂移。
+            let state = nexus_rust::state::AppState::new()
+                .map_err(|e| format!("初始化工具状态失败：{e}"))?;
+            let cfg = nexus_rust::core::config::load_config();
+            let mut arguments = serde_json::Map::new();
+            if let Value::Object(map) = args {
+                arguments = map.clone();
+            }
+            let text = nexus_rust::core::agent_tools::run(&state, &cfg, name, &arguments).await?;
+            let value: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({"msg": text}));
+            Ok(value)
         }
         "get_local_function_code" => {
             let cfg = nexus_rust::core::config::load_config();

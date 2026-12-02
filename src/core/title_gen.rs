@@ -104,8 +104,14 @@ mod tests {
 
     #[test]
     fn prefix_added_when_missing() {
-        assert_eq!(ensure_pbi_prefix("销售同比分析", "自驾业务"), "[自驾业务] 销售同比分析");
-        assert_eq!(ensure_pbi_prefix("[自驾业务] 销售", "自驾业务"), "[自驾业务] 销售");
+        assert_eq!(
+            ensure_pbi_prefix("销售同比分析", "自驾业务"),
+            "[自驾业务] 销售同比分析"
+        );
+        assert_eq!(
+            ensure_pbi_prefix("[自驾业务] 销售", "自驾业务"),
+            "[自驾业务] 销售"
+        );
         assert_eq!(ensure_pbi_prefix("标题", ""), "标题");
     }
 
@@ -139,7 +145,10 @@ mod tests {
 
     #[test]
     fn finalize_combines_clean_and_prefix() {
-        assert_eq!(finalize_title("「销量分析」", "自驾业务"), "[自驾业务] 销量分析");
+        assert_eq!(
+            finalize_title("「销量分析」", "自驾业务"),
+            "[自驾业务] 销量分析"
+        );
         assert_eq!(finalize_title("   ", "x"), "");
     }
 

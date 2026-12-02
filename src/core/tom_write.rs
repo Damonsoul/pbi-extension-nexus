@@ -1,19 +1,19 @@
 //! Power BI 本地模型的实时写入层（Rust 重写版）。
 //!
-//! 两条写入路径：
+//! 三条写入路径：
 //! 1. XMLA-over-HTTP + TMSL（默认基础实现，无需 .NET）：度量值增删改用 XMLA `Execute`
 //!    + TMSL JSON（`create` / `alter` / `delete`）；模型树用 XMLA `Discover`。
-//! 2. PowerShell + .NET/CLR TOM（AMO 程序集）：Rust 无法直接承载 CLR，因此通过
-//!    `powershell.exe -EncodedCommand` 调用 `Microsoft.AnalysisServices.Tabular`，
-//!    以真正的 TOM 对象模型执行度量值新增/更新/删除并 `SaveChanges()`。
-//!    脚本通过 JSON 载荷注入，杜绝 PowerShell 注入；连接失败给出明确降级提示。
+//! 2. 进程内 .NET/CLR TOM（主路径）：Rust 通过 hostfxr 加载 `NexusBridge.dll`，
+//!    直接调用随包的 `Microsoft.AnalysisServices.Tabular`，不依赖 PowerShell；
+//!    托管端复用连接，避免每次操作重新启动解释器。
+//! 3. PowerShell + .NET/CLR TOM（兼容降级）：仅在进程内 .NET 桥接不可用时尝试。
 //!
 //! 所有外部输入都做 XML 转义与标识符校验，写入必须显式指定 catalog，
 //! 不接受任何文件系统路径；目标实例不支持写入时返回明确中文错误并提示
 //! PBIP 离线度量管理作为替代方案。
 
 use crate::core::paths;
-use crate::core::xmla::{parse_powershell_json, run_powershell};
+use crate::core::xmla::{parse_powershell_json, run_tom_powershell};
 use reqwest::header::CONTENT_TYPE;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -248,8 +248,9 @@ pub async fn is_available(port: u16) -> Result<bool, String> {
 /// 每条写入前都先打一次注定失败的 HTTP 请求会把错误信息淹在
 /// “连接 XMLA 失败”里，也浪费一次 60s 超时。这里先做一次 200ms 内的
 /// 连通性探测并缓存结果，只有确认存在 HTTP 服务时才走 TMSL。
-static HTTP_XMLA_PORTS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u16, bool>>> =
-    std::sync::OnceLock::new();
+static HTTP_XMLA_PORTS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<u16, bool>>,
+> = std::sync::OnceLock::new();
 
 fn http_xmla_cache() -> &'static std::sync::Mutex<std::collections::HashMap<u16, bool>> {
     HTTP_XMLA_PORTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
@@ -277,7 +278,10 @@ async fn http_xmla_reachable(port: u16) -> bool {
     let ok = client
         .post(&url)
         .header("Content-Type", "text/xml; charset=utf-8")
-        .header("SOAPAction", "\"urn:schemas-microsoft-com:xml-analysis:Discover\"")
+        .header(
+            "SOAPAction",
+            "\"urn:schemas-microsoft-com:xml-analysis:Discover\"",
+        )
         .body(envelope(&discover_body("DBSCHEMA_CATALOG", "")))
         .send()
         .await
@@ -605,7 +609,7 @@ async fn tmsl_with_tom_fallback(
         None
     };
 
-    let result = TomMeasureRequest {
+    let request = TomMeasureRequest {
         action,
         port,
         catalog,
@@ -617,20 +621,119 @@ async fn tmsl_with_tom_fallback(
         format_string,
         move_names: Vec::new(),
         assembly_dir: None,
-    }
-    // 必须注入随包分发的 assets/lib：没有它 PowerShell 找不到 TOM 程序集，
-    // 会直接报 “未找到 Microsoft.AnalysisServices.Tabular 程序集”。
-    .with_bundled_assembly_dir()
-    .apply()
-    .await;
+    };
+    let result = request.apply_native().await;
+    let result = match result {
+        Ok(v) => Ok(v),
+        Err(native_err) => {
+            // 只有进程内 .NET 不可用时才回退 PowerShell；业务写入失败不应重复执行。
+            if !crate::core::native_dotnet::native_available() {
+                request
+                    .with_bundled_assembly_dir()
+                    .apply()
+                    .await
+                    .map_err(|e| write_error(action.label(), &e))
+            } else {
+                Err(native_err)
+            }
+        }
+    };
     match result {
         Ok(v) => Ok(v),
         Err(tom_err) => Err(match http_err {
-            Some(e) => format!("{e}；TOM PowerShell 降级也失败：{tom_err}"),
+            Some(e) => format!("{e}；TOM 写入也失败：{tom_err}"),
             // 没有 HTTP 端点时不要再把 “XMLA 失败” 写进错误，只报真正的 TOM 错误。
             None => tom_err,
         }),
     }
+}
+
+/// 把本地/在线函数包里的 TMDL 函数合并到当前 Power BI 模型（Python 版 deploy_tmdl_content 的最小 Rust 实现）。
+/// 优先进程内 .NET + TOM；托管桥接不可用时才降级 PowerShell。TMDL 反序列化后只取 Functions 合并，安装函数包不应创建表或度量值。
+pub async fn deploy_tmdl_content(
+    port: u16,
+    catalog: &str,
+    tmdl: &str,
+    package_name: &str,
+) -> Result<Value, String> {
+    if port == 0 {
+        return Err("XMLA 端口号无效，请先连接 Power BI 模型".to_string());
+    }
+    if catalog.trim().is_empty() {
+        return Err("未识别到数据库目录，请先连接 Power BI 模型".to_string());
+    }
+    if tmdl.trim().is_empty() {
+        return Ok(json!({"success": true, "msg": "未检测到变更。", "package": package_name}));
+    }
+    if tmdl.chars().count() > MAX_EXPRESSION_CHARS {
+        return Err(format!(
+            "函数包 TMDL 过长（最多 {MAX_EXPRESSION_CHARS} 个字符）"
+        ));
+    }
+    let tmdl = strip_preview_blocks(tmdl);
+    let payload = json!({
+        "op": "tom.tmdl",
+        "port": port,
+        "catalog": catalog,
+        "package": package_name,
+        "tmdl": tmdl,
+    });
+    let result = crate::core::native_dotnet::call_native(&payload);
+    let value = match result {
+        Ok(v) => v,
+        Err(native_err) => {
+            if !crate::core::native_dotnet::native_available() {
+                let legacy = json!({
+                    "port": port,
+                    "catalog": catalog,
+                    "package": package_name,
+                    "tmdl": tmdl,
+                    "assemblyDir": paths::assets_dir().join("lib").to_string_lossy(),
+                })
+                .to_string();
+                let script = TOM_DEPLOY_PS_TEMPLATE.replace("__PAYLOAD__", &legacy.replace('\'', "''"));
+                let (stdout, stderr) = run_tom_powershell(&script).await?;
+                parse_powershell_json(&stdout, &stderr).map_err(|e| {
+                    format!(
+                        "安装函数包失败：{e}；stderr 摘要：{}",
+                        crate::core::xmla::clean_clixml(&stderr)
+                    )
+                })?
+            } else {
+                return Err(native_err);
+            }
+        }
+    };
+    if value.get("success").and_then(Value::as_bool) == Some(true) {
+        Ok(value)
+    } else {
+        Err(value
+            .get("msg")
+            .and_then(Value::as_str)
+            .unwrap_or("安装函数包失败")
+            .to_string())
+    }
+}
+
+/// 去掉 /// @preview ... /// @end-preview 样例块，避免 HTML 样例进入 TMDL 解析。
+fn strip_preview_blocks(tmdl: &str) -> String {
+    let mut out = Vec::new();
+    let mut in_preview = false;
+    for line in tmdl.lines() {
+        let t = line.trim();
+        if t.starts_with("/// @preview") {
+            in_preview = true;
+            continue;
+        }
+        if t.starts_with("/// @end-preview") {
+            in_preview = false;
+            continue;
+        }
+        if !in_preview {
+            out.push(line);
+        }
+    }
+    out.join("\n")
 }
 
 pub async fn add_measure(
@@ -796,17 +899,9 @@ if ($p.assemblyDir) { $asmDirs += $p.assemblyDir }
 # 而 $ErrorActionPreference='Stop' 会让任何参数绑定失败直接终止脚本
 # （用户拖度量值到文件夹时看到的 CLIXML Join-Path 报错就源于此）。
 $sep = [IO.Path]::DirectorySeparatorChar
-try {
-    $exe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
-    if ($exe) {
-        $exeDir = [IO.Path]::GetDirectoryName($exe)
-        if ($exeDir) {
-            $asmDirs += [IO.Path]::Combine($exeDir, 'assets', 'lib')
-            $asmDirs += [IO.Path]::Combine($exeDir, 'lib')
-            $asmDirs += [IO.Path]::Combine($exeDir, '..', 'assets', 'lib')
-        }
-    }
-} catch { }
+# 只探测目录，不在这里 Add-Type/LoadFrom。pwsh 可能预加载 GAC 中的旧版
+# Microsoft.AnalysisServices.* v14（.NET Framework），Add-Type 会失败；后面的
+# _NexusLoadTomAssemblies 用 LoadFile 显式加载随包 v19，绕开 GAC 绑定。
 try {
     $cwd = [IO.Directory]::GetCurrentDirectory()
     if ($cwd) {
@@ -825,38 +920,46 @@ $dlls = @(
     'Microsoft.AnalysisServices.Tabular.dll',
     'Microsoft.AnalysisServices.Tabular.Json.dll'
 )
+# pwsh 7 在部分机器上启动即加载 GAC 的 AnalysisServices v14（.NET Framework），
+# 其 Connect 会抛 WindowsImpersonationContext 缺失；Add-Type/LoadFrom 也会因同名
+# 程序集已加载而失败。LoadFile 把随包 v19 作为独立程序集加载，再用反射构造对象，
+# 才能与 Python 版 pythonnet/coreclr 的行为一致。
+$NexusTomAsm = $null
+$NexusTomTypes = @{}
 foreach ($d in $asmDirs) {
     if (-not $d) { continue }
+    $paths = @{}
     foreach ($dll in $dlls) {
-        try {
-            $path = [IO.Path]::Combine([string]$d, [string]$dll)
-            if ($path -and [IO.File]::Exists($path)) {
-                Add-Type -Path $path -ErrorAction Stop
-            }
-        } catch { }
+        $candidate = [IO.Path]::Combine([string]$d, [string]$dll)
+        if ($candidate -and [IO.File]::Exists($candidate)) { $paths[$dll] = $candidate }
     }
+    if (-not $paths.ContainsKey('Microsoft.AnalysisServices.Core.dll') -or
+        -not $paths.ContainsKey('Microsoft.AnalysisServices.Tabular.dll')) { continue }
+    try {
+        [Reflection.Assembly]::LoadFile($paths['Microsoft.AnalysisServices.Core.dll']) | Out-Null
+        $asm = [Reflection.Assembly]::LoadFile($paths['Microsoft.AnalysisServices.Tabular.dll'])
+        if ($paths.ContainsKey('Microsoft.AnalysisServices.Tabular.Json.dll')) {
+            [Reflection.Assembly]::LoadFile($paths['Microsoft.AnalysisServices.Tabular.Json.dll']) | Out-Null
+        }
+        $t = $asm.GetType('Microsoft.AnalysisServices.Tabular.Server')
+        if (-not $t) { continue }
+        $NexusTomAsm = $asm
+        break
+    } catch { }
 }
-foreach ($an in @('Microsoft.AnalysisServices.Core', 'Microsoft.AnalysisServices.Tabular', 'Microsoft.AnalysisServices.Tabular.Json')) {
-    try { [System.Reflection.Assembly]::Load($an) | Out-Null } catch { }
-}
-$t = [Type]::GetType('Microsoft.AnalysisServices.Tabular.Server, Microsoft.AnalysisServices.Tabular')
-if (-not $t) {
-    # 随包 DLL 是 .NET 8 编译：Windows PowerShell 5.1（.NET Framework）加载不了
-    # Core.dll（ReflectionTypeLoadException 被 Add-Type 吞掉）。给出可行动的提示。
-    $edition = $PSVersionTable.PSEdition
-    $ver = $PSVersionTable.PSVersion.ToString()
-    $hint = if ($edition -eq 'Desktop') {
-        '当前宿主是 Windows PowerShell 5.1（.NET Framework），无法加载 .NET 8 版 TOM 程序集；请安装 PowerShell 7 (pwsh) 并确保在 PATH 中。'
-    } else {
-        '未找到 Microsoft.AnalysisServices.Tabular 程序集；请检查 assets\lib 目录或通过 assemblyDir 指定 DLL 目录。'
-    }
-    [Console]::Out.Write((@{ success = $false; msg = "加载 TOM 程序集失败（$edition $ver）：$hint" } | ConvertTo-Json -Compress))
+if (-not $NexusTomAsm) {
+    [Console]::Out.Write((@{ success = $false; msg = '加载 TOM 程序集失败：请检查 assets\lib 目录或通过 assemblyDir 指定 DLL 目录。' } | ConvertTo-Json -Compress))
     exit 0
+}
+function NexusTomObject([string]$typeName) {
+    $t = $NexusTomAsm.GetType($typeName)
+    if (-not $t) { throw "TOM 类型不存在: $typeName" }
+    return [Activator]::CreateInstance($t)
 }
 
 $server = $null
 try {
-    $server = New-Object Microsoft.AnalysisServices.Tabular.Server
+    $server = NexusTomObject 'Microsoft.AnalysisServices.Tabular.Server'
     $cs = "Provider=MSOLAP;Data Source=localhost:$($p.port);Timeout=60000"
     $server.Connect($cs)
     $db = $null
@@ -870,7 +973,7 @@ try {
             $tbl = $model.Tables[$p.table]
             if (-not $tbl) { throw "表 '$($p.table)' 不存在" }
             if ($tbl.Measures.Find($p.name)) { throw "度量值 '$($p.name)' 已存在；如需覆盖请改用 update" }
-            $m = New-Object Microsoft.AnalysisServices.Tabular.Measure
+            $m = NexusTomObject 'Microsoft.AnalysisServices.Tabular.Measure'
             $m.Name = $p.name
             $m.Expression = $p.expression
             if ($null -ne $p.description) { $m.Description = $p.description }
@@ -923,6 +1026,110 @@ try {
 
     $model.SaveChanges() | Out-Null
     [Console]::Out.Write((@{ success = $true; action = $p.action; catalog = $p.catalog; table = $p.table; name = $p.name; transport = 'tom-powershell'; message = '已通过 TOM/CLR (PowerShell) 提交并 SaveChanges' } | ConvertTo-Json -Compress -Depth 6))
+} catch {
+    [Console]::Out.Write((@{ success = $false; msg = $_.Exception.Message } | ConvertTo-Json -Compress -Depth 6))
+} finally {
+    if ($server) {
+        try { if ($server.Connected) { $server.Disconnect() } } catch { }
+        try { $server.Dispose() } catch { }
+    }
+}
+"#;
+
+const TOM_DEPLOY_PS_TEMPLATE: &str = r#"$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$p = '__PAYLOAD__' | ConvertFrom-Json
+
+$asmDirs = @()
+if ($p.assemblyDir) { $asmDirs += $p.assemblyDir }
+$sep = [IO.Path]::DirectorySeparatorChar
+try {
+    $exe = [System.Diagnostics.Process]::GetCurrentProcess().MainModule.FileName
+    if ($exe) {
+        $exeDir = [IO.Path]::GetDirectoryName($exe)
+        if ($exeDir) {
+            $asmDirs += [IO.Path]::Combine($exeDir, 'assets', 'lib')
+            $asmDirs += [IO.Path]::Combine($exeDir, 'lib')
+            $asmDirs += [IO.Path]::Combine($exeDir, '..', 'assets', 'lib')
+        }
+    }
+} catch { }
+$dlls = @(
+    'Microsoft.AnalysisServices.Core.dll',
+    'Microsoft.AnalysisServices.Tabular.dll',
+    'Microsoft.AnalysisServices.Tabular.Json.dll'
+)
+# 与度量写入脚本一致：LoadFile + 反射，避免 GAC 旧版 AMO 污染。
+$NexusTomAsm = $null
+foreach ($d in $asmDirs) {
+    if (-not $d) { continue }
+    $paths = @{}
+    foreach ($dll in $dlls) {
+        $candidate = [IO.Path]::Combine([string]$d, [string]$dll)
+        if ($candidate -and [IO.File]::Exists($candidate)) { $paths[$dll] = $candidate }
+    }
+    if (-not $paths.ContainsKey('Microsoft.AnalysisServices.Core.dll') -or
+        -not $paths.ContainsKey('Microsoft.AnalysisServices.Tabular.dll')) { continue }
+    try {
+        [Reflection.Assembly]::LoadFile($paths['Microsoft.AnalysisServices.Core.dll']) | Out-Null
+        $asm = [Reflection.Assembly]::LoadFile($paths['Microsoft.AnalysisServices.Tabular.dll'])
+        if ($paths.ContainsKey('Microsoft.AnalysisServices.Tabular.Json.dll')) {
+            [Reflection.Assembly]::LoadFile($paths['Microsoft.AnalysisServices.Tabular.Json.dll']) | Out-Null
+        }
+        if (-not $asm.GetType('Microsoft.AnalysisServices.Tabular.Server')) { continue }
+        $NexusTomAsm = $asm
+        break
+    } catch { }
+}
+if (-not $NexusTomAsm) {
+    [Console]::Out.Write((@{ success = $false; msg = '加载 TOM 程序集失败：请检查 assets\lib 目录或通过 assemblyDir 指定 DLL 目录。' } | ConvertTo-Json -Compress))
+    exit 0
+}
+function NexusTomObject([string]$typeName) {
+    $t = $NexusTomAsm.GetType($typeName)
+    if (-not $t) { throw "TOM 类型不存在: $typeName" }
+    return [Activator]::CreateInstance($t)
+}
+
+$server = $null
+try {
+    $server = NexusTomObject 'Microsoft.AnalysisServices.Tabular.Server'
+    $cs = "Provider=MSOLAP;Data Source=localhost:$($p.port);Timeout=60000"
+    $server.Connect($cs)
+    $db = $null
+    if ($p.catalog) { $db = $server.Databases[$p.catalog] }
+    if (-not $db) { $db = $server.Databases[0] }
+    if (-not $db) { throw '目标实例没有可用的数据库模型（thin report / Direct Lake 本地无模型）' }
+    $model = $db.Model
+
+    $serialCtxType = $NexusTomAsm.GetType('Microsoft.AnalysisServices.Tabular.Serialization.MetadataSerializationContext')
+    $serialStyleType = $NexusTomAsm.GetType('Microsoft.AnalysisServices.Tabular.Serialization.MetadataSerializationStyle')
+    $ctx = $serialCtxType::Create($serialStyleType::Tmdl)
+    $tempDb = NexusTomObject 'Microsoft.AnalysisServices.Tabular.Database'
+    $tempDb.CompatibilityLevel = $db.CompatibilityLevel
+    $tempDb.Model = NexusTomObject 'Microsoft.AnalysisServices.Tabular.Model'
+    $sr = New-Object System.IO.StringReader([string]$p.tmdl)
+    $ctx.ReadFromDocument('script.tmdl', $sr)
+    $ctx.UpdateModel($tempDb.Model)
+
+    $updated = 0
+    foreach ($f in @($tempDb.Model.Functions)) {
+        $existing = $model.Functions.Find($f.Name)
+        if ($existing) {
+            if ($existing.Expression.Trim() -ne $f.Expression.Trim()) {
+                $model.Functions.Remove($existing.Name)
+                $model.Functions.Add($f.Clone())
+                $updated++
+            }
+        } else {
+            $model.Functions.Add($f.Clone())
+            $updated++
+        }
+    }
+    $changed = $updated -gt 0
+    if ($changed) { $model.SaveChanges() | Out-Null }
+    $msg = if ($changed) { "部署成功。更新/新增 $updated 个函数" } else { '未检测到变更。' }
+    [Console]::Out.Write((@{ success = $true; msg = $msg; package = $p.package; updated = $updated; transport = 'tom-powershell' } | ConvertTo-Json -Compress))
 } catch {
     [Console]::Out.Write((@{ success = $false; msg = $_.Exception.Message } | ConvertTo-Json -Compress -Depth 6))
 } finally {
@@ -1028,6 +1235,34 @@ impl<'a> TomMeasureRequest<'a> {
         serde_json::to_string(&Value::Object(obj)).map_err(|e| format!("TOM 载荷序列化失败：{e}"))
     }
 
+    /// 构造进程内 .NET 桥接的 JSON 载荷（字段与托管 Bridge.Run 约定一致）。
+    pub fn native_payload(&self) -> Result<Value, String> {
+        self.validate()?;
+        let mut obj = Map::new();
+        obj.insert("op".to_string(), json!("tom.apply"));
+        obj.insert("action".to_string(), json!(self.action.as_str()));
+        obj.insert("port".to_string(), json!(self.port));
+        obj.insert("catalog".to_string(), json!(self.catalog));
+        obj.insert("table".to_string(), json!(self.table));
+        obj.insert("name".to_string(), json!(self.name));
+        if !self.move_names.is_empty() {
+            obj.insert("names".to_string(), json!(self.move_names));
+        }
+        if let Some(v) = self.expression {
+            obj.insert("expression".to_string(), json!(v));
+        }
+        if let Some(v) = self.description {
+            obj.insert("description".to_string(), json!(v));
+        }
+        if let Some(v) = self.display_folder {
+            obj.insert("displayFolder".to_string(), json!(v));
+        }
+        if let Some(v) = self.format_string {
+            obj.insert("formatString".to_string(), json!(v));
+        }
+        Ok(Value::Object(obj))
+    }
+
     /// 构造完整 PowerShell 脚本（可直接查看或交给外部执行）。
     /// 用户数据中的单引号被加倍，避免 PowerShell 注入。
     pub fn build_powershell_tom_script(&self) -> Result<String, String> {
@@ -1035,14 +1270,24 @@ impl<'a> TomMeasureRequest<'a> {
         Ok(TOM_PS_TEMPLATE.replace("__PAYLOAD__", &payload.replace('\'', "''")))
     }
 
+    /// 执行进程内 .NET TOM 写入（主路径）。失败时返回托管异常的可读信息。
+    pub async fn apply_native(&self) -> Result<Value, String> {
+        let payload = self.native_payload()?;
+        crate::core::native_dotnet::tom_measure_apply(&payload)
+            .map_err(|e| write_error(self.action.label(), &e))
+    }
+
     /// 真正执行 TOM PowerShell 写入。成功返回服务端/脚本结果 JSON，失败返回带降级提示的错误。
     pub async fn apply(&self) -> Result<Value, String> {
         let script = self.build_powershell_tom_script()?;
-        let (stdout, stderr) = run_powershell(&script).await?;
+        let (stdout, stderr) = run_tom_powershell(&script).await?;
         let value = parse_powershell_json(&stdout, &stderr).map_err(|e| {
             write_error(
                 self.action.label(),
-                &format!("{e}；stderr 摘要：{}", crate::core::xmla::clean_clixml(&stderr)),
+                &format!(
+                    "{e}；stderr 摘要：{}",
+                    crate::core::xmla::clean_clixml(&stderr)
+                ),
             )
         })?;
         if value.get("success").and_then(Value::as_bool) == Some(true) {
@@ -1307,6 +1552,29 @@ mod tests {
     }
 
     #[test]
+    fn native_payload_contains_managed_bridge_fields() {
+        let req = TomMeasureRequest {
+            action: TomMeasureAction::Add,
+            port: 62313,
+            catalog: "Model",
+            table: "T",
+            name: "M",
+            expression: Some("1"),
+            description: Some("d"),
+            display_folder: Some("f"),
+            format_string: None,
+            move_names: Vec::new(),
+            assembly_dir: None,
+        };
+        let payload = req.native_payload().unwrap();
+        assert_eq!(payload["op"], "tom.apply");
+        assert_eq!(payload["action"], "create");
+        assert_eq!(payload["port"], 62313);
+        assert_eq!(payload["expression"], "1");
+        assert!(payload.get("assemblyDir").is_none());
+    }
+
+    #[test]
     fn name_validation_rejects_empty_and_dangerous_inputs() {
         assert!(validate_identifier("", "度量值名称").is_err());
         assert!(validate_identifier("   ", "度量值名称").is_err());
@@ -1371,6 +1639,22 @@ mod tests {
             },
             assembly_dir: None,
         }
+    }
+
+    #[test]
+    fn tom_scripts_force_v19_assembly_and_ps51_host() {
+        let s = req(TomMeasureAction::Add)
+            .build_powershell_tom_script()
+            .unwrap();
+        assert!(s.contains("[Reflection.Assembly]::LoadFile"));
+        assert!(s.contains("NexusTomObject 'Microsoft.AnalysisServices.Tabular.Server'"));
+        assert!(!s.contains("New-Object Microsoft.AnalysisServices.Tabular.Server"));
+        let r = req(TomMeasureAction::Add);
+        let payload = r.payload_json().unwrap();
+        let deploy =
+            super::TOM_DEPLOY_PS_TEMPLATE.replace("__PAYLOAD__", &payload.replace('\'', "''"));
+        assert!(deploy.contains("[Reflection.Assembly]::LoadFile"));
+        assert!(deploy.contains("NexusTomObject 'Microsoft.AnalysisServices.Tabular.Server'"));
     }
 
     #[test]
@@ -1494,8 +1778,8 @@ mod tests {
 
         // 关键 CLR/TOM 调用点都在
         assert!(script.contains("Microsoft.AnalysisServices.Tabular.Server"));
-        assert!(script.contains("Add-Type -Path"));
-        assert!(script.contains("System.Reflection.Assembly"));
+        assert!(script.contains("[Reflection.Assembly]::LoadFile"));
+        assert!(script.contains("[Activator]::CreateInstance"));
         assert!(script.contains("Provider=MSOLAP"));
         assert!(script.contains("SaveChanges()"));
         assert!(!script.contains("-EncodedCommand")); // 脚本本体不含该参数（由调用方添加）
@@ -1548,7 +1832,7 @@ mod tests {
         assert!(!script.contains("Join-Path (Get-Location).Path"));
         assert!(script.contains("if ($cwd)"));
         assert!(script.contains("if ($PSScriptRoot)"));
-        assert!(script.contains("if ($exeDir)"));
+        assert!(script.contains("[IO.Directory]::GetCurrentDirectory()"));
         assert!(script.contains("'movefolder'"));
     }
 

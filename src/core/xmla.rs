@@ -211,14 +211,31 @@ pub async fn execute(port: u16, query: &str, catalog: &str, top_n: usize) -> Res
             }))
         }
         Err(_) => {
-            let mut value = execute_via_adomd_powershell(port, query, catalog, top_n).await?;
-            if let Some(obj) = value.as_object_mut() {
-                obj.insert(
-                    "transport".to_string(),
-                    Value::String("adomd-powershell".to_string()),
-                );
+            let native_payload = json!({
+                "op": "adomd.query",
+                "port": port,
+                "query": query,
+                "catalog": catalog,
+                "topN": top_n,
+            });
+            match crate::core::native_dotnet::call_native(&native_payload) {
+                Ok(value) => Ok(value),
+                Err(native_err) => {
+                    if !crate::core::native_dotnet::native_available() {
+                        let mut value =
+                            execute_via_adomd_powershell(port, query, catalog, top_n).await?;
+                        if let Some(obj) = value.as_object_mut() {
+                            obj.insert(
+                                "transport".to_string(),
+                                Value::String("adomd-powershell".to_string()),
+                            );
+                        }
+                        Ok(value)
+                    } else {
+                        Err(native_err)
+                    }
+                }
             }
-            Ok(value)
         }
     }
 }
@@ -299,9 +316,7 @@ pub(crate) fn clean_clixml(s: &str) -> String {
                 // ANSI 转义序列（ESC 后跟 [ ... 字母）整段丢弃。
                 if v == 0x1B {
                     i += 7;
-                    while i < bytes.len()
-                        && !(bytes[i].is_ascii_uppercase() || bytes[i] == b'm')
-                    {
+                    while i < bytes.len() && !(bytes[i].is_ascii_uppercase() || bytes[i] == b'm') {
                         i += 1;
                     }
                     if i < bytes.len() {
@@ -384,6 +399,16 @@ pub(crate) fn encode_powershell_command(script: &str) -> String {
 /// 会把中文变成 `锟斤拷`。
 pub async fn run_powershell(script: &str) -> Result<(String, String), String> {
     run_powershell_prefer(script, &["pwsh", "powershell.exe"]).await
+}
+
+/// TOM 写入专用宿主：优先 Windows PowerShell 5.1。
+///
+/// 实测本机 pwsh 启动即预加载 GAC 中 .NET Framework 版 AnalysisServices v14，
+/// 即使随后用 LoadFile 加载随包 v19，类型解析仍被旧程序集污染；5.1 中不存在
+/// 这个预加载，可以稳定构造 v19 的 TOM 对象并连上 Power BI Desktop。
+/// ADOMD 查询仍走 [`run_powershell`]（pwsh 优先），不受影响。
+pub async fn run_tom_powershell(script: &str) -> Result<(String, String), String> {
+    run_powershell_prefer(script, &["powershell.exe", "pwsh"]).await
 }
 
 /// 按给定顺序尝试 PowerShell 宿主，返回第一个成功启动的输出。
@@ -1050,16 +1075,13 @@ pub async fn resolve_catalog(port: u16) -> String {
             return db.to_string();
         }
     }
-    match execute_via_adomd_powershell(
-        port,
-        "SELECT [CATALOG_NAME] FROM $SYSTEM.DBSCHEMA_CATALOGS",
-        "",
-        1,
-    )
-    .await
-    {
-        Ok(result) => first_catalog_from_adomd(&result),
-        Err(_) => String::new(),
+    let query = "SELECT [CATALOG_NAME] FROM $SYSTEM.DBSCHEMA_CATALOGS";
+    match crate::core::native_dotnet::native_catalog(port) {
+        Ok(catalog) if !catalog.is_empty() => catalog,
+        _ => match execute_via_adomd_powershell(port, query, "", 1).await {
+            Ok(result) => first_catalog_from_adomd(&result),
+            Err(_) => String::new(),
+        },
     }
 }
 
@@ -1208,7 +1230,10 @@ mod tests {
 \u{1b}[32;1mImpact\u{1b}[0m \u{1b}[32;1mXmlaResults\u{1b}[0m\r\n------\r\nMicrosoft.AnalysisServices.Tabular.Obj";
         let v = parse_powershell_json(raw, "").expect("应容忍尾随表格");
         assert_eq!(v.get("success").and_then(Value::as_bool), Some(true));
-        assert_eq!(v.get("name").and_then(Value::as_str), Some("门店-发起申请数"));
+        assert_eq!(
+            v.get("name").and_then(Value::as_str),
+            Some("门店-发起申请数")
+        );
 
         // JSON 字符串内含花括号与转义不应破坏配平。
         let tricky = "{\"success\":true,\"msg\":\"} {not json}\"}trailing";
@@ -1233,6 +1258,19 @@ mod tests {
         assert!(cleaned.contains('\n'));
         // 非 CLIXML 文本原样保留。
         assert_eq!(clean_clixml("plain message"), "plain message");
+    }
+
+    #[test]
+    fn tom_runner_prefers_desktop_powershell_over_pwsh() {
+        // 单元测试无法可靠断言解析到的实际 exe；这里至少锁定候选顺序，
+        // 防止后续维护者把 TOM 写回 pwsh 优先而重新引入 GAC v14 冲突。
+        let src = include_str!("xmla.rs");
+        let p = src.find("pub async fn run_tom_powershell").unwrap();
+        let mut end = (p + 300).min(src.len());
+        while end > p && !src.is_char_boundary(end) { end -= 1; }
+        let tail = &src[p..end];
+        assert!(tail.contains("powershell.exe"));
+        assert!(tail.find("powershell.exe").unwrap() < tail.find("pwsh").unwrap());
     }
 
     #[test]

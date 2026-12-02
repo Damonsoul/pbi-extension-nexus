@@ -336,6 +336,7 @@ pub fn run() {
             // 后台调度
             scheduler::scheduler_status,
             // 实时模型 XMLA
+            commands::dotnet_status,
             commands::scan_ports,
             commands::xmla_catalogs,
             commands::xmla_connect,

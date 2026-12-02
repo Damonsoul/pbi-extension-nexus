@@ -238,6 +238,14 @@
     // ------------------------------------------------------------
     // 3. Power BI 连接
     // ------------------------------------------------------------
+    async function dotnet_status() {
+        try {
+            return await ti("dotnet_status");
+        } catch (e) {
+            return { available: false, message: (e && e.msg) || String(e) };
+        }
+    }
+
     // Python scan_ports 返回 [{port,name,pid}] 数组（非 dict）。
     async function scan_ports() {
         try {
@@ -1639,7 +1647,7 @@ async function browse_folder() {
         // dax reference
         dax_list_functions, dax_categories,
         // pbi
-        scan_ports, connect_pbi, set_current_pbi_name, get_model_tree,
+        dotnet_status, scan_ports, connect_pbi, set_current_pbi_name, get_model_tree,
         update_model_item, add_measure, delete_measure, batch_delete_measures,
         set_measures_folder, batch_replace,
         get_measure_lineage, get_all_measures_lineage, get_measures_lineage, get_measure_dependents,

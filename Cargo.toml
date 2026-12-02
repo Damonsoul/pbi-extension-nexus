@@ -42,6 +42,11 @@ thiserror = "2"
 log = "0.4"
 # PowerShell 子进程在中文 Windows 上可能输出 GBK/ANSI，需要按本地代码页回退解码
 encoding_rs = "0.8"
+# 在进程内加载 hostfxr / .NET 托管桥接程序集（不依赖 PowerShell）。
+libloading = "0.8"
+
+
+
 
 [features]
 default = []

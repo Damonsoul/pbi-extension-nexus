@@ -18,6 +18,7 @@ pub mod lineage;
 pub mod local_lib;
 pub mod logging;
 pub mod model_ops;
+pub mod native_dotnet;
 pub mod paths;
 pub mod pbi_diag;
 pub mod pbi_ports;

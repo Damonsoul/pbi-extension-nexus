@@ -268,7 +268,8 @@ pub async fn test(client: &Client, cfg: &Config) -> Result<Value, String> {
     // 探针只验证 Key 与端点连通性，不带具体模型：模型会随 Agnes 迭代下线
     // （agnes-2.0-flash 已不可用），GET /v1/models 永远有效且不消耗推理额度。
     let key = api_key(cfg);
-    let resp = client.get(format!("{BASE_URL}/v1/models"))
+    let resp = client
+        .get(format!("{BASE_URL}/v1/models"))
         .header("Authorization", format!("Bearer {key}"))
         .timeout(std::time::Duration::from_secs(30))
         .send()
@@ -294,7 +295,9 @@ pub async fn test(client: &Client, cfg: &Config) -> Result<Value, String> {
                         .and_then(|m| m.as_str())
                         .map(str::to_string)
                         .or_else(|| {
-                            v.get("message").and_then(|m| m.as_str()).map(str::to_string)
+                            v.get("message")
+                                .and_then(|m| m.as_str())
+                                .map(str::to_string)
                         })
                 })
                 .unwrap_or(body.chars().take(200).collect::<String>());
