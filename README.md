@@ -9,6 +9,8 @@
 
 Nexus is a local-first desktop companion for Power BI semantic models, built with Rust and Tauri. It helps you explore models, write and validate DAX, chat with an AI assistant about your semantic model, and manage reusable DAX functions.
 
+Documentation site: [https://damonsoul.github.io/pbi-extension-nexus/](https://damonsoul.github.io/pbi-extension-nexus/)
+
 ### Jump to
 - [Features](#features)
 - [Requirements](#requirements)
@@ -94,6 +96,8 @@ GitHub Sponsors (once enabled) or the maintainer's donation QR code in the app's
 ## 中文
 
 Nexus 是本地优先的 Power BI 语义模型桌面工具，使用 Rust 与 Tauri 构建，可用于浏览模型、编写和验证 DAX、通过 AI 对话处理模型以及管理可复用的 DAX 函数。
+
+文档站点：[https://damonsoul.github.io/pbi-extension-nexus/](https://damonsoul.github.io/pbi-extension-nexus/)
 
 ### 快速跳转
 - [功能](#功能)
