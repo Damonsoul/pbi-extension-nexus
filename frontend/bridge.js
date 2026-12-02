@@ -103,8 +103,111 @@
     }
     window.nexusConfirm = nexusConfirmDialog;
 
+    // ------------------------------------------------------------
+    // 0.2 可复制的消息弹窗
+    // ------------------------------------------------------------
+    // WebView2 的原生 alert 是一张图片式系统对话框，报错文字无法选中复制。
+    // 全局替换成应用内弹窗：正文放在 readonly textarea 里，可直接框选，也提供
+    // 一键复制按钮；复制失败时保留全选状态，用户仍可 Ctrl+C。
+    function copyableAlert(message, title) {
+        const text = message === null || message === undefined ? "" : String(message);
+        if (typeof document === "undefined" || !document.createElement || !document.body) {
+            if (typeof window.__nexusNativeAlert === "function") window.__nexusNativeAlert(message);
+            return;
+        }
+        let host = document.getElementById("nexus-copyable-alert");
+        if (!host) {
+            host = document.createElement("div");
+            host.id = "nexus-copyable-alert";
+            host.style.cssText = "position:fixed;inset:0;z-index:30000;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:24px;font-family:'Microsoft YaHei',sans-serif;";
+            const box = document.createElement("div");
+            box.style.cssText = "background:#fff;color:#212529;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.35);width:min(680px,100%);max-height:82vh;display:flex;flex-direction:column;overflow:hidden;";
+            const head = document.createElement("div");
+            head.style.cssText = "padding:14px 18px;border-bottom:1px solid #dee2e6;font-weight:600;font-size:16px;display:flex;align-items:center;gap:8px;";
+            head.textContent = "Nexus";
+            const body = document.createElement("div");
+            body.style.cssText = "padding:16px 18px;overflow:auto;";
+            const ta = document.createElement("textarea");
+            ta.id = "nexus-copyable-alert-text";
+            ta.readOnly = true;
+            ta.spellcheck = false;
+            ta.style.cssText = "width:100%;min-height:180px;resize:vertical;box-sizing:border-box;padding:10px;border:1px solid #ced4da;border-radius:6px;font:13px/1.5 Consolas,'Microsoft YaHei',monospace;white-space:pre-wrap;";
+            const status = document.createElement("div");
+            status.id = "nexus-copyable-alert-status";
+            status.style.cssText = "min-height:18px;margin-top:8px;color:#6c757d;font-size:12px;";
+            body.appendChild(ta);
+            body.appendChild(status);
+            const foot = document.createElement("div");
+            foot.style.cssText = "padding:12px 18px;border-top:1px solid #dee2e6;display:flex;justify-content:flex-end;gap:8px;";
+            const close = document.createElement("button");
+            close.type = "button";
+            close.textContent = "关闭";
+            close.style.cssText = "padding:6px 18px;border:1px solid #ced4da;border-radius:5px;background:#fff;cursor:pointer;";
+            const copy = document.createElement("button");
+            copy.type = "button";
+            copy.textContent = "复制内容";
+            copy.style.cssText = "padding:6px 18px;border:1px solid #0d6efd;border-radius:5px;background:#0d6efd;color:#fff;cursor:pointer;";
+            foot.appendChild(close);
+            foot.appendChild(copy);
+            box.appendChild(head);
+            box.appendChild(body);
+            box.appendChild(foot);
+            host.appendChild(box);
+            document.body.appendChild(host);
+
+            const hide = () => { host.style.display = "none"; };
+            const selectAll = () => { try { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); } catch (_) {} };
+            close.addEventListener("click", hide);
+            host.addEventListener("mousedown", (ev) => { if (ev.target === host) hide(); });
+            document.addEventListener("keydown", (ev) => {
+                if (ev.key === "Escape" && host.style.display === "flex") hide();
+            });
+            copy.addEventListener("click", async () => {
+                const value = ta.value;
+                let ok = false;
+                try {
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        await navigator.clipboard.writeText(value);
+                        ok = true;
+                    }
+                } catch (_) {}
+                if (!ok) {
+                    try {
+                        selectAll();
+                        ok = !!document.execCommand && document.execCommand("copy");
+                    } catch (_) {}
+                }
+                if (!ok) {
+                    try {
+                        const r = await ti("util_copy_text", { text: value });
+                        ok = !!(r && r.success);
+                    } catch (_) {}
+                }
+                status.textContent = ok ? "已复制到剪贴板。" : "无法自动复制，内容已全选，请按 Ctrl+C。";
+                if (!ok) selectAll();
+            });
+            host.__hide = hide;
+            host.__selectAll = selectAll;
+        }
+        const head = host.firstChild && host.firstChild.firstChild;
+        if (head && title) head.textContent = String(title);
+        const ta = document.getElementById("nexus-copyable-alert-text");
+        const status = document.getElementById("nexus-copyable-alert-status");
+        ta.value = text;
+        if (status) status.textContent = "";
+        host.style.display = "flex";
+        try { host.__selectAll(); } catch (_) {}
+    }
+    window.nexusAlert = copyableAlert;
+    if (typeof window.alert === "function") window.__nexusNativeAlert = window.alert;
+    window.alert = copyableAlert;
+
     const num = (v, d) => {
         const n = Number(v);
+        return Number.isFinite(n) ? n : (d === undefined ? 0 : d);
+    };
+    const intArg = (v, d) => {
+        const n = parseInt(String(v ?? "").trim(), 10);
         return Number.isFinite(n) ? n : (d === undefined ? 0 : d);
     };
 
@@ -495,7 +598,11 @@
         try {
             const { port, catalog } = await connArgs();
             if (!port) return { success: false, msg: "Not connected" };
-            return await ti("model_update_holidays", { port, catalog, start, end });
+            const year = intArg(start);
+            if (!Number.isFinite(year) || String(year || "") === "NaN") {
+                return { success: false, msg: "年份必须是数字" };
+            }
+            return await ti("model_update_holidays", { port, catalog, start: year, end: intArg(end, year) });
         } catch (e) { return asFail(e); }
     }
 
@@ -503,7 +610,12 @@
         try {
             const { port, catalog } = await connArgs();
             if (!port) return { success: false, msg: "Not connected" };
-            return await ti("model_create_date_table", { port, catalog, start, end });
+            const startYear = intArg(start);
+            const endYear = intArg(end, startYear);
+            if (!Number.isFinite(startYear) || String(startYear || "") === "NaN") {
+                return { success: false, msg: "起始年份必须是数字" };
+            }
+            return await ti("model_create_date_table", { port, catalog, startYear, endYear });
         } catch (e) { return asFail(e); }
     }
 

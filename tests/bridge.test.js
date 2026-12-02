@@ -472,3 +472,43 @@ test('函数市场新增命令已注册（lib_update_meta / lib_delete_package�
     assert.ok(lib.includes('commands::lib_update_meta'), 'lib_update_meta 必须注册');
     assert.ok(lib.includes('commands::lib_delete_package'), 'lib_delete_package 必须注册');
 });
+
+
+test('create_date_table / update_holidays 把年份字符串转成 i32', async () => {
+  const calls = [];
+  const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+  const window = {
+    dispatchEvent: () => {}, addEventListener: () => {},
+    __TAURI_INTERNALS__: {
+      invoke: async (cmd, args) => {
+        calls.push([cmd, args]);
+        if (cmd === 'pbi_conn_args') return { port: 62423, catalog: 'demo' };
+        return { success: true, msg: 'ok' };
+      },
+    },
+    __TAURI__: { event: { listen: async () => () => {} } },
+    alert: () => {}, confirm: () => true,
+  };
+  const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {}, createElement: () => ({ style: {}, addEventListener: () => {} }), body: {} };
+  const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+  const api = fn(window, document, { getItem: () => null, setItem: () => {} }, async () => ({ ok: false }), class Event {}).api;
+  // connArgs 从配置读取 port/catalog；这里让 config_get 同时带连接信息。
+  await api.create_date_table('2024', '2026');
+  await api.update_holidays('2024', '2026');
+  const c = calls.find(([cmd]) => cmd === 'model_create_date_table');
+  const h = calls.find(([cmd]) => cmd === 'model_update_holidays');
+  assert.equal(c[1].startYear, 2024);
+  assert.equal(c[1].endYear, 2026);
+  assert.equal(h[1].start, 2024);
+  assert.equal(h[1].end, 2026);
+  assert.equal(typeof c[1].startYear, 'number');
+  assert.equal(typeof h[1].start, 'number');
+});
+
+test('alert 被替换为可复制弹窗并暴露一键复制', () => {
+  const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+  assert.match(code, /window\.nexusAlert\s*=\s*copyableAlert/);
+  assert.match(code, /window\.alert\s*=\s*copyableAlert/);
+  assert.match(code, /copyable-alert-text/);
+  assert.match(code, /util_copy_text/);
+});

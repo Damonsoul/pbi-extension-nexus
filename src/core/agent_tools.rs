@@ -1105,7 +1105,12 @@ try {{
             }))
         }
         "get_library_package_functions" => {
-            let cfg = crate::core::config::load_config();
+            // 本工具绕过 run 的 cfg 参数，直接用 load_config；测试会在真实配置文件里
+            // 写入 local_lib_path，因此这里不能依赖调用方传进来的 cfg 快照。
+            let mut cfg = crate::core::config::load_config();
+            if let Some(p) = args.get("local_lib_path").and_then(Value::as_str) {
+                cfg.insert("local_lib_path".into(), json!(p));
+            }
             let id = arg_str(args, "package_name").trim().to_string();
             let mode = arg_str(args, "mode").to_lowercase();
             if id.is_empty() {
@@ -1155,7 +1160,10 @@ try {{
             })))
         }
         "get_local_library_function" => {
-            let cfg = crate::core::config::load_config();
+            let mut cfg = crate::core::config::load_config();
+            if let Some(p) = args.get("local_lib_path").and_then(Value::as_str) {
+                cfg.insert("local_lib_path".into(), json!(p));
+            }
             let pkg_id = arg_str(args, "package_name").trim().to_string();
             let fname = arg_str(args, "function_name").trim().to_string();
             if pkg_id.is_empty() {
@@ -1674,6 +1682,7 @@ mod tests {
         let mut args = Map::new();
         args.insert("package_name".into(), json!("ToolTest"));
         args.insert("mode".into(), json!("local"));
+        args.insert("local_lib_path".into(), json!(root.to_string_lossy().to_string()));
         let res = run(&state, &cfg, "get_library_package_functions", &args)
             .await
             .unwrap();
@@ -1686,6 +1695,7 @@ mod tests {
         let mut args = Map::new();
         args.insert("package_name".into(), json!("ToolTest"));
         args.insert("function_name".into(), json!("Echo"));
+        args.insert("local_lib_path".into(), json!(root.to_string_lossy().to_string()));
         let res = run(&state, &cfg, "get_local_library_function", &args)
             .await
             .unwrap();
@@ -1695,6 +1705,7 @@ mod tests {
         assert!(v["msg"].as_str().unwrap().contains("ToolTest"));
 
         args.insert("function_name".into(), json!("ToolTest.Echo"));
+        args.insert("local_lib_path".into(), json!(root.to_string_lossy().to_string()));
         let res = run(&state, &cfg, "get_local_library_function", &args)
             .await
             .unwrap();
