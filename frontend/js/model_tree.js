@@ -697,7 +697,7 @@ function makeUniqueMeasureName(table, base) {
 
 async function pasteMeasures() {
     if (!copiedMeasures.length) return;
-    if (!confirm(`Paste ${copiedMeasures.length} measure copy/copies?\n（with " copy" appended; other properties match the original)`)) return;
+    if (!await nexusConfirm(`Paste ${copiedMeasures.length} measure copy/copies?\n（with " copy" appended; other properties match the original)`)) return;
     let ok = 0, fail = 0;
     for (const src of copiedMeasures) {
         const newName = makeUniqueMeasureName(src.table, src.name + ' copy');
@@ -739,7 +739,7 @@ async function deleteSelectedMeasures() {
     const list = measures.map(m => `  • [${m.table}].[${m.name}]`).join('\n');
     const folderNote = folderSel.length ? `\n(including ${folderSel.length} folder(s); all measures inside will be deleted too)` : '';
     const warn = warnLines.length ? `\n\n⚠️ Note:\n${warnLines.join('\n')}` : '';
-    if (!confirm(`Delete the following ${measures.length} measure(s)?\n${list}${folderNote}${warn}\n\nThis cannot be undone and requires a connected Power BI model.`)) return;
+    if (!await nexusConfirm(`Delete the following ${measures.length} measure(s)?\n${list}${folderNote}${warn}\n\nThis cannot be undone and requires a connected Power BI model.`)) return;
 
     // 2. 单次批量删除（后端一次 SaveChanges，避免逐个删除的慢与抖动）
     let ok = 0, fail = 0;

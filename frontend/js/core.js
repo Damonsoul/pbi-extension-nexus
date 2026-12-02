@@ -50,7 +50,6 @@ window.addEventListener('appBridgeready', async function() {
     if (typeof preloadStoreData === 'function') preloadStoreData();
     if (typeof initDashboard === 'function') initDashboard();
     if (typeof initArticles === 'function') initArticles();
-    if (typeof initAbout === 'function') initAbout();
     if (typeof loadChatSessions === 'function') loadChatSessions(); // 自动加载对话历史
     // 启动即同步「Agnes 图片理解」开关（含可用性）：
     // 该 × 开关只在 showPage('chat'|'settings') 时同步，若用户在其它入口直接进
@@ -171,7 +170,7 @@ function showPage(pageId) {
         }
     }
     if (pageId === 'articles' && typeof renderArticles === 'function') renderArticles();
-    if (pageId === 'about' && typeof renderAboutPage === 'function') renderAboutPage();
+    if (pageId === 'about' && globalThis.NexusAbout && typeof globalThis.NexusAbout.load === 'function') globalThis.NexusAbout.load();
     // 进入模型视图页时初始化Query builder（模型树拖源在模型页，必须在此页激活）
     if (pageId === 'model' && typeof initQueryBuilder === 'function') initQueryBuilder();
     // 进入聊天或设置页时，同步「Agnes 图片理解」开关状态
@@ -567,7 +566,7 @@ function newProfile() {
 async function deleteProfile() {
     const id = document.getElementById('profile-select').value;
     if (!id) { alert('Select a profile to delete first'); return; }
-    if (!confirm('Delete the selected model profile? This cannot be undone.')) return;
+    if (!await nexusConfirm('Delete the selected model profile? This cannot be undone.')) return;
     const r = await appBridge.api.delete_model_profile(id);
     if (r && r.success) {
         populateProfileSelect(r.profiles, r.active_id);

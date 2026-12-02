@@ -319,7 +319,7 @@ async function sbImport() {
 }
 
 async function sbRestore(name) {
-    if (!window.confirm('Restore backup「' + name + '」?\nA snapshot is created before restoring; afterwards you can use -restore snapshot to undo「Undo last restore」')) {
+    if (!await nexusConfirm('Restore backup「' + name + '」?\nA snapshot is created before restoring; afterwards you can use -restore snapshot to undo「Undo last restore」')) {
         return;
     }
     var pass = (sbEl('sb-passphrase') || {}).value || '';
@@ -340,7 +340,7 @@ async function sbRestore(name) {
 }
 
 async function sbUndo() {
-    if (!window.confirm('Undo the last restore? This reverts to the pre-restore state.')) { return; }
+    if (!await nexusConfirm('Undo the last restore? This reverts to the pre-restore state.')) { return; }
     sbSetBusy('sb-undo', true);
     try {
         var r = await appBridge.api.backup_undo();
@@ -448,7 +448,7 @@ async function sbSyncNow() {
 }
 
 async function sbUpload() {
-    if (!window.confirm('Overwrite the remote with this machine’s config? Remote content will be replaced.')) { return; }
+    if (!await nexusConfirm('Overwrite the remote with this machine’s config? Remote content will be replaced.')) { return; }
     var pass = (sbEl('sb-sync-passphrase') || {}).value || '';
     sbSetBusy('sb-sync-upload', true);
     try {
@@ -464,7 +464,7 @@ async function sbUpload() {
 }
 
 async function sbResetState() {
-    if (!window.confirm('Clear sync state? (This does not delete local config or remote files)')) { return; }
+    if (!await nexusConfirm('Clear sync state? (This does not delete local config or remote files)')) { return; }
     sbSetBusy('sb-sync-reset', true);
     try {
         var r = await appBridge.api.sync_reset_state();

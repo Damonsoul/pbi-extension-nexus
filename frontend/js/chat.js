@@ -39,6 +39,7 @@ if (typeof marked !== 'undefined') {
 var currentSessionId = null;
 var currentSessionTitle = null;
 var chatSessions = [];
+var CANNOT_DELETE_GENERATING = 'Cannot delete a chat that is generating!';
 var isGenerating = false;
 
 // 待发送的附件（由「＋附件」或粘贴图片产生），提交时合并进消息
@@ -249,11 +250,11 @@ async function deleteSession(id, e) {
     if (e) e.stopPropagation();
 
     if (isChatGenerating() && currentSessionId === id) {
-        alert("⚠️ Cannot delete a chat that is generating!");
+        alert(CANNOT_DELETE_GENERATING);
         return;
     }
 
-    if (!confirm('Delete this chat?')) return;
+    if (!await nexusConfirm('Delete this chat?', 'Delete')) return;
 
     try {
         const res = await appBridge.api.delete_conversation(id);
@@ -1484,11 +1485,6 @@ function copyMessage(id, btn) {
             }, 2000);
         });
     }
-}
-
-function escapeHtml(text) {
-    if (!text) return "";
-    return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
 }
 
 function copyCode(id, btn) {
@@ -2794,7 +2790,7 @@ window._nexus_autoTitle = function (convId, title) {
 window._nexus_historyDelete = async function (convId) {
     if (!convId) return;
     if (isGenerating && currentSessionId === convId) {
-        alert("Cannot delete a chat that is generating!");
+        alert(CANNOT_DELETE_GENERATING);
         return;
     }
     // Remove from local list

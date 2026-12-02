@@ -687,6 +687,16 @@
             el.textContent = base;
             return;
         }
+        if (el.dataset && el.dataset.i18nTitle !== undefined) {
+            var titleKey = el.dataset.i18nTitle;
+            var titleEl = el;
+            var titleCachedKey = "__nxAttrI18nTitle";
+            if (titleEl[titleCachedKey] === undefined) titleEl[titleCachedKey] = titleEl.getAttribute("title");
+            var titleBase = el[titleCachedKey];
+            var titleNext = translation(titleKey, lang);
+            if (titleNext !== null) titleEl.setAttribute("title", titleNext);
+            else if (titleBase !== null) titleEl.setAttribute("title", titleBase);
+        }
         ["title", "placeholder", "aria-label"].forEach(function (attr) {
             if (!el.hasAttribute || !el.hasAttribute(attr)) return;
             var key = "__nxAttr_" + attr;
@@ -716,7 +726,7 @@
         while (walker.nextNode()) nodes.push(walker.currentNode);
         nodes.forEach(function (n) { translateTextNode(n, lang); });
         if (root.querySelectorAll) {
-            var els = root.querySelectorAll("[data-i18n],[title],[placeholder],[aria-label]");
+            var els = root.querySelectorAll("[data-i18n],[data-i18n-title],[title],[placeholder],[aria-label]");
             if (root.hasAttribute && (root.hasAttribute("data-i18n") || root.hasAttribute("title") || root.hasAttribute("placeholder") || root.hasAttribute("aria-label"))) {
                 translateAttrs(root, lang);
             }
@@ -1627,6 +1637,7 @@
         'Latest version': '最新版本',
         'View full release notes': '查看完整发布说明',
         'Update now': '立即更新',
+        'Re-register external tool': '重新注册外部工具',
         'Saved': '已保存',
         'Save failed': '保存失败',
         'DAX function reference': 'DAX 函数参考',

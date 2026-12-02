@@ -858,7 +858,7 @@ async function saveOverviewEdit() {
             if (newExpr && newExpr.trim()) {
                 const syntaxErrs = daxSyntaxErrors(newExpr);
                 if (syntaxErrs.length) {
-                    const go = confirm(
+                    const go = await nexusConfirm(
                         'The DAX expression may have a syntax issue:\n· ' + syntaxErrs.join('\n· ') +
                         '\n\nClick OK to save anyway or Cancel to go back.'
                     );
@@ -4045,7 +4045,7 @@ async function submitNewMeasure() {
     if (finalExpr && finalExpr.trim()) {
         const syntaxErrs = daxSyntaxErrors(finalExpr);
         if (syntaxErrs.length) {
-            const go = confirm(
+            const go = await nexusConfirm(
                 'The DAX expression may have a syntax issue:\n· ' + syntaxErrs.join('\n· ') +
                 '\n\nClick OK to save anyway or Cancel to go back.'
             );
@@ -4067,7 +4067,7 @@ async function submitNewMeasure() {
             c => c.type === 'measure' && c.name.toLowerCase() === name.toLowerCase()
         );
         if (dup) {
-            const ok = confirm(
+            const ok = await nexusConfirm(
                 `Measure "${name}" already exists in table "${table}".\n` +
                 `Click OK to overwrite its expression/properties; Cancel returns to renaming.`
             );
@@ -4443,7 +4443,7 @@ async function deleteActiveMeasure() {
     } else {
         msg = `Delete measure [${table}].[${name}]?\nThis cannot be undone and requires a connected Power BI model.`;
     }
-    if (!confirm(msg)) return;
+    if (!await nexusConfirm(msg)) return;
 
     const btn = document.getElementById('btn-delete-measure');
     const original = btn.innerHTML;
@@ -5064,7 +5064,7 @@ async function executeBatchReplace() {
     if (scopeFolder) scopeLabels.push('Measure folder');
     const modeLabel = createNew ? 'Save as new measure' : 'Edit in place';
     const genHint = createNew ? `\nExpected new measures: ${genCount}` : '';
-    if (!confirm(`Run ${rules.length} replacements on ${checkedMeasures.length} measures?\n\nMode: ${modeLabel}\nScope: ${scopeLabels.join(' / ')}${genHint}`)) return;
+    if (!await nexusConfirm(`Run ${rules.length} replacements on ${checkedMeasures.length} measures?\n\nMode: ${modeLabel}\nScope: ${scopeLabels.join(' / ')}${genHint}`)) return;
 
     const btn = document.getElementById('btn-batch-exec');
     const originalText = btn.innerHTML;
@@ -5126,7 +5126,7 @@ function reapplyBatchChecked(prevList, rules, scopeName, createNew) {
 
 // --- Tab 4: Tools ---
 async function addLastRefresh() {
-    if (!confirm("This creates/updates the [Last Updated] table in the model.\nBack up before continuing.\nProceed?")) return;
+    if (!await nexusConfirm("This creates/updates the [Last Updated] table in the model.\nBack up before continuing.\nProceed?")) return;
     const res = await appBridge.api.add_last_refresh();
     alert(res.msg);
     if (res.success && typeof initModelView === 'function') initModelView();
@@ -5141,7 +5141,7 @@ async function updateHolidays() {
     const start = startEl.value;
     const end = endEl.value;
 
-    if (!confirm(`Fetch holiday data for ${start}-${end} and update the table.\nContinue?`)) return;
+    if (!await nexusConfirm(`Fetch holiday data for ${start}-${end} and update the table.\nContinue?`)) return;
 
     const btn = event.target;
     const orgText = btn.innerText;
@@ -5169,7 +5169,7 @@ async function formatSelectedMeasures() {
 
     const shortMode = document.getElementById('fmt-short-mode').checked;
 
-    if (!confirm(`Format ${selected.length} selected object(s) (measures/calculated columns)?\nMode: ${shortMode ? 'compact' : 'expanded'}\n\nContinue?`)) return;
+    if (!await nexusConfirm(`Format ${selected.length} selected object(s) (measures/calculated columns)?\nMode: ${shortMode ? 'compact' : 'expanded'}\n\nContinue?`)) return;
 
     const btn = event.target;
     const originalText = btn.innerHTML;
@@ -5188,7 +5188,7 @@ async function formatSelectedMeasures() {
 async function formatAllMeasures() {
     const shortMode = document.getElementById('fmt-short-mode').checked;
 
-    if (!confirm(`Warning: this formats **all** measures and calculated columns in the model!\nThis may take a while.\n\nMode: ${shortMode ? 'compact' : 'expanded'}\n\nContinue?`)) return;
+    if (!await nexusConfirm(`Warning: this formats **all** measures and calculated columns in the model!\nThis may take a while.\n\nMode: ${shortMode ? 'compact' : 'expanded'}\n\nContinue?`)) return;
 
     const btn = event.target;
     const originalText = btn.innerHTML;
@@ -5651,7 +5651,7 @@ async function generateDateTable() {
     const end = endEl.value;
     if (!start) return alert("Enter the start year");
 
-    if (!confirm(`This creates/overwrites the 'Date' table.\n\nRange: ${start} - ${end ? end : 'present'}\n\nContinue?`)) return;
+    if (!await nexusConfirm(`This creates/overwrites the 'Date' table.\n\nRange: ${start} - ${end ? end : 'present'}\n\nContinue?`)) return;
 
     const btn = event.target;
     const originalText = btn.innerHTML;
@@ -5685,7 +5685,7 @@ async function generateTimeIntelligence() {
 
     const groups = _selectedGroups('ti-group');
 
-    if (!confirm(`Generate time intelligence variants for ${measures.length} measures?\nDate column: ${dateColumn}\nTarget table: ${targetTable || '(Keep each measure’s original table)'}\n\nContinue?`)) return;
+    if (!await nexusConfirm(`Generate time intelligence variants for ${measures.length} measures?\nDate column: ${dateColumn}\nTarget table: ${targetTable || '(Keep each measure’s original table)'}\n\nContinue?`)) return;
 
     const btn = event.target;
     const originalText = btn.innerHTML;

@@ -75,6 +75,7 @@
   /* ------------------------------ DOM 层 ------------------------------ */
 
   function t(key, vars) {
+    if (global.nexusT) return global.nexusT(key);
     return global.I18n ? global.I18n.t(key, vars) : key;
   }
 
@@ -95,6 +96,20 @@
   }
 
   var state = { data: null, lastRead: 0, mounted: false, appVersion: '' };
+
+  function tKey(key) {
+    var keys = {
+      'about.qr.title': 'Scan to follow and support',
+      'about.meta.title': 'About Nexus',
+      'about.desc': 'Nexus is a local-first Power BI semantic model workbench: DAX editing, model lineage, PBIP/TMDL offline editing, field parameters, MCP server, and AI chat in one desktop app.',
+      'about.stack': 'Rust · Tauri 2 · Local-first · MCP',
+      'about.version': 'Version',
+      'about.empty': '暂无在线内容',
+      'about.loadfail': '无法加载在线内容，请检查网络连接。',
+      'about.pageTitle': 'Nexus',
+    };
+    return t(keys[key] || key);
+  }
 
   function renderCards(cards) {
     if (!cards.length) return '';
@@ -141,15 +156,15 @@
       '</header>' +
       renderPromotion(d.promotion) +
       (d.cards.length
-        ? '<div class="about-section-title">' + esc(t('about.qr.title')) + '</div>' + renderCards(d.cards)
+        ? '<div class="about-section-title">' + esc(tKey('about.qr.title')) + '</div>' + renderCards(d.cards)
         : '') +
       '<section class="about-meta">' +
-      '<h4>' + esc(t('about.meta.title')) + '</h4>' +
-      '<p class="muted">' + esc(t('about.desc')) + '</p>' +
-      '<p class="muted">' + esc(t('about.stack')) + '</p>' +
-      (state.appVersion ? '<p class="muted">' + esc(t('about.version')) + ': ' + esc(state.appVersion) + '</p>' : '') +
+      '<h4>' + esc(tKey('about.meta.title')) + '</h4>' +
+      '<p class="muted">' + esc(tKey('about.desc')) + '</p>' +
+      '<p class="muted">' + esc(tKey('about.stack')) + '</p>' +
+      (state.appVersion ? '<p class="muted">' + esc(tKey('about.version')) + ': ' + esc(state.appVersion) + '</p>' : '') +
       '</section>' +
-      '<footer class="about-foot">Version ' + esc(state.appVersion || '—') + ' · Nexus Team</footer>' +
+      '<footer class="about-foot">Nexus' + (state.appVersion ? ' · Version ' + esc(state.appVersion) : '') + '</footer>' +
       '</div>';
 
     // logo 三级回退：本地 → 同目录 → CDN
@@ -213,7 +228,7 @@
         if (host) {
           host.innerHTML =
             '<div class="about-page"><p class="muted about-empty">' +
-            esc(t('about.empty')) + '</p></div>';
+            esc(tKey('about.empty')) + '</p></div>';
         }
         return;
       }
@@ -232,9 +247,9 @@
       if (h) {
         h.innerHTML =
           '<div class="about-page"><p class="muted about-empty">' +
-          esc(t('about.loadfail')) + '</p></div>';
+          esc(tKey('about.loadfail')) + '</p></div>';
       }
-      if (global.NexusErrorDialog) global.NexusErrorDialog.show(e, { title: t('about.pageTitle') });
+      if (global.NexusErrorDialog) global.NexusErrorDialog.show(e, { title: tKey('about.pageTitle') });
     }
   }
 

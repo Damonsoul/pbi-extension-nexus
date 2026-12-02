@@ -868,7 +868,7 @@ async function savePackage() {
 
 async function deleteLocal() {
     if (!selectedPkgName) return;
-    if (!confirm("Confirm delete?")) return;
+    if (!await nexusConfirm("Confirm delete?", "Delete")) return;
     const res = await appBridge.api.delete_local(selectedPkgName);
     if (res.success) {
         forceRefreshStore();
@@ -990,7 +990,7 @@ async function saveFunctionEdit() {
 async function deleteLocalFunction(btn) {
     const pkg = btn.dataset.pkg;
     const fn = btn.dataset.fn;
-    if (!confirm('Confirm deleting function ' + fn + '? This cannot be undone.')) return;
+    if (!await nexusConfirm('Confirm deleting function ' + fn + '? This cannot be undone.', 'Delete')) return;
     try {
         const res = await appBridge.api.delete_local_function(pkg, fn);
         if (!res || !res.success) return alert((res && res.msg) || 'Delete failed');
@@ -1222,7 +1222,7 @@ async function importLocalPackage() {
         let res = await appBridge.api.import_local_package(null, false);
         if (!res || res.canceled) return;
         if (!res.success && res.conflict) {
-            if (!confirm('A package with the same name already exists in the local library: ' + res.package + '」，Overwrite?')) return;
+            if (!await nexusConfirm('A package with the same name already exists in the local library: "' + res.package + '". Overwrite?', 'Import package')) return;
             res = await appBridge.api.import_local_package(res.path, true);
         }
         if (res && res.success) {

@@ -271,12 +271,24 @@
             margin-bottom: 10px;
         }
 
-        #about-logo {
+        #about-logo, .about-logo {
             width: 80px;
             height: 80px;
             object-fit: contain;
             margin-bottom: 20px;
         }
+
+        .about-page { max-width: 1100px; margin: 0 auto; }
+        .about-head { text-align: center; padding: 2rem 0 1rem; }
+        .about-intro, .about-card-text, .about-promo-desc, .about-meta .muted { color: #6c757d; }
+        .about-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1rem; margin: 1rem 0 1.5rem; }
+        .about-card { padding: 1rem; }
+        .about-card-title { font-weight: 600; margin-top: .5rem; }
+        .about-qr { width: 150px; height: 150px; object-fit: cover; border-radius: 8px; }
+        .about-promo { padding: 1.25rem; border-radius: .75rem; background: var(--bs-primary-bg-subtle, #e7f1ff); margin-bottom: 1rem; }
+        .about-promo-hl { font-weight: 600; color: var(--bs-primary, #0d6efd); }
+        .about-section-title { font-weight: 600; margin-bottom: .75rem; }
+        .about-foot { margin-top: 2rem; text-align: center; color: #6c757d; font-size: .875rem; }
 
         /* DAX 查询结果网格（类 DAX Studio） */
         .dax-query-grid {
@@ -379,8 +391,15 @@
                 <a class="nav-link" id="nav-help" onclick="showPage('help')" data-page-node-id="a5NUYjYhttgoBoR9nKacfC">
                     <i class="bi bi-life-preserver" data-page-node-id="JiOs7C1FDQaEjQzfJyUFAa"></i> <span class="sidebar-label" data-page-node-id="7T2CXR3vhvKWaDAo3q3zso" data-i18n="Help">Help</span>
                 </a>
-                
+                <a class="nav-link" id="nav-about" onclick="showPage('about')">
+                    <i class="bi bi-info-circle"></i> <span class="sidebar-label" data-i18n="About Nexus">About Nexus</span>
+                    <span id="sidebar-badge-about" class="position-absolute top-50 end-0 translate-middle-y me-3 badge rounded-pill bg-danger d-none" style="font-size: 0.6rem;">NEW</span>
+                </a>
+
                 <div class="mt-auto" data-page-node-id="HHoQaGxxMaRVaYqBMJbtmM"></div>
+                <a class="nav-link" id="nav-theme" onclick="cycleThemeMode()" title="Appearance (Auto/Light/Dark)" aria-label="Switch appearance mode">
+                    <i class="bi bi-circle-half" id="theme-mode-icon"></i> <span class="sidebar-label" id="theme-mode-label" data-i18n="Appearance">Appearance</span>
+                </a>
                 <a class="nav-link" id="nav-settings" onclick="showPage('settings')" data-page-node-id="8WulA6ssjvIPELaHQls9dX">
                     <i class="bi bi-gear-fill" data-page-node-id="BYAxPdwXUFOhMt1Q90Awnb"></i> <span class="sidebar-label" data-page-node-id="H3CXDpHqiq6kGwb4vwJqOG" data-i18n="Settings">Settings</span>
                 </a>
@@ -1856,6 +1875,8 @@
                 </div>
             </div>
 
+            <div id="page-about" class="page h-100 d-none overflow-auto p-4"></div>
+
             <div id="page-settings" class="page h-100 d-none p-4 d-flex flex-column" data-page-node-id="hjEUJDL6XY9of4i4ngRZgH">
                 <h4 class="mb-4 flex-shrink-0" data-page-node-id="goeQ7em1jsMp7mByjalm7w">⚙️</h4>
 
@@ -2928,7 +2949,8 @@
     <script src="js/theme.js?v=1.0"></script>
     <!-- Help page interactions (search filter / anchor navigation / accordion) -->
     <script src="js/help.js?v=1.0"></script>
-    <script src="js/core.js?v=6.4"></script>
+    <script src="legacy/about.js"></script>
+    <script src="js/core.js?v=6.5"></script>
     <script src="js/model_tree.js?v=1.0"></script>
     <script src="js/dax_functions.js"></script>
     <script src="js/dax_highlight.js"></script>

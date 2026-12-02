@@ -321,7 +321,8 @@ async function saveFieldParameter() {
 async function deleteFieldParameter(tableName) {
     var api = fpGetApi();
     if (!api) { fpToast('⚠️ Backend API unavailable'); return; }
-    if (!window.confirm('Delete field parameter table"' + tableName + '"? This cannot be undone.')) return;
+    var ok = await nexusConfirm('Delete field parameter table "' + tableName + '"? This cannot be undone.', 'Delete field parameter');
+    if (!ok) return;
     try {
         var res = await api.delete_field_parameter(tableName);
         if (res && res.success) {
