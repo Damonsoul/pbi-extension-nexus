@@ -1588,7 +1588,11 @@ try {{
             }
             let measure = arg_str(args, "measure");
             let table = arg_str(args, "table");
-            let table = if table.is_empty() { table_name.clone() } else { table };
+            let table = if table.is_empty() {
+                table_name.clone()
+            } else {
+                table
+            };
             let theme = arg_str(args, "theme_measure");
             let expr = if !expression.is_empty() {
                 expression
@@ -1682,7 +1686,10 @@ mod tests {
         let mut args = Map::new();
         args.insert("package_name".into(), json!("ToolTest"));
         args.insert("mode".into(), json!("local"));
-        args.insert("local_lib_path".into(), json!(root.to_string_lossy().to_string()));
+        args.insert(
+            "local_lib_path".into(),
+            json!(root.to_string_lossy().to_string()),
+        );
         let res = run(&state, &cfg, "get_library_package_functions", &args)
             .await
             .unwrap();
@@ -1695,7 +1702,10 @@ mod tests {
         let mut args = Map::new();
         args.insert("package_name".into(), json!("ToolTest"));
         args.insert("function_name".into(), json!("Echo"));
-        args.insert("local_lib_path".into(), json!(root.to_string_lossy().to_string()));
+        args.insert(
+            "local_lib_path".into(),
+            json!(root.to_string_lossy().to_string()),
+        );
         let res = run(&state, &cfg, "get_local_library_function", &args)
             .await
             .unwrap();
@@ -1705,7 +1715,10 @@ mod tests {
         assert!(v["msg"].as_str().unwrap().contains("ToolTest"));
 
         args.insert("function_name".into(), json!("ToolTest.Echo"));
-        args.insert("local_lib_path".into(), json!(root.to_string_lossy().to_string()));
+        args.insert(
+            "local_lib_path".into(),
+            json!(root.to_string_lossy().to_string()),
+        );
         let res = run(&state, &cfg, "get_local_library_function", &args)
             .await
             .unwrap();

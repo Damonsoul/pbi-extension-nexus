@@ -40,11 +40,15 @@ fn native_connect_probe() {
 async fn native_tmsl_roundtrip_probe() {
     let port = probe_port();
     let catalog = native_dotnet::native_catalog(port).expect("native catalog failed");
-    let table = std::env::var("NEXUS_PROBE_TABLE").unwrap_or_else(|_| "__工具测试_临时日期表".to_string());
-    let measure = format!("__NexusToolProbe_{}", std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs());
+    let table =
+        std::env::var("NEXUS_PROBE_TABLE").unwrap_or_else(|_| "__工具测试_临时日期表".to_string());
+    let measure = format!(
+        "__NexusToolProbe_{}",
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    );
 
     let create = json!({
         "create": {
@@ -52,8 +56,7 @@ async fn native_tmsl_roundtrip_probe() {
             "measure": { "name": measure, "expression": "1" }
         }
     });
-    native_dotnet::execute_tmsl_native(port, &catalog, &create)
-        .expect("native TMSL create failed");
+    native_dotnet::execute_tmsl_native(port, &catalog, &create).expect("native TMSL create failed");
     println!("native TMSL create OK: [{table}].[{measure}]");
 
     native_dotnet::execute_tmsl_native(

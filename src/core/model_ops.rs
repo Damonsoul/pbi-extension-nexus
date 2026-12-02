@@ -835,11 +835,19 @@ pub async fn batch_replace_apply(
                     }))
                 }
             };
-            let table = s(body.get("parentObject").and_then(|x| x.get("table"))
+            let table = s(body
+                .get("parentObject")
+                .and_then(|x| x.get("table"))
                 .or_else(|| body.get("object").and_then(|x| x.get("table"))));
             let obj = body.get("object");
             let old_name = s(obj.and_then(|x| x.get("measure")));
-            let def = body.get("measure").ok_or_else(|| format!("批量替换失败（第 {} / {} 个操作）：缺少度量值定义", i + 1, arr.len()))?;
+            let def = body.get("measure").ok_or_else(|| {
+                format!(
+                    "批量替换失败（第 {} / {} 个操作）：缺少度量值定义",
+                    i + 1,
+                    arr.len()
+                )
+            })?;
             let name = s(def.get("name"));
             let mut payload = json!({
                 "op": "tom.apply",
@@ -875,7 +883,11 @@ pub async fn batch_replace_apply(
         }));
     }
     let mut result = apply_tmsl_batch(port, catalog, "批量替换度量值", &ops).await?;
-    if let Some(msg) = result.get("message").and_then(Value::as_str).map(str::to_string) {
+    if let Some(msg) = result
+        .get("message")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+    {
         if let Some(obj) = result.as_object_mut() {
             obj.insert("msg".to_string(), json!(msg));
         }
@@ -1005,7 +1017,9 @@ pub async fn batch_delete_apply(
         grouped.entry(table).or_default().push(name);
     }
     if grouped.is_empty() {
-        return Ok(json!({"success": true, "applied": 0, "message": "批量删除度量值：未发生任何更改。"}));
+        return Ok(
+            json!({"success": true, "applied": 0, "message": "批量删除度量值：未发生任何更改。"}),
+        );
     }
 
     let mut deleted = 0usize;
@@ -1073,10 +1087,12 @@ pub async fn add_last_refresh_apply(port: u16, catalog: &str) -> Result<Value, S
     crate::state::clear_model_tree_cache();
     let mut value = value;
     if let Some(obj) = value.as_object_mut() {
-        let count = obj.get("processedTables").and_then(Value::as_u64).unwrap_or(0);
-        obj.entry("msg").or_insert_with(|| {
-            json!(format!("已更新 {count} 张表的时间戳。"))
-        });
+        let count = obj
+            .get("processedTables")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
+        obj.entry("msg")
+            .or_insert_with(|| json!(format!("已更新 {count} 张表的时间戳。")));
     }
     Ok(value)
 }
@@ -1092,7 +1108,11 @@ pub async fn update_holidays_apply(
         return Err("原生 .NET TOM 桥接不可用，无法更新节假日表".to_string());
     }
     crate::core::native_dotnet::ensure_tom(port)?;
-    let (a, b) = if start <= end { (start, end) } else { (end, start) };
+    let (a, b) = if start <= end {
+        (start, end)
+    } else {
+        (end, start)
+    };
     let years: Vec<i32> = (a..=b).collect();
 
     // 与 Python fetch_holiday_data 相同的数据源；失败年份跳过。
@@ -1106,17 +1126,18 @@ pub async fn update_holidays_apply(
     }
     let mut rows: Vec<HolidayDay> = Vec::new();
     for year in &years {
-        let url = format!(
-            "https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/{year}.json"
-        );
+        let url = format!("https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/{year}.json");
         let fetched = async {
             let client = reqwest::Client::builder()
                 .timeout(std::time::Duration::from_secs(5))
                 .build()
                 .map_err(|e| e.to_string())?;
             let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
-            resp.json::<serde_json::Value>().await.map_err(|e| e.to_string())
-        }.await;
+            resp.json::<serde_json::Value>()
+                .await
+                .map_err(|e| e.to_string())
+        }
+        .await;
         match fetched {
             Ok(data) => {
                 if let Some(days) = data.get("days").and_then(Value::as_array) {
@@ -1183,12 +1204,8 @@ pub async fn create_date_table_apply(
         .replace("{s_year}", &a.to_string())
         .replace("{e_year_expr}", &b.to_string());
     if crate::core::native_dotnet::native_available() {
-        let value = crate::core::native_dotnet::deploy_tmdl_structured(
-            port,
-            catalog,
-            &tmdl,
-            "DateTable",
-        )?;
+        let value =
+            crate::core::native_dotnet::deploy_tmdl_structured(port, catalog, &tmdl, "DateTable")?;
         crate::state::clear_model_tree_cache();
         let mut value = value;
         if let Some(obj) = value.as_object_mut() {
@@ -1242,10 +1259,20 @@ pub async fn generate_time_intelligence_apply(
     crate::core::native_dotnet::ensure_tom(port)?;
     let mut applied = 0usize;
     for (i, op) in arr.iter().enumerate() {
-        let body = op.get("create").ok_or_else(|| format!("时间智能第 {} / {} 个操作不是 create 命令", i + 1, arr.len()))?;
-        let table = s(body.get("parentObject").and_then(|x| x.get("table"))
+        let body = op.get("create").ok_or_else(|| {
+            format!(
+                "时间智能第 {} / {} 个操作不是 create 命令",
+                i + 1,
+                arr.len()
+            )
+        })?;
+        let table = s(body
+            .get("parentObject")
+            .and_then(|x| x.get("table"))
             .or_else(|| body.get("object").and_then(|x| x.get("table"))));
-        let def = body.get("measure").ok_or_else(|| format!("时间智能第 {} / {} 个操作缺少度量值定义", i + 1, arr.len()))?;
+        let def = body
+            .get("measure")
+            .ok_or_else(|| format!("时间智能第 {} / {} 个操作缺少度量值定义", i + 1, arr.len()))?;
         let name = s(def.get("name"));
         let mut payload = json!({
             "op": "tom.apply",
@@ -1256,7 +1283,9 @@ pub async fn generate_time_intelligence_apply(
             "name": name,
         });
         for k in ["expression", "description", "displayFolder", "formatString"] {
-            if let Some(v) = def.get(k) { payload[k] = v.clone(); }
+            if let Some(v) = def.get(k) {
+                payload[k] = v.clone();
+            }
         }
         if let Err(e) = crate::core::native_dotnet::call_native(&payload) {
             return Ok(json!({

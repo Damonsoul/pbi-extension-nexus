@@ -941,7 +941,9 @@ async fn chat_stream_with_tools(
                     "block": request_block,
                 }),
             );
-            let (content, tool_failed) = match agent_tools::run(&state, &cfg, &name, &args_map).await {
+            let (content, tool_failed) = match agent_tools::run(&state, &cfg, &name, &args_map)
+                .await
+            {
                 Ok(s) => {
                     let failed = serde_json::from_str::<Value>(&s)
                         .ok()
@@ -2305,7 +2307,14 @@ pub async fn xmla_connect(state: State<'_, Arc<AppState>>, port: u16) -> Result<
                 "连接成功",
                 &[
                     ("port", port.to_string()),
-                    ("transport", result.get("transport").and_then(Value::as_str).unwrap_or("adomd").to_string()),
+                    (
+                        "transport",
+                        result
+                            .get("transport")
+                            .and_then(Value::as_str)
+                            .unwrap_or("adomd")
+                            .to_string(),
+                    ),
                     ("catalog", db.clone()),
                     ("elapsed_ms", started.elapsed().as_millis().to_string()),
                 ],
@@ -2672,9 +2681,14 @@ pub async fn model_set_measures_folder(
     target_table: String,
     target_folder: String,
 ) -> Result<Value, String> {
-    let result =
-        model_ops::set_measures_folder_apply(port, &catalog, &measures, &target_table, &target_folder)
-            .await;
+    let result = model_ops::set_measures_folder_apply(
+        port,
+        &catalog,
+        &measures,
+        &target_table,
+        &target_folder,
+    )
+    .await;
     if result.is_ok() {
         crate::state::clear_model_tree_cache();
     }

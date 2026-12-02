@@ -1284,7 +1284,9 @@ mod tests {
         let src = include_str!("xmla.rs");
         let p = src.find("pub async fn run_tom_powershell").unwrap();
         let mut end = (p + 300).min(src.len());
-        while end > p && !src.is_char_boundary(end) { end -= 1; }
+        while end > p && !src.is_char_boundary(end) {
+            end -= 1;
+        }
         let tail = &src[p..end];
         assert!(tail.contains("powershell.exe"));
         assert!(tail.find("powershell.exe").unwrap() < tail.find("pwsh").unwrap());

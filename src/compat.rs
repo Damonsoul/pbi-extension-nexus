@@ -81,10 +81,7 @@ pub fn pbi_conn_args(state: State<'_, Arc<AppState>>) -> Value {
 /// 取实时模型树：优先 HTTP XMLA（PBI Desktop 开了 XMLA 端点时），
 /// 失败降级 MSOLAP + ADOMD.NET 查 TMSCHEMA DMV——与 `xmla_model_tree` 命令
 /// 同一路径，保证「连接成功但血缘失败」不再出现。
-pub(crate) async fn live_model_tree(
-    port: u16,
-    catalog: &str,
-) -> Result<Value, String> {
+pub(crate) async fn live_model_tree(port: u16, catalog: &str) -> Result<Value, String> {
     // 60 秒 TTL 缓存：同一会话里反复点血缘/度量值时不再重复 3 路 DMV 查询。
     let key = format!("{port}:{catalog}");
     if let Some(tree) = crate::state::cached_model_tree(&key, 60) {

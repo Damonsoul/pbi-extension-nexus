@@ -691,7 +691,8 @@ pub async fn deploy_tmdl_content(
                     "assemblyDir": paths::assets_dir().join("lib").to_string_lossy(),
                 })
                 .to_string();
-                let script = TOM_DEPLOY_PS_TEMPLATE.replace("__PAYLOAD__", &legacy.replace('\'', "''"));
+                let script =
+                    TOM_DEPLOY_PS_TEMPLATE.replace("__PAYLOAD__", &legacy.replace('\'', "''"));
                 let (stdout, stderr) = run_tom_powershell(&script).await?;
                 parse_powershell_json(&stdout, &stderr).map_err(|e| {
                     format!(
@@ -1190,9 +1191,7 @@ impl<'a> TomMeasureRequest<'a> {
         } else if self.action != TomMeasureAction::Delete {
             validate_identifier(self.name, "度量值名称")?;
         }
-        if self.action != TomMeasureAction::Delete
-            && self.action != TomMeasureAction::MoveFolder
-        {
+        if self.action != TomMeasureAction::Delete && self.action != TomMeasureAction::MoveFolder {
             let expr = self
                 .expression
                 .ok_or_else(|| "DAX 表达式不能为空".to_string())?;

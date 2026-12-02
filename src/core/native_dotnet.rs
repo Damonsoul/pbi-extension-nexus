@@ -25,11 +25,8 @@ struct HostfxrInitializeParameters {
     dotnet_root: *const u16,
 }
 
-type HostfxrInitialize = unsafe extern "C" fn(
-    *const u16,
-    *const HostfxrInitializeParameters,
-    *mut *mut c_void,
-) -> i32;
+type HostfxrInitialize =
+    unsafe extern "C" fn(*const u16, *const HostfxrInitializeParameters, *mut *mut c_void) -> i32;
 type HostfxrGetDelegate = unsafe extern "C" fn(*mut c_void, i32, *mut *mut c_void) -> i32;
 type HostfxrClose = unsafe extern "C" fn(*mut c_void);
 type LoadAssembly = unsafe extern "C" fn(
@@ -121,9 +118,7 @@ fn native_env() -> Result<Vec<PathBuf>, String> {
 }
 
 fn latest_runtime_dir() -> Option<PathBuf> {
-    let root = dotnet_root()
-        .join("shared")
-        .join("Microsoft.NETCore.App");
+    let root = dotnet_root().join("shared").join("Microsoft.NETCore.App");
     let mut versions: Vec<PathBuf> = std::fs::read_dir(&root)
         .ok()?
         .filter_map(Result::ok)
@@ -134,7 +129,12 @@ fn latest_runtime_dir() -> Option<PathBuf> {
     versions.sort_by(|a, b| b.file_name().cmp(&a.file_name()));
     versions
         .into_iter()
-        .find(|p| p.file_name().and_then(OsStr::to_str).unwrap_or("").starts_with("8."))
+        .find(|p| {
+            p.file_name()
+                .and_then(OsStr::to_str)
+                .unwrap_or("")
+                .starts_with("8.")
+        })
         .or_else(|| versions_first(&root))
 }
 
@@ -177,7 +177,6 @@ fn wide(path: &Path) -> Vec<u16> {
         .collect()
 }
 
-
 fn dotnet_root() -> PathBuf {
     let program_files = std::env::var_os("ProgramFiles")
         .map(PathBuf::from)
@@ -209,8 +208,7 @@ fn init_bridge() -> Result<Arc<BridgeLibs>, String> {
 
     // SAFETY: load a well-known OS library by absolute path; symbols are checked below.
     unsafe {
-        let hostfxr = Library::new(&hfxr)
-            .map_err(|e| format!("加载 hostfxr.dll 失败：{e}"))?;
+        let hostfxr = Library::new(&hfxr).map_err(|e| format!("加载 hostfxr.dll 失败：{e}"))?;
         let init: Symbol<HostfxrInitialize> = hostfxr
             .get(b"hostfxr_initialize_for_runtime_config\0")
             .map_err(|e| format!("读取 hostfxr 初始化函数失败：{e}"))?;
@@ -262,7 +260,9 @@ fn init_bridge() -> Result<Arc<BridgeLibs>, String> {
             &mut run_ptr,
         );
         if rc < 0 || run_ptr.is_null() {
-            return Err(format!("取托管 Run 函数失败（返回 {rc:#x}）；请确认桥接方法签名是 int(IntPtr,int)"));
+            return Err(format!(
+                "取托管 Run 函数失败（返回 {rc:#x}）；请确认桥接方法签名是 int(IntPtr,int)"
+            ));
         }
         let mut take_ptr: *mut c_void = ptr::null_mut();
         let rc = loader(
@@ -304,15 +304,13 @@ fn init_bridge() -> Result<Arc<BridgeLibs>, String> {
 }
 
 fn bridge() -> Result<Arc<BridgeLibs>, String> {
-    BRIDGE
-        .get_or_init(init_bridge)
-        .clone()
+    BRIDGE.get_or_init(init_bridge).clone()
 }
 
 /// 调用托管桥接。输入/输出均为 JSON；结果中的 `success=false` 会转换成 Err。
 pub fn call_native(payload: &Value) -> Result<Value, String> {
-    let payload_text = serde_json::to_string(payload)
-        .map_err(|e| format!("托管桥接请求序列化失败：{e}"))?;
+    let payload_text =
+        serde_json::to_string(payload).map_err(|e| format!("托管桥接请求序列化失败：{e}"))?;
     let bridge = bridge()?;
     let guard = BRIDGE_LOCK
         .lock()
@@ -320,7 +318,10 @@ pub fn call_native(payload: &Value) -> Result<Value, String> {
     let _guard = guard;
     unsafe {
         (bridge.reset)(ptr::null(), 0);
-        let input: Vec<u16> = payload_text.encode_utf16().chain(std::iter::once(0)).collect();
+        let input: Vec<u16> = payload_text
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
         let len = (bridge.run)(input.as_ptr(), (input.len() - 1) as i32);
         let mut buf = vec![0u8; len.max(0) as usize];
         let got = (bridge.take)(buf.as_mut_ptr(), buf.len() as i32);
@@ -330,8 +331,8 @@ pub fn call_native(payload: &Value) -> Result<Value, String> {
         }
         buf.truncate(got as usize);
         let text = String::from_utf8(buf).map_err(|e| format!("托管桥接返回非法 UTF-8：{e}"))?;
-        let value: Value =
-            serde_json::from_str(&text).map_err(|e| format!("托管桥接返回非法 JSON：{e}；原文：{text}"))?;
+        let value: Value = serde_json::from_str(&text)
+            .map_err(|e| format!("托管桥接返回非法 JSON：{e}；原文：{text}"))?;
         if value.get("success").and_then(Value::as_bool) == Some(false) {
             return Err(value
                 .get("msg")
@@ -345,7 +346,9 @@ pub fn call_native(payload: &Value) -> Result<Value, String> {
 
 pub fn dotnet_status() -> Value {
     let runtime = latest_runtime_dir().map(|p| p.to_string_lossy().into_owned());
-    let hostfxr = hostfxr_path().ok().map(|p| p.to_string_lossy().into_owned());
+    let hostfxr = hostfxr_path()
+        .ok()
+        .map(|p| p.to_string_lossy().into_owned());
     let bridge_path = bridge_dir().join("NexusBridge.dll");
     let bridge_exists = bridge_path.is_file();
     let available = runtime.is_some() && hostfxr.is_some() && bridge_exists && bridge().is_ok();
@@ -450,7 +453,10 @@ pub fn measure_exists_globally(port: u16, catalog: &str, name: &str) -> Result<b
         "catalog": catalog,
         "name": name,
     }))?;
-    Ok(value.get("exists").and_then(Value::as_bool).unwrap_or(false))
+    Ok(value
+        .get("exists")
+        .and_then(Value::as_bool)
+        .unwrap_or(false))
 }
 
 pub fn table_exists(port: u16, catalog: &str, table: &str) -> Result<bool, String> {
@@ -462,7 +468,10 @@ pub fn table_exists(port: u16, catalog: &str, table: &str) -> Result<bool, Strin
         "catalog": catalog,
         "table": table,
     }))?;
-    Ok(value.get("exists").and_then(Value::as_bool).unwrap_or(false))
+    Ok(value
+        .get("exists")
+        .and_then(Value::as_bool)
+        .unwrap_or(false))
 }
 
 pub fn tom_measure_apply(request: &Value) -> Result<Value, String> {
@@ -489,7 +498,12 @@ pub fn execute_tmsl_native(port: u16, catalog: &str, tmsl: &Value) -> Result<(),
 }
 
 /// 通过 TOM 的 TMDL 反序列化直接部署完整表/度量值结构（Python 版 deploy_tmdl_content 等价路径）。
-pub fn deploy_tmdl_structured(port: u16, catalog: &str, tmdl: &str, package: &str) -> Result<Value, String> {
+pub fn deploy_tmdl_structured(
+    port: u16,
+    catalog: &str,
+    tmdl: &str,
+    package: &str,
+) -> Result<Value, String> {
     ensure_tom(port)?;
     call_native(&json!({
         "op": "tom.tmdl.structured",
@@ -509,14 +523,20 @@ mod tests {
         let status = dotnet_status();
         assert!(status.get("available").is_some());
         assert!(status.get("message").and_then(Value::as_str).is_some());
-        assert!(status.get("runtime_config").and_then(Value::as_str).is_some());
+        assert!(status
+            .get("runtime_config")
+            .and_then(Value::as_str)
+            .is_some());
     }
 
     #[test]
     fn bridge_assembly_is_adjacent_to_bundled_libraries() {
         let assets = paths::assets_dir();
         assert!(assets.join("lib").join("NexusBridge.dll").is_file());
-        assert!(assets.join("dotnet").join("NexusBridge.runtimeconfig.json").is_file());
+        assert!(assets
+            .join("dotnet")
+            .join("NexusBridge.runtimeconfig.json")
+            .is_file());
     }
 
     #[test]
@@ -550,7 +570,10 @@ mod tests {
         let instances = crate::core::pbi_ports::scan_ports();
         let port = instances.first().map(|p| p.port).unwrap_or(62313);
         let value = connect_tom(port).expect("native TOM connect failed");
-        assert_eq!(value.get("transport").and_then(Value::as_str), Some("dotnet-native"));
+        assert_eq!(
+            value.get("transport").and_then(Value::as_str),
+            Some("dotnet-native")
+        );
     }
 
     #[test]
@@ -565,6 +588,9 @@ mod tests {
             "topN": 5,
         }))
         .expect("native ADOMD query failed");
-        assert_eq!(value.get("transport").and_then(Value::as_str), Some("dotnet-native"));
+        assert_eq!(
+            value.get("transport").and_then(Value::as_str),
+            Some("dotnet-native")
+        );
     }
 }
