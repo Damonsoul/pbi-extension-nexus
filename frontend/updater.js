@@ -35,6 +35,53 @@
         var btn = el("nexus-update-install");
         if (btn) btn.classList.toggle("d-none", !show);
     }
+    function escapeHtml(value) {
+        return String(value === null || value === undefined ? "" : value)
+            .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+    }
+    function showModal() {
+        var node = el("nexusUpdateModal");
+        if (!node) return;
+        var text = el("nexus-update-modal-notes");
+        if (text && _latest) {
+            var notes = String(_latest.release_notes || "").trim();
+            text.value = notes || t("No release notes were provided.");
+        }
+        var summary = el("nexus-update-modal-summary");
+        if (summary && _latest) {
+            var title = String(_latest.release_name || "").trim();
+            var html = "";
+            if (title) html += '<div class="fw-semibold mb-2">' + escapeHtml(title) + "</div>";
+            html += '<div class="small">' + t("Current version") + ": " + escapeHtml(_latest.current_version || "") + "<br>";
+            html += t("Latest version") + ": " + escapeHtml(_latest.latest_version || "") + "</div>";
+            summary.innerHTML = html;
+        }
+        var link = el("nexus-update-modal-link");
+        if (link && _latest && _latest.release_url) {
+            link.innerHTML = '<a href="' + escapeHtml(_latest.release_url) + '" target="_blank" rel="noopener">' + escapeHtml(t("View full release notes")) + "</a>";
+        }
+        if (window.bootstrap && window.bootstrap.Modal && typeof window.bootstrap.Modal.getOrCreateInstance === "function") {
+            window.bootstrap.Modal.getOrCreateInstance(node).show();
+        } else {
+            node.classList.remove("d-none");
+            node.style.display = "block";
+        }
+    }
+    function hideModal() {
+        var node = el("nexusUpdateModal");
+        if (!node) return;
+        if (window.bootstrap && window.bootstrap.Modal && typeof window.bootstrap.Modal.getOrCreateInstance === "function") {
+            window.bootstrap.Modal.getOrCreateInstance(node).hide();
+        } else {
+            node.style.display = "none";
+        }
+    }
+    function showLatestPrompt(r) {
+        if (typeof window.nexusAlert !== "function") return;
+        var version = r && r.current_version ? r.current_version : "";
+        window.nexusAlert(t("You are up to date") + (version ? " — " + version : ""), t("Check for updates"));
+    }
     function markAvailable(available) {
         var btn = el("tb-update");
         var dot = el("tb-update-dot");
@@ -62,7 +109,7 @@
         return available;
     }
 
-    window.nexusCheckUpdate = async function () {
+    window.nexusCheckUpdate = async function (manual) {
         if (_checking) return;
         var a = api();
         if (!a || !a.updater_check) { setStatus("Updates are unavailable in this environment"); return; }
@@ -72,10 +119,16 @@
             var r = await a.updater_check();
             if (!r || r.success === false) {
                 setStatus("Update check failed — please try again later");
+                if (manual && typeof window.nexusAlert === "function") {
+                    window.nexusAlert(t("Update check failed — please try again later"), t("Check for updates"));
+                }
                 showInstall(false);
                 return;
             }
             renderResult(r);
+            if (!manual) return;
+            if (r.update_available) showModal();
+            else showLatestPrompt(r);
         } catch (e) {
             setStatus("Update check failed", String((e && e.message) || e));
             showInstall(false);
@@ -90,6 +143,7 @@
         var target = _latest && _latest.asset_name;
         showInstall(false);
         setStatus("Downloading update...");
+        hideModal();
         try {
             var r = await a.updater_install(target || undefined);
             if (!r || r.success === false) {

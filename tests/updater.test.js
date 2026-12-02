@@ -13,7 +13,8 @@ const code = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'updater.js'
 function harness(options = {}) {
   const elements = {};
   ['nexus-update-status', 'nexus-update-version', 'nexus-update-install', 'tb-update', 'tb-update-dot',
-   'cfg-auto-check-update', 'auto-check-update-msg'].forEach(mk);
+   'cfg-auto-check-update', 'auto-check-update-msg', 'nexus-update-modal-summary',
+   'nexus-update-modal-notes', 'nexus-update-modal-link', 'nexusUpdateModal'].forEach(mk);
   function mk(id) {
     if (!elements[id]) {
       elements[id] = {
@@ -38,7 +39,13 @@ function harness(options = {}) {
     }
     return elements[id];
   }
-  const calls = { check: [], install: [], config: [], set: [] };
+  const calls = { check: [], install: [], config: [], set: [], alerts: [] };
+  const modal = {
+    shown: 0,
+    hidden: 0,
+    show() { modal.shown += 1; },
+    hide() { modal.hidden += 1; },
+  };
   const api = {
     updater_check: async () => {
       calls.check.push(true);
@@ -51,6 +58,8 @@ function harness(options = {}) {
   const w = {
     appBridge: { api },
     nexusT: (s) => options.zh ? ({ 'Check for updates': '检查更新', 'Update available': '有可用更新', 'Up to date': '已是最新版本' }[s] || s) : s,
+    nexusAlert: (message, title) => calls.alerts.push([message, title]),
+    bootstrap: { Modal: { getOrCreateInstance: () => modal } },
     setTimeout: (fn) => {},
   };
   const d = {
@@ -63,21 +72,45 @@ function harness(options = {}) {
   const ctx = { window: w, document: d, console, Promise, setTimeout: w.setTimeout, String, Object, Array };
   vm.createContext(ctx);
   vm.runInContext(code, ctx);
-  return { w, d, elements, calls, mk, api };
+  return { w, d, elements, calls, mk, api, modal };
 }
 
-test('右上角按钮手动检查：有新版本时亮提示点', async () => {
-  const h = harness({ checkResult: { success: true, update_available: true, latest_version: '2.2.0', current_version: '2.1.1', asset_name: 'setup.exe' } });
+test('右上角按钮手动检查：有新版本时展示发布说明并弹出更新对话框', async () => {
+  const h = harness({ checkResult: { success: true, update_available: true, latest_version: '2.2.0', current_version: '2.1.1', asset_name: 'setup.exe', release_name: 'v2.2.0', release_notes: '## v2.2.0\n- faster', release_url: 'https://github.com/Damonsoul/pbi-extension-nexus/releases/tag/v2.2.0' } });
   h.mk('tb-update');
   h.mk('tb-update-dot');
   h.mk('nexus-update-status');
   h.mk('nexus-update-install');
-  await h.w.nexusCheckUpdate();
+  await h.w.nexusCheckUpdate(true);
   assert.strictEqual(h.calls.check.length, 1);
   assert.ok(h.elements['tb-update'].classList.contains('has-update'));
   assert.ok(!h.elements['tb-update-dot'].classList.contains('d-none'));
-  assert.match(h.elements['nexus-update-version'].textContent, /2\.2\.0/);
-  assert.ok(!h.elements['nexus-update-install'].classList.contains('d-none'));
+  assert.strictEqual(h.elements['nexus-update-modal-notes'].value, '## v2.2.0\n- faster');
+  assert.match(h.elements['nexus-update-modal-summary'].innerHTML, /2\.2\.0/);
+  assert.match(h.elements['nexus-update-modal-link'].innerHTML, /github\.com/);
+  assert.strictEqual(h.modal.shown, 1);
+  assert.strictEqual(h.calls.alerts.length, 0);
+});
+
+test('手动检查已是最新版本时弹出可复制提示', async () => {
+  const h = harness();
+  h.mk('nexus-update-status');
+  await h.w.nexusCheckUpdate(true);
+  assert.strictEqual(h.modal.shown, 0);
+  assert.strictEqual(h.calls.alerts.length, 1);
+  assert.match(h.calls.alerts[0][0], /2\.1\.1/);
+});
+
+test('启动自动检查有新版本时只亮点，不弹窗', async () => {
+  const h = harness({ config: { auto_check_update: true }, checkResult: { success: true, update_available: true, latest_version: '2.2.0' } });
+  h.mk('tb-update');
+  h.mk('tb-update-dot');
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.ok(h.calls.check.length >= 1);
+  assert.ok(h.elements['tb-update'].classList.contains('has-update'));
+  assert.strictEqual(h.modal.shown, 0);
+  assert.strictEqual(h.calls.alerts.length, 0);
 });
 
 test('已是最新版本时清除提示点', async () => {
@@ -116,7 +149,17 @@ test('设置开关保存 auto_check_update 配置', async () => {
 test('下载安装按钮把 asset_name 传给后端', async () => {
   const h = harness({ checkResult: { success: true, update_available: true, latest_version: '2.2.0', asset_name: 'NexusSetup.exe' } });
   h.mk('tb-update'); h.mk('tb-update-dot'); h.mk('nexus-update-status'); h.mk('nexus-update-install');
-  await h.w.nexusCheckUpdate();
+  await h.w.nexusCheckUpdate(true);
   await h.w.nexusInstallUpdate();
   assert.deepStrictEqual(h.calls.install, ['NexusSetup.exe']);
+  assert.strictEqual(h.modal.hidden, 1);
+});
+
+test('更新弹窗的取消按钮只关闭弹窗，不触发安装', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
+  const modal = html.match(/<div class="modal fade" id="nexusUpdateModal"[\s\S]*?\n    <\/div>/);
+  assert.ok(modal, '更新详情弹窗必须存在');
+  assert.match(modal[0], /id="nexus-update-modal-cancel"/);
+  assert.match(modal[0], /data-bs-dismiss="modal"/);
+  assert.match(modal[0], /id="nexus-update-modal-confirm"[^>]*onclick="nexusInstallUpdate\(\)"/);
 });

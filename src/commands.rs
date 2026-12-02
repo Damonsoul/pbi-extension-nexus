@@ -3172,6 +3172,12 @@ struct GitHubRelease {
     tag_name: String,
     #[serde(default)]
     assets: Vec<GitHubAsset>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    html_url: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -3261,13 +3267,16 @@ pub async fn updater_check() -> Result<serde_json::Value, String> {
     let release: GitHubRelease = response.json().await.map_err(|e| e.to_string())?;
     let latest = release.tag_name.trim_start_matches('v').to_string();
     let asset = preferred_asset(&release);
+    let release_notes = release.body.clone().unwrap_or_default().trim().to_string();
     Ok(serde_json::json!({
         "success": true,
         "current_version": current,
         "latest_version": latest,
         "update_available": version_newer(&latest, &current),
         "asset_name": asset.map(|a| a.name.clone()).unwrap_or_default(),
-        "release_url": format!("https://github.com/{repo}/releases/latest"),
+        "release_name": release.name.clone().unwrap_or_default(),
+        "release_notes": release_notes,
+        "release_url": release.html_url.clone().unwrap_or_else(|| format!("https://github.com/{repo}/releases/latest")),
     }))
 }
 

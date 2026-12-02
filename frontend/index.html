@@ -322,7 +322,7 @@
             <span data-tauri-drag-region>Nexus</span>
         </div>
         <div class="titlebar-actions">
-            <button class="titlebar-btn" id="tb-update" onclick="nexusCheckUpdate()" title="Check for updates"
+            <button class="titlebar-btn" id="tb-update" onclick="nexusCheckUpdate(true)" title="Check for updates"
                 aria-label="Check for updates">
                 <i class="bi bi-arrow-clockwise" id="tb-update-icon"></i>
                 <span class="tb-update-dot d-none" id="tb-update-dot" aria-hidden="true"></span>
@@ -2511,7 +2511,7 @@
                                             <div class="col-4 text-muted" data-i18n="Updates">Updates</div><div class="col-8"><span id="nexus-update-status" class="text-muted" data-i18n="Ready to check">Ready to check</span><span id="nexus-update-version" class="text-muted"></span></div>
                                         </div>
                                         <div class="nexus-update-box d-flex align-items-center gap-2 mt-3">
-                                            <button class="btn btn-sm btn-outline-primary" id="nexus-update-btn" onclick="nexusCheckUpdate()" data-i18n="Check for updates">Check for updates</button>
+                                            <button class="btn btn-sm btn-outline-primary" id="nexus-update-btn" onclick="nexusCheckUpdate(true)" data-i18n="Check for updates">Check for updates</button>
                                             <button class="btn btn-sm btn-primary d-none" id="nexus-update-install" onclick="nexusInstallUpdate()" data-i18n="Download and install">Download and install</button>
                                         </div>
                                     </div>
@@ -2560,6 +2560,32 @@
                         <i class="bi bi-download" data-page-node-id="kGhQSkq8ElojZJlt0Ue51l"></i> Install this version
                     </button>
                     <button class="btn btn-primary" onclick="copyCodeFromPreview()" data-page-node-id="8gALCfT5hS49j3OyHfaRml">Copy</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Update Details Modal -->
+    <div class="modal fade" id="nexusUpdateModal" tabindex="-1" aria-labelledby="nexusUpdateModalTitle">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="nexusUpdateModalTitle" data-i18n="Update available"><i class="bi bi-arrow-clockwise me-2"></i>Update available</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="nexus-update-modal-summary" class="mb-3"></div>
+                    <div class="mb-3">
+                        <label class="form-label fw-bold" data-i18n="Release notes">Release notes</label>
+                        <textarea id="nexus-update-modal-notes" class="form-control font-monospace" rows="10" readonly></textarea>
+                    </div>
+                    <div id="nexus-update-modal-link" class="small"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" id="nexus-update-modal-cancel" data-bs-dismiss="modal" data-i18n="Cancel">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="nexus-update-modal-confirm" onclick="nexusInstallUpdate()">
+                        <i class="bi bi-download me-1"></i><span data-i18n="Update now">Update now</span>
+                    </button>
                 </div>
             </div>
         </div>
