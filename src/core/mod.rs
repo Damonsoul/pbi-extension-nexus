@@ -6,6 +6,7 @@ pub mod backup;
 pub mod chat_core;
 pub mod chat_mutations;
 pub mod config;
+pub mod date_table_tmdl;
 pub mod dax_desc_en;
 pub mod dax_functions;
 pub mod daxlib_meta;

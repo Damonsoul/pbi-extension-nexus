@@ -702,7 +702,29 @@ async fn apply_tmsl_batch(
         return Ok(json!({
             "success": true,
             "applied": 0,
-            "message": format!("{}：未发生任何更改。", action)
+            "message": format!("{}：未发生任何更改。", action),
+            "msg": format!("{}：未发生任何更改。", action)
+        }));
+    }
+    // 本地 PBI Desktop 不提供 HTTP XMLA；模型视图工具统一走进程内 TOM Execute。
+    // Python 原版也是全程 TOM，这里保持一致，避免“工具页全部失败”。
+    if crate::core::native_dotnet::native_available() {
+        for (i, op) in arr.iter().enumerate() {
+            if let Err(e) = crate::core::native_dotnet::execute_tmsl_native(port, catalog, op) {
+                return Ok(json!({
+                    "success": false,
+                    "msg": format!("{}失败（第 {} / {} 个操作）：{}", action, i + 1, arr.len(), e)
+                }));
+            }
+        }
+        crate::state::clear_model_tree_cache();
+        let msg = format!("{}：已提交 {} 个 TMSL 操作。", action, arr.len());
+        return Ok(json!({
+            "success": true,
+            "applied": arr.len(),
+            "transport": "dotnet-native",
+            "message": msg,
+            "msg": msg
         }));
     }
     for (i, op) in arr.iter().enumerate() {
@@ -713,11 +735,69 @@ async fn apply_tmsl_batch(
             }));
         }
     }
+    let msg = format!("{}：已提交 {} 个 TMSL 操作。", action, arr.len());
     Ok(json!({
         "success": true,
         "applied": arr.len(),
-        "message": format!("{}：已提交 {} 个 TMSL 操作。", action, arr.len())
+        "message": msg,
+        "msg": msg
     }))
+}
+
+/// 用实时模型树补全 items 的表达式/描述/文件夹/格式串。
+/// 前端勾选只带 {table,name}；Python 版直接从实时 TOM 读取，这里同样对齐。
+async fn enrich_items_from_live_model(port: u16, catalog: &str, items: &[Value]) -> Vec<Value> {
+    let mut live: HashMap<(String, String), Value> = HashMap::new();
+    // 这里必须读实时模型（不走 60 秒缓存）：批量替换以当前 DAX 为基准生成新表达式，
+    // 用缓存快照可能覆盖用户刚做的手工修改。
+    let tree = match crate::core::tom_write::model_tree(port, catalog).await {
+        Ok(t) => Ok(t),
+        Err(_) => crate::core::xmla::model_tree_via_adomd(port, catalog).await,
+    };
+    if let Ok(tree) = tree {
+        if let Some(tables) = tree.get("tables").and_then(Value::as_array) {
+            for t in tables {
+                let tn = s(t.get("name"));
+                if tn.is_empty() {
+                    continue;
+                }
+                if let Some(ms) = t.get("measures").and_then(Value::as_array) {
+                    for m in ms {
+                        let mn = s(m.get("name"));
+                        if mn.is_empty() {
+                            continue;
+                        }
+                        live.insert((tn.clone(), mn), m.clone());
+                    }
+                }
+            }
+        }
+    }
+    items
+        .iter()
+        .map(|it| {
+            let table = s(it.get("table"));
+            let name = s(it.get("name"));
+            let mut merged = it.clone();
+            if let Some(obj) = merged.as_object_mut() {
+                obj.insert("table".into(), json!(table));
+                obj.insert("name".into(), json!(name));
+                if let Some(m) = live.get(&(table.clone(), name.clone())) {
+                    for k in [
+                        "expression",
+                        "description",
+                        "display_folder",
+                        "format_string",
+                    ] {
+                        if let Some(v) = m.get(k) {
+                            obj.insert(k.to_string(), v.clone());
+                        }
+                    }
+                }
+            }
+            merged
+        })
+        .collect()
 }
 
 pub async fn batch_replace_apply(
@@ -728,10 +808,16 @@ pub async fn batch_replace_apply(
     create_new: bool,
     scope: (bool, bool, bool, bool),
 ) -> Result<Value, String> {
-    let ops = batch_replace_tmsl(catalog, items, rules, create_new, scope)?;
+    let items = enrich_items_from_live_model(port, catalog, items).await;
+    let ops = batch_replace_tmsl(catalog, &items, rules, create_new, scope)?;
     let arr = ops.as_array().cloned().unwrap_or_default();
     if arr.is_empty() {
-        return Ok(json!({"success": true, "applied": 0, "message": "批量替换度量值：未发生任何更改。"}));
+        return Ok(json!({
+            "success": true,
+            "applied": 0,
+            "message": "批量替换度量值：未发生任何更改。",
+            "msg": "批量替换度量值：未发生任何更改。"
+        }));
     }
 
     // 本地 PBI Desktop 通常只有 MSOLAP TCP，没有 HTTP XMLA；优先进程内 TOM。
@@ -784,10 +870,17 @@ pub async fn batch_replace_apply(
             "success": true,
             "applied": applied,
             "transport": "dotnet-native",
-            "message": format!("批量替换度量值：已提交 {} 个 TOM 操作。", applied)
+            "message": format!("批量替换度量值：已完成 {} 个度量值。", applied),
+            "msg": format!("批量替换度量值：已完成 {} 个度量值。", applied)
         }));
     }
-    apply_tmsl_batch(port, catalog, "批量替换度量值", &ops).await
+    let mut result = apply_tmsl_batch(port, catalog, "批量替换度量值", &ops).await?;
+    if let Some(msg) = result.get("message").and_then(Value::as_str).map(str::to_string) {
+        if let Some(obj) = result.as_object_mut() {
+            obj.insert("msg".to_string(), json!(msg));
+        }
+    }
+    Ok(result)
 }
 
 pub async fn set_measures_folder_apply(
@@ -958,14 +1051,34 @@ pub async fn batch_delete_apply(
     Ok(json!({
         "success": true,
         "applied": deleted,
+        "deleted": deleted,
         "transport": "dotnet-native",
-        "message": format!("批量删除度量值：已提交 {deleted} 个 TMSL 操作。")
+        "message": format!("批量删除度量值：已删除 {deleted} 个度量值。"),
+        "msg": format!("批量删除度量值：已删除 {deleted} 个度量值。")
     }))
 }
 
 pub async fn add_last_refresh_apply(port: u16, catalog: &str) -> Result<Value, String> {
-    let ops = add_last_refresh_tmsl(catalog)?;
-    apply_tmsl_batch(port, catalog, "新增最后刷新时间", &ops).await
+    require_catalog(catalog)?;
+    if !crate::core::native_dotnet::native_available() {
+        return Err("原生 .NET TOM 桥接不可用，无法添加最后刷新时间".to_string());
+    }
+    crate::core::native_dotnet::ensure_tom(port)?;
+    let value = crate::core::native_dotnet::call_native(&json!({
+        "op": "tom.apply",
+        "action": "addlastrefresh",
+        "port": port,
+        "catalog": catalog,
+    }))?;
+    crate::state::clear_model_tree_cache();
+    let mut value = value;
+    if let Some(obj) = value.as_object_mut() {
+        let count = obj.get("processedTables").and_then(Value::as_u64).unwrap_or(0);
+        obj.entry("msg").or_insert_with(|| {
+            json!(format!("已更新 {count} 张表的时间戳。"))
+        });
+    }
+    Ok(value)
 }
 
 pub async fn update_holidays_apply(
@@ -974,8 +1087,82 @@ pub async fn update_holidays_apply(
     start: i32,
     end: i32,
 ) -> Result<Value, String> {
-    let ops = update_holidays_tmsl(catalog, start, end)?;
-    apply_tmsl_batch(port, catalog, "更新节假日", &ops).await
+    require_catalog(catalog)?;
+    if !crate::core::native_dotnet::native_available() {
+        return Err("原生 .NET TOM 桥接不可用，无法更新节假日表".to_string());
+    }
+    crate::core::native_dotnet::ensure_tom(port)?;
+    let (a, b) = if start <= end { (start, end) } else { (end, start) };
+    let years: Vec<i32> = (a..=b).collect();
+
+    // 与 Python fetch_holiday_data 相同的数据源；失败年份跳过。
+    #[derive(serde::Deserialize)]
+    struct HolidayDay {
+        date: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default, rename = "isOffDay")]
+        is_off_day: bool,
+    }
+    let mut rows: Vec<HolidayDay> = Vec::new();
+    for year in &years {
+        let url = format!(
+            "https://cdn.jsdelivr.net/gh/NateScarlet/holiday-cn@master/{year}.json"
+        );
+        let fetched = async {
+            let client = reqwest::Client::builder()
+                .timeout(std::time::Duration::from_secs(5))
+                .build()
+                .map_err(|e| e.to_string())?;
+            let resp = client.get(&url).send().await.map_err(|e| e.to_string())?;
+            resp.json::<serde_json::Value>().await.map_err(|e| e.to_string())
+        }.await;
+        match fetched {
+            Ok(data) => {
+                if let Some(days) = data.get("days").and_then(Value::as_array) {
+                    for d in days {
+                        if let Ok(day) = serde_json::from_value::<HolidayDay>(d.clone()) {
+                            rows.push(day);
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("获取 {year} 节假日失败：{e}");
+            }
+        }
+    }
+    if rows.is_empty() {
+        return Ok(json!({"success": false, "msg": "无法获取节假日数据，请检查网络。"}));
+    }
+    let row_lines: Vec<String> = rows
+        .iter()
+        .map(|d| {
+            let name = d.name.replace('"', "\"\"");
+            let off = if d.is_off_day { "TRUE" } else { "FALSE" };
+            format!("{{ \"{}\", \"{}\", {} }}", d.date, name, off)
+        })
+        .collect();
+    let dax = format!(
+        "DATATABLE (\n    \"Date\", DATETIME,\n    \"Holiday Name\", STRING,\n    \"Is Holiday\", BOOLEAN,\n    {{\n        {}\n    }}\n)",
+        row_lines.join(",\n        ")
+    );
+    let payload = json!({
+        "op": "tom.apply",
+        "action": "setcalculatedtable",
+        "port": port,
+        "catalog": catalog,
+        "table": HOLIDAY_TABLE,
+        "expression": dax,
+    });
+    let value = crate::core::native_dotnet::call_native(&payload)?;
+    crate::state::clear_model_tree_cache();
+    let mut value = value;
+    if let Some(obj) = value.as_object_mut() {
+        obj.entry("msg")
+            .or_insert_with(|| json!(format!("节假日表 {a}-{b} 已通过原生 TOM 更新。")));
+    }
+    Ok(value)
 }
 
 pub async fn create_date_table_apply(
@@ -984,8 +1171,33 @@ pub async fn create_date_table_apply(
     start_year: i32,
     end_year: i32,
 ) -> Result<Value, String> {
-    let ops = create_date_table_tmsl(catalog, start_year, end_year)?;
-    apply_tmsl_batch(port, catalog, "创建日期表", &ops).await
+    require_catalog(catalog)?;
+    let (a, b) = if start_year <= end_year {
+        (start_year, end_year)
+    } else {
+        (end_year, start_year)
+    };
+    // Python 版通过 TMDL 直接部署 `Date` + `DateAutoTemplate` 两张表；
+    // 与原版保持完全一致的结构，不再退化成简易 CALENDAR 表。
+    let tmdl = crate::core::date_table_tmdl::DATE_TABLE_TMDL
+        .replace("{s_year}", &a.to_string())
+        .replace("{e_year_expr}", &b.to_string());
+    if crate::core::native_dotnet::native_available() {
+        let value = crate::core::native_dotnet::deploy_tmdl_structured(
+            port,
+            catalog,
+            &tmdl,
+            "DateTable",
+        )?;
+        crate::state::clear_model_tree_cache();
+        let mut value = value;
+        if let Some(obj) = value.as_object_mut() {
+            obj.entry("msg")
+                .or_insert_with(|| json!("日期表已通过原生 TOM 部署。"));
+        }
+        return Ok(value);
+    }
+    Err("原生 .NET TOM 桥接不可用，无法部署标准日期表".to_string())
 }
 
 pub async fn generate_time_intelligence_apply(
@@ -997,6 +1209,21 @@ pub async fn generate_time_intelligence_apply(
     folder_prefix: &str,
     target_table: &str,
 ) -> Result<Value, String> {
+    require_catalog(catalog)?;
+    let target_table = target_table.trim();
+    if target_table.is_empty() {
+        return Err("目标表不能为空".to_string());
+    }
+    if !crate::core::native_dotnet::table_exists(port, catalog, target_table)? {
+        crate::core::native_dotnet::call_native(&json!({
+            "op": "tom.apply",
+            "action": "createcalculatedtable",
+            "port": port,
+            "catalog": catalog,
+            "table": target_table,
+            "expression": "DATATABLE(\"Dummy\", INTEGER, { { 1 } })",
+        }))?;
+    }
     let ops = generate_time_intelligence_tmsl(
         catalog,
         base_measures,
@@ -1005,7 +1232,47 @@ pub async fn generate_time_intelligence_apply(
         folder_prefix,
         target_table,
     )?;
-    apply_tmsl_batch(port, catalog, "生成时间智能度量值", &ops).await
+    let arr = ops.as_array().cloned().unwrap_or_default();
+    if arr.is_empty() {
+        return Ok(json!({"success": true, "applied": 0, "msg": "未生成任何时间智能度量值。"}));
+    }
+    if !crate::core::native_dotnet::native_available() {
+        return Err("原生 .NET TOM 桥接不可用，无法生成时间智能度量值".to_string());
+    }
+    crate::core::native_dotnet::ensure_tom(port)?;
+    let mut applied = 0usize;
+    for (i, op) in arr.iter().enumerate() {
+        let body = op.get("create").ok_or_else(|| format!("时间智能第 {} / {} 个操作不是 create 命令", i + 1, arr.len()))?;
+        let table = s(body.get("parentObject").and_then(|x| x.get("table"))
+            .or_else(|| body.get("object").and_then(|x| x.get("table"))));
+        let def = body.get("measure").ok_or_else(|| format!("时间智能第 {} / {} 个操作缺少度量值定义", i + 1, arr.len()))?;
+        let name = s(def.get("name"));
+        let mut payload = json!({
+            "op": "tom.apply",
+            "action": "upsertmeasureglobal",
+            "port": port,
+            "catalog": catalog,
+            "table": table,
+            "name": name,
+        });
+        for k in ["expression", "description", "displayFolder", "formatString"] {
+            if let Some(v) = def.get(k) { payload[k] = v.clone(); }
+        }
+        if let Err(e) = crate::core::native_dotnet::call_native(&payload) {
+            return Ok(json!({
+                "success": false,
+                "msg": format!("生成时间智能度量值失败（第 {} / {} 个）：{}", i + 1, arr.len(), e)
+            }));
+        }
+        applied += 1;
+    }
+    crate::state::clear_model_tree_cache();
+    Ok(json!({
+        "success": true,
+        "applied": applied,
+        "transport": "dotnet-native",
+        "msg": format!("已生成 {applied} 个时间智能度量值。")
+    }))
 }
 
 // ---------------------------------------------------------------------------

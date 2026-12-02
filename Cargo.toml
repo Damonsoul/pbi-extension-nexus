@@ -1,6 +1,6 @@
 [package]
 name = "nexus-rust"
-version = "2.1.1"
+version = "2.1.2"
 edition = "2021"
 default-run = "nexus-rust"
 description = "Nexus — Rust rewrite (Tauri 2 backend)"
@@ -31,7 +31,7 @@ uuid = { version = "1", features = ["v4", "serde"] }
 dirs = "5"
 
 # http / async
-reqwest = { version = "0.12", features = ["json", "stream", "rustls-tls"] }
+reqwest = { version = "0.12", features = ["json", "stream", "rustls-tls", "blocking"] }
 futures-util = "0.3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "fs", "io-util"] }
 

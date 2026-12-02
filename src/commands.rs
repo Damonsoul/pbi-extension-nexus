@@ -119,17 +119,23 @@ pub fn dax_get_function(name: String) -> Result<Value, String> {
 pub async fn dax_format(state: State<'_, Arc<AppState>>, code: String) -> Result<Value, String> {
     let cfg = state.snapshot_config();
     let base = cfgmod::get_str(&cfg, "dax_formatter_endpoint");
+    // 与 Python 版 DaxFormatterService 对齐：daxformatter.com 的 daxtextformat 接口，
+    // maxLineLength=0 为长行美化（1 为短行）。旧实现用的 onlinelinestyle + LINE_MINIFIED
+    // 是压缩模式，会把表达式压成一长段写回模型。
     let endpoint = if base.is_empty() {
-        "https://www.daxformatter.com/api/onlinelinestyle/format".to_string()
+        "https://api.daxformatter.com/api/daxtextformat".to_string()
     } else {
         base
     };
     let body = json!({
         "dax": code,
-        "serverType": "Tabular",
-        "serverEdition": "Standard",
-        "style": "LINE_MINIFIED",
-        "spacing": "MIN_SPACING"
+        "maxLineLength": 0,
+        "skipSpaceAfterFunctionName": false,
+        "listSeparator": ",",
+        "decimalSeparator": ".",
+        "callerApp": "Nexus",
+        "callerVersion": "1.0",
+        "serverType": "Offline"
     });
     let resp = state
         .http
@@ -138,10 +144,34 @@ pub async fn dax_format(state: State<'_, Arc<AppState>>, code: String) -> Result
         .send()
         .await
         .map_err(|e| format!("格式化请求失败: {e}"))?;
-    let text = resp.text().await.map_err(|e| e.to_string())?;
-    Ok(
-        json!({"success": true, "formatted": text.trim_matches('"').replace("\\r\\n", "\n").replace("\\n", "\n")}),
-    )
+    let value: Value = resp
+        .json()
+        .await
+        .map_err(|e| format!("格式化响应解析失败: {e}"))?;
+    if let Some(errors) = value.get("errors").and_then(Value::as_array) {
+        if !errors.is_empty() {
+            let joined = errors
+                .iter()
+                .map(|e| {
+                    e.get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("未知错误")
+                        .to_string()
+                })
+                .collect::<Vec<_>>()
+                .join("; ");
+            return Err(format!("格式化错误: {joined}"));
+        }
+    }
+    let formatted = value
+        .get("formatted")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if formatted.trim().is_empty() {
+        return Err("格式化服务返回空结果".to_string());
+    }
+    Ok(json!({"success": true, "formatted": formatted, "data": formatted}))
 }
 
 #[tauri::command]
@@ -2287,6 +2317,10 @@ pub async fn xmla_connect(state: State<'_, Arc<AppState>>, port: u16) -> Result<
                 .to_string();
             *state.pbi.lock().map_err(|e| e.to_string())? =
                 Some(json!({"port": port, "catalog": db, "transport": transport}));
+            // 成功连接后预热 TOM，后续模型工具写入直接复用同一连接。
+            if crate::core::native_dotnet::native_available() {
+                crate::core::native_dotnet::connect_tom(port).map_err(|e| e.clone())?;
+            }
             Ok(json!({"success": true, "port": port, "database": db,
                       "msg": format!("已连接: {db}"), "transport": transport}))
         }

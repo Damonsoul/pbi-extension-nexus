@@ -83,7 +83,7 @@ Other MCP clients: run `nexus-mcp.exe` with stdio transport. Full tool list: [do
 The About tab in Settings has a **Check for updates** button. Configure `updater_repo` as `owner/repo` in the app config to enable GitHub Release checks and one-click installation.
 
 ### License
-Nexus is open source under the [Apache License 2.0](LICENSE). You may use, modify, and distribute it, including for commercial purposes, subject to the terms of the license.
+Nexus is released under the [PolyForm Noncommercial License 1.0.0](LICENSE). Noncommercial use, modification and redistribution are permitted under that license. Commercial use requires prior written permission from the author: chenmaowei96@gmail.com.
 
 ### Support
 GitHub Sponsors (once enabled) or the maintainer's donation QR code in the app's About tab.
@@ -169,7 +169,7 @@ claude mcp list
 设置 → 关于 子页提供“检查更新”按钮；在应用配置中设置 `updater_repo` 为 `owner/repo` 后，可从 GitHub Release 检查并一键安装更新。
 
 ### 许可
-Nexus 采用 [Apache License 2.0](LICENSE) 开源协议。你可以依照协议使用、修改和分发，包括商业用途。
+Nexus 采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 协议。允许按协议进行非商业使用、修改和分发；商业用途需事先获得作者书面许可，联系邮箱：chenmaowei96@gmail.com。
 
 ### 支持
 可通过 GitHub Sponsors（仓库开通后）或应用关于页中的打赏码支持开发。

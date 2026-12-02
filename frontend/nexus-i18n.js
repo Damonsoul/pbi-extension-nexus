@@ -1472,6 +1472,7 @@
         '(model not loaded)': '（模型未加载）',
         '(refresh the model structure on the left first)': '（请先刷新左侧模型结构）',
         'Add refresh timestamp': '添加刷新时间',
+        'Update holiday table': '更新节假日表',
         'All measures': '全部度量值',
         'Apply & save': '应用并保存',
         'Background color': '背景色',

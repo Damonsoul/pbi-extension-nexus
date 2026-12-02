@@ -994,24 +994,38 @@ try {{
             let cfg = crate::core::config::load_config();
             let endpoint = crate::core::config::get_str(&cfg, "dax_formatter_endpoint");
             let url = if endpoint.is_empty() {
-                "https://www.daxformatter.com/api/onlinelinestyle/format".to_string()
+                "https://api.daxformatter.com/api/daxtextformat".to_string()
             } else {
                 endpoint
             };
+            // 与 Python 版一致：maxLineLength 0=长行美化，1=短行。
             let body = json!({
                 "dax": expr,
-                "serverType": "Tabular",
-                "serverEdition": "Standard",
-                "style": if short { "LINE_MINIFIED" } else { "LINEBREAK" },
-                "spacing": if short { "MIN_SPACING" } else { "NORMAL" }
+                "maxLineLength": if short { 1 } else { 0 },
+                "skipSpaceAfterFunctionName": false,
+                "listSeparator": ",",
+                "decimalSeparator": ".",
+                "callerApp": "Nexus",
+                "callerVersion": "1.0",
+                "serverType": "Offline"
             });
-            match state.http.post(&url).json(&body).send().await {
-                Ok(resp) => match resp.text().await {
-                    Ok(text) => Ok(text.trim_matches('"').replace("\r\n", "\n")),
-                    Err(e) => Err(format!("格式化响应读取失败: {e}")),
-                },
-                Err(e) => Err(format!("格式化请求失败: {e}")),
+            let resp = match state.http.post(&url).json(&body).send().await {
+                Ok(v) => v,
+                Err(_) => return Ok(expr),
+            };
+            let value: Value = match resp.json().await {
+                Ok(v) => v,
+                Err(_) => return Ok(expr),
+            };
+            let formatted = value
+                .get("formatted")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            if formatted.trim().is_empty() {
+                return Ok(expr);
             }
+            Ok(formatted)
         }
         "dax_search_functions" => {
             let q = arg_str(args, "query");

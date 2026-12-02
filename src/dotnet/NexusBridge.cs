@@ -13,6 +13,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -83,6 +84,10 @@ namespace NexusNative
                     return Json(new Dictionary<string, object> { {"success", true} });
                 case "tom.apply":
                     return TomApply(request);
+                case "tom.tmsl":
+                    return TomTmsl(request);
+                case "tom.tmdl.structured":
+                    return TomTmdlStructured(request);
                 case "tom.tmdl":
                     return TomTmdl(request);
                 case "adomd.query":
@@ -105,6 +110,47 @@ namespace NexusNative
             Database db = string.IsNullOrEmpty(catalog) ? _tom.Databases[0] : _tom.Databases[catalog];
             if (db == null) throw new InvalidOperationException("数据库不存在: " + catalog);
             string action = StringField(request, "action");
+            if (action == "setcalculatedtable")
+            {
+                Table target = db.Model.Tables.Find(table);
+                Partition part = null;
+                if (target != null)
+                {
+                    foreach (Partition p in target.Partitions) { part = p; break; }
+                }
+                else
+                {
+                    target = new Table { Name = table };
+                    part = new Partition { Name = "Partition" };
+                    target.Partitions.Add(part);
+                    db.Model.Tables.Add(target);
+                }
+                if (part == null)
+                {
+                    part = new Partition { Name = "Partition" };
+                    target.Partitions.Add(part);
+                }
+                part.Source = new CalculatedPartitionSource {
+                    Expression = StringField(request, "expression") ?? ""
+                };
+                db.Model.SaveChanges();
+                try
+                {
+                    db.Refresh();
+                    Column dateColumn = target.Columns.Find("Date");
+                    if (dateColumn != null)
+                    {
+                        dateColumn.FormatString = "yyyy-MM-dd";
+                        dateColumn.DataType = DataType.DateTime;
+                        db.Model.SaveChanges();
+                    }
+                }
+                catch { }
+                return Json(new Dictionary<string, object> {
+                    {"success", true}, {"transport", "dotnet-native"}, {"action", action},
+                    {"catalog", db.Name}, {"table", table}
+                });
+            }
             if (action == "createcalculatedtable")
             {
                 if (db.Model.Tables.Find(table) != null)
@@ -121,6 +167,73 @@ namespace NexusNative
                 return Json(new Dictionary<string, object> {
                     {"success", true}, {"transport", "dotnet-native"}, {"action", action},
                     {"catalog", db.Name}, {"table", table}
+                });
+            }
+            if (action == "addlastrefresh")
+            {
+                const string ColumnName = "最后处理时间";
+                const string SummaryName = "最后更新时间表";
+                const string DateFormat = "yyyy-MM-dd HH:mm:ss";
+                var rows = new List<string>();
+                int processedTables = 0;
+                foreach (Table t in db.Model.Tables)
+                {
+                    Partition firstPart = null;
+                    foreach (Partition p in t.Partitions) { firstPart = p; break; }
+                    bool isCalculated = firstPart != null &&
+                        firstPart.SourceType.ToString().Equals("Calculated", StringComparison.OrdinalIgnoreCase);
+                    if (isCalculated) continue;
+                    Column targetCol = null;
+                    foreach (Column c in t.Columns) { if (c.Name == ColumnName) { targetCol = c; break; } }
+                    if (targetCol == null)
+                    {
+                        CalculatedColumn col = new CalculatedColumn {
+                            Name = ColumnName,
+                            Expression = "NOW()",
+                            DisplayFolder = "_Debug"
+                        };
+                        t.Columns.Add(col);
+                        targetCol = col;
+                    }
+                    if (targetCol.DataType != DataType.DateTime) targetCol.DataType = DataType.DateTime;
+                    targetCol.IsHidden = true;
+                    targetCol.FormatString = DateFormat;
+                    if (t.Name == SummaryName) continue;
+                    rows.Add("ROW(\"表名\", \"" + t.Name.Replace("\\", "\\\\").Replace("\"", "\"\"") +
+                        "\", \"最后处理时间\", FORMAT(MAX('" + t.Name.Replace("'", "''") + "'[" +
+                        ColumnName.Replace("]", "]]") + "]), \"" + DateFormat + "\"))");
+                    processedTables++;
+                }
+                if (rows.Count > 0)
+                {
+                    Table summary = null;
+                    foreach (Table candidate in db.Model.Tables) { if (candidate.Name == SummaryName) { summary = candidate; break; } }
+                    Partition summaryPart = null;
+                    if (summary != null)
+                    {
+                        foreach (Partition p in summary.Partitions) { summaryPart = p; break; }
+                    }
+                    else
+                    {
+                        summary = new Table { Name = SummaryName };
+                        summaryPart = new Partition { Name = "Partition" };
+                        summary.Partitions.Add(summaryPart);
+                        db.Model.Tables.Add(summary);
+                    }
+                    if (summaryPart == null)
+                    {
+                        summaryPart = new Partition { Name = "Partition" };
+                        summary.Partitions.Add(summaryPart);
+                    }
+                    summaryPart.Source = new CalculatedPartitionSource {
+                        Expression = "UNION(\n" + string.Join(",\n", rows) + "\n)"
+                    };
+                    summary.Description = "Nexus Auto Generated";
+                }
+                db.Model.SaveChanges();
+                return Json(new Dictionary<string, object> {
+                    {"success", true}, {"transport", "dotnet-native"}, {"action", action},
+                    {"processedTables", processedTables}, {"catalog", db.Name}
                 });
             }
             if (action == "create")
@@ -182,6 +295,91 @@ namespace NexusNative
                 });
             }
 
+            if (action == "tableexists")
+            {
+                Table target = null;
+                foreach (Table candidate in db.Model.Tables) { if (candidate.Name == table) { target = candidate; break; } }
+                return Json(new Dictionary<string, object> {
+                    {"success", true}, {"exists", target != null}, {"transport", "dotnet-native"}
+                });
+            }
+
+            if (action == "upsertmeasureglobal")
+            {
+                Table targetTableUpsert = null;
+                foreach (Table candidate in db.Model.Tables) { if (candidate.Name == table) { targetTableUpsert = candidate; break; } }
+                if (targetTableUpsert == null) throw new InvalidOperationException("表不存在: " + table);
+                Microsoft.AnalysisServices.Tabular.Measure targetMeasure = targetTableUpsert.Measures.Find(name);
+                if (targetMeasure == null)
+                {
+                    foreach (Table candidate in db.Model.Tables)
+                    {
+                        var found = candidate.Measures.Find(name);
+                        if (found == null) continue;
+                        candidate.Measures.Remove(found);
+                        break;
+                    }
+                    targetMeasure = new Microsoft.AnalysisServices.Tabular.Measure { Name = name };
+                    targetTableUpsert.Measures.Add(targetMeasure);
+                }
+                SetIfPresent(request, "expression", v => targetMeasure.Expression = v);
+                SetIfPresent(request, "description", v => targetMeasure.Description = v);
+                SetIfPresent(request, "displayFolder", v => targetMeasure.DisplayFolder = v);
+                SetIfPresent(request, "formatString", v => targetMeasure.FormatString = v);
+                db.Model.SaveChanges();
+                return Json(new Dictionary<string, object> {
+                    {"success", true}, {"transport", "dotnet-native"}, {"action", action},
+                    {"catalog", db.Name}, {"table", table}, {"name", name}
+                });
+            }
+
+            if (action == "findmeasureglobal")
+            {
+                bool exists = false;
+                foreach (Table candidate in db.Model.Tables)
+                {
+                    foreach (var candidateMeasure in candidate.Measures)
+                    {
+                        if (candidateMeasure.Name == name) { exists = true; break; }
+                    }
+                    if (exists) break;
+                }
+                return Json(new Dictionary<string, object> {
+                    {"success", true}, {"exists", exists}, {"transport", "dotnet-native"}
+                });
+            }
+
+            if (action == "findmeasure")
+            {
+                Table findTable = db.Model.Tables.Find(table);
+                if (findTable == null) return Json(new Dictionary<string, object> {
+                    {"success", true}, {"exists", false}, {"transport", "dotnet-native"}
+                });
+                bool exists = findTable.Measures.Find(name) != null;
+                return Json(new Dictionary<string, object> {
+                    {"success", true}, {"exists", exists}, {"transport", "dotnet-native"}
+                });
+            }
+
+            if (action == "deletemany")
+            {
+                Table manyTable = db.Model.Tables.Find(table);
+                if (manyTable == null) throw new InvalidOperationException("表不存在: " + table);
+                int deletedMany = 0;
+                foreach (string measureName in ArrayField(request, "names"))
+                {
+                    Microsoft.AnalysisServices.Tabular.Measure m = manyTable.Measures.Find(measureName);
+                    if (m == null) continue;
+                    manyTable.Measures.Remove(m);
+                    deletedMany++;
+                }
+                if (deletedMany > 0) db.Model.SaveChanges();
+                return Json(new Dictionary<string, object> {
+                    {"success", true}, {"transport", "dotnet-native"}, {"action", action},
+                    {"deleted", deletedMany}, {"catalog", db.Name}, {"table", table}
+                });
+            }
+
             Table tbl = db.Model.Tables.Find(table);
             if (tbl == null) throw new InvalidOperationException("表不存在: " + table);
             Microsoft.AnalysisServices.Tabular.Measure measure = tbl.Measures.Find(name);
@@ -192,24 +390,10 @@ namespace NexusNative
                 tbl.Measures.Add(measure);
             }
             else if (measure == null) throw new InvalidOperationException("度量值不存在: " + name);
-            if (action == "delete" || action == "deletemany")
+            if (action == "delete")
             {
-                int deleted = 0;
-                if (action == "deletemany")
-                {
-                    foreach (string measureName in ArrayField(request, "names"))
-                    {
-                        Microsoft.AnalysisServices.Tabular.Measure m = tbl.Measures.Find(measureName);
-                        if (m == null) throw new InvalidOperationException("度量值不存在: " + measureName);
-                        tbl.Measures.Remove(m);
-                        deleted++;
-                    }
-                }
-                else
-                {
-                    tbl.Measures.Remove(measure);
-                    deleted = 1;
-                }
+                tbl.Measures.Remove(measure);
+                int deleted = 1;
                 db.Model.SaveChanges();
                 return Json(new Dictionary<string, object> {
                     {"success", true}, {"transport", "dotnet-native"}, {"action", action},
@@ -225,6 +409,162 @@ namespace NexusNative
             return Json(new Dictionary<string, object> {
                 {"success", true}, {"transport", "dotnet-native"}, {"action", action},
                 {"catalog", db.Name}, {"table", table}, {"name", name}
+            });
+        }
+
+        private static string TomTmsl(string request)
+        {
+            if (_tom == null || !_tom.Connected) throw new InvalidOperationException("TOM 未连接");
+            string tmsl = StringField(request, "tmsl");
+            if (string.IsNullOrEmpty(tmsl)) throw new InvalidOperationException("TMSL 内容不能为空");
+            string catalog = StringField(request, "catalog");
+            _tom.Execute(tmsl);
+            return Json(new Dictionary<string, object> {
+                {"success", true}, {"transport", "dotnet-native"},
+                {"catalog", catalog}, {"package", StringField(request, "package")}
+            });
+        }
+
+        private static string TomTmdlStructured(string request)
+        {
+            if (_tom == null || !_tom.Connected) throw new InvalidOperationException("TOM 未连接");
+            string catalog = StringField(request, "catalog");
+            Database db = string.IsNullOrEmpty(catalog) ? _tom.Databases[0] : _tom.Databases[catalog];
+            if (db == null) throw new InvalidOperationException("数据库不存在: " + catalog);
+
+            MetadataSerializationContext ctx = MetadataSerializationContext.Create(MetadataSerializationStyle.Tmdl);
+            Database temp = new Database { CompatibilityLevel = db.CompatibilityLevel, Model = new Model() };
+            using (var reader = new StringReader(StringField(request, "tmdl") ?? ""))
+            {
+                ctx.ReadFromDocument("script.tmdl", reader);
+                ctx.UpdateModel(temp.Model);
+            }
+            int addedTables = 0;
+            int replacedTables = 0;
+            int addedMeasures = 0;
+            int updatedMeasures = 0;
+            var changedTables = new List<Table>();
+            var changedMeasures = new List<Microsoft.AnalysisServices.Tabular.Measure>();
+            int restoredRelationships = 0;
+            int prunedMeasures = 0;
+
+            // 与 Python deploy_tmdl_content 一致：度量值名全局唯一。同名度量值若
+            // 存在于其它表，先移除，避免 TOM 保存时抛出重复名称错误。
+            var incomingMeasures = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (Table sourceTable in temp.Model.Tables)
+                foreach (var m in sourceTable.Measures) incomingMeasures.Add(m.Name);
+            if (incomingMeasures.Count > 0)
+            {
+                var prune = new List<Microsoft.AnalysisServices.Tabular.Measure>();
+                foreach (Table existing in db.Model.Tables)
+                {
+                    if (existing.Name == "Date" || existing.Name == "DateAutoTemplate") continue;
+                    foreach (var m in existing.Measures)
+                        if (incomingMeasures.Contains(m.Name)) prune.Add(m);
+                }
+                foreach (var m in prune) { m.Table.Measures.Remove(m); prunedMeasures++; }
+            }
+
+            foreach (Table sourceTable in temp.Model.Tables)
+            {
+                Table targetTable = db.Model.Tables.Find(sourceTable.Name);
+                if (sourceTable.Measures.Count > 0 && targetTable == null)
+                {
+                    // 纯度量值表：按源表创建，保留 TMDL 定义。
+                    targetTable = (Table)sourceTable.Clone();
+                    db.Model.Tables.Add(targetTable);
+                    addedTables++;
+                    changedTables.Add(targetTable);
+                }
+                foreach (Microsoft.AnalysisServices.Tabular.Measure sourceMeasure in sourceTable.Measures)
+                {
+                    if (targetTable == null) break;
+                    Microsoft.AnalysisServices.Tabular.Measure targetMeasure = targetTable.Measures.Find(sourceMeasure.Name);
+                    if (targetMeasure == null)
+                    {
+                        targetMeasure = (Microsoft.AnalysisServices.Tabular.Measure)sourceMeasure.Clone();
+                        targetTable.Measures.Add(targetMeasure);
+                        addedMeasures++;
+                    }
+                    else if (targetMeasure.Expression != sourceMeasure.Expression)
+                    {
+                        targetMeasure.Expression = sourceMeasure.Expression;
+                        updatedMeasures++;
+                    }
+                    else
+                    {
+                        continue;
+                    }
+                    changedMeasures.Add(targetMeasure);
+                }
+            }
+
+            foreach (Table sourceTable in temp.Model.Tables)
+            {
+                if (sourceTable.Measures.Count > 0) continue;
+                Table existing = db.Model.Tables.Find(sourceTable.Name);
+                var backup = new List<Dictionary<string, object>>();
+                if (existing != null)
+                {
+                    foreach (Relationship rel in db.Model.Relationships.ToList())
+                    {
+                        try
+                        {
+                            SingleColumnRelationship single = rel as SingleColumnRelationship;
+                            if (single == null || single.FromColumn == null || single.ToColumn == null) continue;
+                            if (single.FromTable.Name != sourceTable.Name && single.ToTable.Name != sourceTable.Name) continue;
+                            backup.Add(new Dictionary<string, object> {
+                                {"fromTable", single.FromTable.Name}, {"fromColumn", single.FromColumn.Name},
+                                {"toTable", single.ToTable.Name}, {"toColumn", single.ToColumn.Name},
+                                {"active", single.IsActive}, {"crossFilter", single.CrossFilteringBehavior},
+                                {"fromCardinality", single.FromCardinality}, {"toCardinality", single.ToCardinality},
+                                {"security", single.SecurityFilteringBehavior}
+                            });
+                            db.Model.Relationships.Remove(rel);
+                        }
+                        catch { }
+                    }
+                    db.Model.Tables.Remove(existing);
+                    replacedTables++;
+                }
+                Table added = (Table)sourceTable.Clone();
+                db.Model.Tables.Add(added);
+                addedTables++;
+                changedTables.Add(added);
+
+                foreach (var item in backup)
+                {
+                    try
+                    {
+                        string ft = Convert.ToString(item["fromTable"]);
+                        string fc = Convert.ToString(item["fromColumn"]);
+                        string tt = Convert.ToString(item["toTable"]);
+                        string tc = Convert.ToString(item["toColumn"]);
+                        Column fromColumn = db.Model.Tables[ft].Columns[fc];
+                        Column toColumn = db.Model.Tables[tt].Columns[tc];
+                        SingleColumnRelationship rel = new SingleColumnRelationship {
+                            FromColumn = fromColumn,
+                            ToColumn = toColumn,
+                            IsActive = Convert.ToBoolean(item["active"]),
+                            CrossFilteringBehavior = (CrossFilteringBehavior)item["crossFilter"],
+                            FromCardinality = (RelationshipEndCardinality)item["fromCardinality"],
+                            ToCardinality = (RelationshipEndCardinality)item["toCardinality"],
+                            SecurityFilteringBehavior = (SecurityFilteringBehavior)item["security"]
+                        };
+                        db.Model.Relationships.Add(rel);
+                        restoredRelationships++;
+                    }
+                    catch { }
+                }
+            }
+
+            if (prunedMeasures > 0 || changedTables.Count > 0 || changedMeasures.Count > 0) db.Model.SaveChanges();
+            return Json(new Dictionary<string, object> {
+                {"success", true}, {"transport", "dotnet-native"},
+                {"addedTables", addedTables}, {"replacedTables", replacedTables},
+                {"addedMeasures", addedMeasures}, {"updatedMeasures", updatedMeasures},
+                {"prunedMeasures", prunedMeasures}, {"restoredRelationships", restoredRelationships},
+                {"package", StringField(request, "package")}
             });
         }
 

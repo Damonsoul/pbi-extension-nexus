@@ -403,7 +403,66 @@ pub fn native_catalog(port: u16) -> Result<String, String> {
 
 /// TOM 连接复用：托管端缓存同一个 Server 实例；每次写入前确保端口一致。
 pub fn connect_tom(port: u16) -> Result<Value, String> {
-    call_native(&json!({"op": "tom.connect", "port": port}))
+    // 若端口变化，先断开旧连接再建立新连接。托管端 tom.connect 内部也会
+    // DisconnectTom，这里只负责让 Rust 侧缓存失效。
+    if let Ok(guard) = tom_port().lock() {
+        if guard.is_some() {
+            let _ = call_native(&json!({"op": "tom.disconnect"}));
+        }
+    }
+    let value = call_native(&json!({"op": "tom.connect", "port": port}))?;
+    if let Ok(mut guard) = tom_port().lock() {
+        *guard = Some(port);
+    }
+    Ok(value)
+}
+
+/// 已连接 TOM 的端口；批量操作里避免每次都断开重连（每次重连约 400ms）。
+static TOM_PORT: OnceLock<Mutex<Option<u16>>> = OnceLock::new();
+
+fn tom_port() -> &'static Mutex<Option<u16>> {
+    TOM_PORT.get_or_init(|| Mutex::new(None))
+}
+
+/// 确保托管端已连接到指定端口，端口一致时直接复用现有连接。
+pub fn ensure_tom(port: u16) -> Result<(), String> {
+    if let Ok(guard) = tom_port().lock() {
+        if *guard == Some(port) {
+            return Ok(());
+        }
+    }
+    connect_tom(port).map(|_| ())
+}
+
+/// 断开后失效缓存，供切换连接时调用。
+pub fn disconnect_tom() {
+    if let Ok(mut guard) = tom_port().lock() {
+        *guard = None;
+    }
+}
+
+pub fn measure_exists_globally(port: u16, catalog: &str, name: &str) -> Result<bool, String> {
+    ensure_tom(port)?;
+    let value = call_native(&json!({
+        "op": "tom.apply",
+        "action": "findmeasureglobal",
+        "port": port,
+        "catalog": catalog,
+        "name": name,
+    }))?;
+    Ok(value.get("exists").and_then(Value::as_bool).unwrap_or(false))
+}
+
+pub fn table_exists(port: u16, catalog: &str, table: &str) -> Result<bool, String> {
+    ensure_tom(port)?;
+    let value = call_native(&json!({
+        "op": "tom.apply",
+        "action": "tableexists",
+        "port": port,
+        "catalog": catalog,
+        "table": table,
+    }))?;
+    Ok(value.get("exists").and_then(Value::as_bool).unwrap_or(false))
 }
 
 pub fn tom_measure_apply(request: &Value) -> Result<Value, String> {
@@ -411,8 +470,34 @@ pub fn tom_measure_apply(request: &Value) -> Result<Value, String> {
         .get("port")
         .and_then(Value::as_u64)
         .ok_or_else(|| "缺少端口号".to_string())? as u16;
-    connect_tom(port)?;
+    ensure_tom(port)?;
     call_native(request)
+}
+
+/// 通过已连接的 TOM Server.Execute 执行 TMSL（不需要 HTTP XMLA 端点）。
+pub fn execute_tmsl_native(port: u16, catalog: &str, tmsl: &Value) -> Result<(), String> {
+    let tmsl_text = serde_json::to_string(tmsl).map_err(|e| format!("TMSL 序列化失败：{e}"))?;
+    ensure_tom(port)?;
+    call_native(&json!({
+        "op": "tom.tmsl",
+        "port": port,
+        "catalog": catalog,
+        "package": "model-tool",
+        "tmsl": tmsl_text,
+    }))?;
+    Ok(())
+}
+
+/// 通过 TOM 的 TMDL 反序列化直接部署完整表/度量值结构（Python 版 deploy_tmdl_content 等价路径）。
+pub fn deploy_tmdl_structured(port: u16, catalog: &str, tmdl: &str, package: &str) -> Result<Value, String> {
+    ensure_tom(port)?;
+    call_native(&json!({
+        "op": "tom.tmdl.structured",
+        "port": port,
+        "catalog": catalog,
+        "package": package,
+        "tmdl": tmdl,
+    }))
 }
 
 #[cfg(test)]
@@ -447,6 +532,8 @@ mod tests {
         assert!(src.contains("public static int Run(IntPtr arg, int len)"));
         assert!(src.contains("public static int Take(IntPtr dest, int capacity)"));
         assert!(src.contains("public static int Reset(IntPtr arg, int len)"));
+        assert!(src.contains("case \"tom.tmsl\""));
+        assert!(src.contains("case \"tom.tmdl.structured\""));
     }
 
     #[test]
