@@ -1075,7 +1075,7 @@ pub async fn batch_delete_apply(
 pub async fn add_last_refresh_apply(port: u16, catalog: &str) -> Result<Value, String> {
     require_catalog(catalog)?;
     if !crate::core::native_dotnet::native_available() {
-        return Err("原生 .NET TOM 桥接不可用，无法添加最后刷新时间".to_string());
+        return Err("无法连接本地 Power BI 模型以更新刷新时间".to_string());
     }
     crate::core::native_dotnet::ensure_tom(port)?;
     let value = crate::core::native_dotnet::call_native(&json!({
@@ -1105,7 +1105,7 @@ pub async fn update_holidays_apply(
 ) -> Result<Value, String> {
     require_catalog(catalog)?;
     if !crate::core::native_dotnet::native_available() {
-        return Err("原生 .NET TOM 桥接不可用，无法更新节假日表".to_string());
+        return Err("无法连接本地 Power BI 模型以更新节假日表".to_string());
     }
     crate::core::native_dotnet::ensure_tom(port)?;
     let (a, b) = if start <= end {
@@ -1181,7 +1181,7 @@ pub async fn update_holidays_apply(
     let mut value = value;
     if let Some(obj) = value.as_object_mut() {
         obj.entry("msg")
-            .or_insert_with(|| json!(format!("节假日表 {a}-{b} 已通过原生 TOM 更新。")));
+            .or_insert_with(|| json!(format!("节假日表 {a}-{b} 已更新。")));
     }
     Ok(value)
 }
@@ -1209,12 +1209,11 @@ pub async fn create_date_table_apply(
         crate::state::clear_model_tree_cache();
         let mut value = value;
         if let Some(obj) = value.as_object_mut() {
-            obj.entry("msg")
-                .or_insert_with(|| json!("日期表已通过原生 TOM 部署。"));
+            obj.entry("msg").or_insert_with(|| json!("日期表已生成。"));
         }
         return Ok(value);
     }
-    Err("原生 .NET TOM 桥接不可用，无法部署标准日期表".to_string())
+    Err("无法连接本地 Power BI 模型以生成日期表".to_string())
 }
 
 pub async fn generate_time_intelligence_apply(
@@ -1254,7 +1253,7 @@ pub async fn generate_time_intelligence_apply(
         return Ok(json!({"success": true, "applied": 0, "msg": "未生成任何时间智能度量值。"}));
     }
     if !crate::core::native_dotnet::native_available() {
-        return Err("原生 .NET TOM 桥接不可用，无法生成时间智能度量值".to_string());
+        return Err("无法连接本地 Power BI 模型以生成时间智能度量值".to_string());
     }
     crate::core::native_dotnet::ensure_tom(port)?;
     let mut applied = 0usize;

@@ -1096,7 +1096,7 @@
 
                             <!-- ===== HTML measure editor (backed by DAX measures) ===== -->
                             <div class="tab-pane fade h-100 d-flex flex-column p-0" id="tab-html">
-                                <div class="border-bottom bg-light p-2 d-flex align-items-center gap-2 flex-wrap">
+                                <div class="border-bottom bg-body-tertiary p-2 d-flex align-items-center gap-2 flex-wrap">
                                     <span class="fw-bold small"><i class="bi bi-palette me-1"></i>HTML measure editor</span>
                                     <span id="html-measure-title" class="small text-muted"></span>
                                     <span id="html-dirty-badge" class="badge bg-warning-subtle text-warning-emphasis border d-none">Save</span>
@@ -1104,7 +1104,7 @@
                                     <button class="btn btn-sm btn-success" onclick="htmlEditor.save()" title=""><i class="bi bi-save"></i> Apply & save</button>
                                     <span id="html-measure-status" class="small text-muted ms-auto"></span>
                                 </div>
-                                <div class="border-bottom bg-white p-2 d-flex align-items-center gap-2 flex-wrap">
+                                <div class="border-bottom bg-body p-2 d-flex align-items-center gap-2 flex-wrap">
                                     <span class="small text-muted">Workspace</span>
                                     <select class="form-select form-select-sm" style="width:auto;" onchange="NexusHtmlWorkspace.applyTemplate(this.value)">
                                         <option value="">Template</option>
@@ -1122,9 +1122,9 @@
                                     <span id="nexus-html-status" class="small text-muted ms-auto"></span>
                                 </div>
                                 <div class="d-flex flex-grow-1 overflow-hidden" style="min-height:0;">
-                                    <div class="flex-grow-1 position-relative bg-white overflow-auto" style="min-width:0;">
-                                        <iframe id="html-measure-preview" class="w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:#fff;"></iframe>
-                                        <iframe id="nexus-html-preview" class="d-none"></iframe> class="w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:#fff;"></iframe>
+                                    <div class="flex-grow-1 position-relative bg-body overflow-auto" style="min-width:0;">
+                                        <iframe id="html-measure-preview" class="w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:var(--bs-body-bg,#fff);"></iframe>
+                                        <iframe id="nexus-html-preview" class="d-none"></iframe> class="w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:var(--bs-body-bg,#fff);"></iframe>
                                         <div id="html-measure-empty" class="position-absolute top-50 start-50 translate-middle text-center text-muted" style="pointer-events:none;">
                                             <i class="bi bi-palette fs-1"></i>
                                             <p class="mt-2">Select an HTML measure to preview and edit it</p>

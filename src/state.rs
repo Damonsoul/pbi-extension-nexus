@@ -64,10 +64,75 @@ pub struct AppState {
 
 /// 独立 HTTP 客户端（自更新等后台请求，不与聊天超时共用）。
 pub fn http_client_checked(timeout_secs: u64) -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(timeout_secs))
-        .build()
-        .map_err(|e| e.to_string())
+    // reqwest 0.12 不读取 Windows 的 WinINET 代理设置；更新检查/安装会从
+    // api.github.com 下载发布包，必须显式带上系统代理，否则在仅配置
+    // HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings
+    // 的机器上会直接连接失败（应用内表现为“Update check failed”）。
+    let mut builder =
+        reqwest::Client::builder().timeout(std::time::Duration::from_secs(timeout_secs));
+    let mut proxy_value = None;
+    for key in [
+        "HTTPS_PROXY",
+        "https_proxy",
+        "HTTP_PROXY",
+        "http_proxy",
+        "ALL_PROXY",
+        "all_proxy",
+    ] {
+        if let Ok(v) = std::env::var(key) {
+            if !v.trim().is_empty() {
+                proxy_value = Some(v.trim().to_string());
+                break;
+            }
+        }
+    }
+    if proxy_value.is_none() {
+        #[cfg(windows)]
+        {
+            proxy_value = windows_system_proxy();
+        }
+    }
+    if let Some(proxy) = proxy_value {
+        if let Ok(p) = reqwest::Proxy::all(&proxy) {
+            builder = builder.proxy(p);
+        }
+    }
+    builder.build().map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+fn windows_system_proxy() -> Option<String> {
+    // WinINET 的 InternetGetProxyInfoW 在部分 Windows SDK 里导出名不稳定，
+    // 统一从注册表读取当前用户的代理设置（与浏览器「Internet 选项」一致）。
+    use std::process::Command;
+
+    let output = Command::new("reg")
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+            "/v",
+            "ProxyServer",
+        ])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    let value = text.split_whitespace().last()?.trim().to_string();
+    if value.is_empty() || value == "ProxyServer" {
+        return None;
+    }
+    if value.contains("://") {
+        Some(value)
+    } else {
+        Some(format!("http://{value}"))
+    }
+}
+
+#[cfg(not(windows))]
+fn windows_system_proxy() -> Option<String> {
+    None
 }
 
 impl AppState {

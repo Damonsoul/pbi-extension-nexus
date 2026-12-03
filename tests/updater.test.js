@@ -163,3 +163,11 @@ test('更新弹窗的取消按钮只关闭弹窗，不触发安装', () => {
   assert.match(modal[0], /data-bs-dismiss="modal"/);
   assert.match(modal[0], /id="nexus-update-modal-confirm"[^>]*onclick="nexusInstallUpdate\(\)"/);
 });
+
+test('更新检查失败时给出具体原因而不是笼统提示', async () => {
+  const h = harness({ checkResult: { success: false, msg: 'dns lookup failed' } });
+  h.mk('nexus-update-status');
+  await h.w.nexusCheckUpdate(true);
+  assert.strictEqual(h.calls.alerts.length, 1);
+  assert.match(h.calls.alerts[0][0], /network|网络/);
+});

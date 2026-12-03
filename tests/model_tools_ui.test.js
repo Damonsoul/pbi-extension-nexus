@@ -64,3 +64,24 @@ test('日期表/节假日表/刷新时间成功后刷新模型树', () => {
     assert.ok(body.includes('initModelView()'), fn + ' 成功后必须重新拉取模型树');
   }
 });
+
+test('日期表 Quarter 列不再使用 \Q0 格式', () => {
+  const tmdl = fs.readFileSync(path.join(ROOT, 'src', 'core', 'date_table_tmdl.rs'), 'utf8');
+  assert.ok(!tmdl.includes('\\Q0'), 'TMDL 不应包含 \Q0 格式');
+  assert.ok(tmdl.includes('" Q" & FORMAT ( __QuarterNumber, "0", "zh" )'), 'Quarter VALUES 应为 2026 Q1');
+});
+
+test('可复制弹窗与模型工具提示不暴露内部实现术语', () => {
+  assert.ok(!modelFuncs.includes('已通过原生 TOM'));
+  const rust = fs.readFileSync(path.join(ROOT, 'src', 'core', 'model_ops.rs'), 'utf8');
+  assert.ok(!rust.includes('已通过原生 TOM'));
+  assert.ok(!rust.includes('原生 .NET TOM 桥接不可用'));
+});
+
+test('HTML 编辑器深色模式覆盖源码和 diff 区', () => {
+  const dark = fs.readFileSync(path.join(ROOT, 'frontend', 'css', 'theme-dark-chat.css'), 'utf8');
+  assert.ok(dark.includes('html[data-bs-theme="dark"] .html-source-ta'));
+  assert.ok(dark.includes('html[data-bs-theme="dark"] .html-diff'));
+  const html = fs.readFileSync(path.join(ROOT, 'frontend', 'index.html'), 'utf8');
+  assert.ok(!html.includes('style="background:#fff;"></iframe>'), '预览 iframe 不应写死白底');
+});

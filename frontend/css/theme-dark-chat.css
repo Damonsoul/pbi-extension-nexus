@@ -9,14 +9,9 @@
    配色原则：优先 var(--nx-*) / var(--bs-*)；只有功能性配色（语法高亮、diff、
              橙/绿/红语义色）才用字面色值，并保持原值或取其同色系。
    ----------------------------------------------------------------------------
-   一处「刻意保持浅色」的取舍（用户明确偏好，请勿改成深色）：
-   1) HTML 度量值编辑器的「源码/差异视图」：.html-source-ta 与 .html-diff
-      保持浅色，作为深色界面中的「浅色编辑岛」（对阅读长文本更友好）。
-      因此 .df-no / .df-sign / .df-text / .df-add / .df-del / .df-fold
-      这些 diff 内部配色**不做深色映射**——它们只存在于 .html-diff 内部，
-      一旦把 .html-diff 留浅色却把 df-add 改成深绿，就会出现「浅底 + 深色
-      diff 前景」的冲突。本文件只深色化 #html-source-panel 外框、拖拽条与
-      底部工具条。
+   HTML 度量值编辑器的「源码/差异视图」在浅色模式保留 Git diff 配色；
+   深色模式下源码/差异区也改为深色令牌，同时 diff 增删行使用深绿/深红，
+   避免大块白色在夜间模式突兀。
 
    DAX 编辑器输入区（.dax-hl-backdrop / .dax-hl-input / .dax-hl-light）：
    2026-11-12 曾按用户反馈保持浅色 #f8f9fa；2026-11-20 用户反馈「编辑时白底、
@@ -795,7 +790,39 @@ html[data-bs-theme="dark"] .html-sel.html-deleted {
     outline: 2px dashed var(--nx-danger);
     background: color-mix(in srgb, var(--nx-danger) 12%, transparent);
 }
-/* 说明：.html-diff / .html-source-ta / .df-* 保持浅色（浅色编辑岛），本文件不改其配色。 */
+/* HTML 源码 / diff 区深色化（与 DAX 编辑器一致，避免夜间模式白块） */
+html[data-bs-theme="dark"] .html-source-ta {
+    background: var(--nx-surface) !important;
+    color: var(--nx-text) !important;
+    caret-color: var(--nx-primary);
+}
+html[data-bs-theme="dark"] .html-diff {
+    background: var(--nx-surface) !important;
+    color: var(--nx-text) !important;
+}
+html[data-bs-theme="dark"] .html-diff .df-line { border-bottom-color: var(--nx-border); }
+html[data-bs-theme="dark"] .html-diff .df-no,
+html[data-bs-theme="dark"] .html-diff .df-sign,
+html[data-bs-theme="dark"] .html-diff .df-text { color: var(--nx-text-muted); }
+html[data-bs-theme="dark"] .html-diff .df-eq .df-text { color: var(--nx-text-2); }
+html[data-bs-theme="dark"] .html-diff .df-add { background: rgba(46, 160, 67, .18); }
+html[data-bs-theme="dark"] .html-diff .df-add .df-no { background: rgba(46, 160, 67, .28); }
+html[data-bs-theme="dark"] .html-diff .df-add .df-text { color: #7ee787; }
+html[data-bs-theme="dark"] .html-diff .df-del { background: rgba(248, 81, 73, .18); }
+html[data-bs-theme="dark"] .html-diff .df-del .df-no { background: rgba(248, 81, 73, .28); }
+html[data-bs-theme="dark"] .html-diff .df-del .df-text { color: #ff7b72; }
+html[data-bs-theme="dark"] .html-diff .df-fold,
+html[data-bs-theme="dark"] .html-diff.df-side .df-row.df-fold .df-cell { background: var(--nx-surface-2); color: var(--nx-text-muted); }
+html[data-bs-theme="dark"] .html-diff .df-fold:hover { background: var(--nx-surface-3); }
+html[data-bs-theme="dark"] .html-diff .df-empty { color: var(--nx-text-muted); }
+html[data-bs-theme="dark"] .html-diff.df-side .df-row.df-eq .df-cell { background: var(--nx-surface); }
+html[data-bs-theme="dark"] .html-diff.df-side .df-row.df-eq .df-cell .df-text { color: var(--nx-text-2); }
+html[data-bs-theme="dark"] .html-diff.df-side .df-row.df-add .df-cell { background: rgba(46, 160, 67, .18); }
+html[data-bs-theme="dark"] .html-diff.df-side .df-row.df-add .df-cell .df-no { background: rgba(46, 160, 67, .28); }
+html[data-bs-theme="dark"] .html-diff.df-side .df-row.df-add .df-cell .df-text { color: #7ee787; }
+html[data-bs-theme="dark"] .html-diff.df-side .df-row.df-del .df-cell { background: rgba(248, 81, 73, .18); }
+html[data-bs-theme="dark"] .html-diff.df-side .df-row.df-del .df-cell .df-no { background: rgba(248, 81, 73, .28); }
+html[data-bs-theme="dark"] .html-diff.df-side .df-row.df-del .df-cell .df-text { color: #ff7b72; }
 
 /* ============================================================================
    十一、函数卡（函数市场详情 / DAX 函数页）

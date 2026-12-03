@@ -978,7 +978,7 @@ try {{
                 "expression": expr,
             });
             if !crate::core::native_dotnet::native_available() {
-                return Err("原生 .NET TOM 桥接不可用，无法可靠创建计算表".into());
+                return Err("无法连接本地 Power BI 模型以创建计算表".into());
             }
             crate::core::native_dotnet::connect_tom(port)?;
             let r = crate::core::native_dotnet::tom_measure_apply(&payload)?;

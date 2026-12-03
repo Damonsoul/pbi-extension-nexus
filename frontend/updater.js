@@ -77,6 +77,23 @@
             node.style.display = "none";
         }
     }
+    function updaterFailureMessage(r) {
+        var raw = String((r && (r.msg || r.message || r.error)) || "").trim();
+        var lower = raw.toLowerCase();
+        if (!raw || lower === "unknown error") return t("Update check failed. Please try again later.");
+        if (lower.includes("rate limit") || lower.includes("403")) {
+            return t("GitHub rate limit reached. Please try again later.");
+        }
+        if (lower.includes("dns") || lower.includes("timed out") || lower.includes("timeout")
+            || lower.includes("connect") || lower.includes("network") || lower.includes("failed to connect")) {
+            return t("Could not reach GitHub. Check your network or proxy settings.");
+        }
+        if (lower.includes("github api") || lower.includes("status")) {
+            return t("GitHub rejected the update request. Please try again later.");
+        }
+        return raw;
+    }
+
     function showLatestPrompt(r) {
         if (typeof window.nexusAlert !== "function") return;
         var version = r && r.current_version ? r.current_version : "";
@@ -118,9 +135,10 @@
         try {
             var r = await a.updater_check();
             if (!r || r.success === false) {
-                setStatus("Update check failed — please try again later");
+                var reason = updaterFailureMessage(r);
+                setStatus("Update check failed", reason);
                 if (manual && typeof window.nexusAlert === "function") {
-                    window.nexusAlert(t("Update check failed — please try again later"), t("Check for updates"));
+                    window.nexusAlert(reason, t("Check for updates"));
                 }
                 showInstall(false);
                 return;
@@ -130,7 +148,7 @@
             if (r.update_available) showModal();
             else showLatestPrompt(r);
         } catch (e) {
-            setStatus("Update check failed", String((e && e.message) || e));
+            setStatus("Update check failed", updaterFailureMessage({ msg: String((e && e.message) || e) }));
             showInstall(false);
         } finally {
             _checking = false;
