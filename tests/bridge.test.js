@@ -512,3 +512,22 @@ test('alert 被替换为可复制弹窗并暴露一键复制', () => {
   assert.match(code, /copyable-alert-text/);
   assert.match(code, /util_copy_text/);
 });
+
+test('可复制弹窗文案走翻译且配色跟随主题变量', () => {
+  const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+  // 文案不得写死中文，必须经 window.nexusT 取译
+  assert.match(code, /window\.nexusT\(key\)/);
+  assert.match(code, /tr\("Close"\)/);
+  assert.match(code, /tr\("Copy content"\)/);
+  assert.match(code, /tr\("Copied to clipboard\."\)/);
+  assert.doesNotMatch(code, /close\.textContent = "关闭"/);
+  assert.doesNotMatch(code, /copy\.textContent = "复制内容"/);
+  // 配色必须使用 Bootstrap 主题变量，不能写死白底/黑字
+  assert.match(code, /background:var\(--bs-body-bg/);
+  assert.match(code, /color:var\(--bs-body-color/);
+  assert.doesNotMatch(code, /background:#fff;color:#212529/);
+
+  const i18n = readFileSync(join(FRONTEND, 'nexus-i18n.js'), 'utf-8');
+  assert.match(i18n, /"Copy content": "复制内容"/);
+  assert.match(i18n, /"Copied to clipboard\.": "已复制到剪贴板。"/);
+});

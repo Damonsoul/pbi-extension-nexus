@@ -115,15 +115,23 @@
             if (typeof window.__nexusNativeAlert === "function") window.__nexusNativeAlert(message);
             return;
         }
+        // 文案跟随界面语言：bridge 先于 nexus-i18n 加载，取译时动态查 nexusT。
+        const tr = (key) => {
+            try {
+                if (typeof window.nexusT === "function") return window.nexusT(key) || key;
+            } catch (_) {}
+            return key;
+        };
         let host = document.getElementById("nexus-copyable-alert");
         if (!host) {
             host = document.createElement("div");
             host.id = "nexus-copyable-alert";
-            host.style.cssText = "position:fixed;inset:0;z-index:30000;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:24px;font-family:'Microsoft YaHei',sans-serif;";
+            // 全部使用 Bootstrap CSS 变量：随 data-bs-theme 自动适配明/暗主题。
+            host.style.cssText = "position:fixed;inset:0;z-index:30000;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:24px;font-family:var(--bs-body-font-family,'Microsoft YaHei',sans-serif);";
             const box = document.createElement("div");
-            box.style.cssText = "background:#fff;color:#212529;border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.35);width:min(680px,100%);max-height:82vh;display:flex;flex-direction:column;overflow:hidden;";
+            box.style.cssText = "background:var(--bs-body-bg,#fff);color:var(--bs-body-color,#212529);border:1px solid var(--bs-border-color,#dee2e6);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.35);width:min(680px,100%);max-height:82vh;display:flex;flex-direction:column;overflow:hidden;";
             const head = document.createElement("div");
-            head.style.cssText = "padding:14px 18px;border-bottom:1px solid #dee2e6;font-weight:600;font-size:16px;display:flex;align-items:center;gap:8px;";
+            head.style.cssText = "padding:14px 18px;border-bottom:1px solid var(--bs-border-color,#dee2e6);font-weight:600;font-size:16px;display:flex;align-items:center;gap:8px;background:var(--bs-secondary-bg,transparent);color:var(--bs-body-color,#212529);";
             head.textContent = "Nexus";
             const body = document.createElement("div");
             body.style.cssText = "padding:16px 18px;overflow:auto;";
@@ -131,22 +139,24 @@
             ta.id = "nexus-copyable-alert-text";
             ta.readOnly = true;
             ta.spellcheck = false;
-            ta.style.cssText = "width:100%;min-height:180px;resize:vertical;box-sizing:border-box;padding:10px;border:1px solid #ced4da;border-radius:6px;font:13px/1.5 Consolas,'Microsoft YaHei',monospace;white-space:pre-wrap;";
+            ta.style.cssText = "width:100%;min-height:180px;resize:vertical;box-sizing:border-box;padding:10px;border:1px solid var(--bs-border-color,#ced4da);border-radius:6px;background:var(--bs-tertiary-bg,#fff);color:var(--bs-body-color,#212529);font:13px/1.5 Consolas,'Microsoft YaHei',monospace;white-space:pre-wrap;";
             const status = document.createElement("div");
             status.id = "nexus-copyable-alert-status";
-            status.style.cssText = "min-height:18px;margin-top:8px;color:#6c757d;font-size:12px;";
+            status.style.cssText = "min-height:18px;margin-top:8px;color:var(--bs-secondary-color,#6c757d);font-size:12px;";
             body.appendChild(ta);
             body.appendChild(status);
             const foot = document.createElement("div");
-            foot.style.cssText = "padding:12px 18px;border-top:1px solid #dee2e6;display:flex;justify-content:flex-end;gap:8px;";
+            foot.style.cssText = "padding:12px 18px;border-top:1px solid var(--bs-border-color,#dee2e6);display:flex;justify-content:flex-end;gap:8px;background:var(--bs-secondary-bg,transparent);";
             const close = document.createElement("button");
             close.type = "button";
-            close.textContent = "关闭";
-            close.style.cssText = "padding:6px 18px;border:1px solid #ced4da;border-radius:5px;background:#fff;cursor:pointer;";
+            close.id = "nexus-copyable-alert-close";
+            close.textContent = tr("Close");
+            close.style.cssText = "padding:6px 18px;border:1px solid var(--bs-border-color,#ced4da);border-radius:5px;background:var(--bs-body-bg,#fff);color:var(--bs-body-color,#212529);cursor:pointer;";
             const copy = document.createElement("button");
             copy.type = "button";
-            copy.textContent = "复制内容";
-            copy.style.cssText = "padding:6px 18px;border:1px solid #0d6efd;border-radius:5px;background:#0d6efd;color:#fff;cursor:pointer;";
+            copy.id = "nexus-copyable-alert-copy";
+            copy.textContent = tr("Copy content");
+            copy.style.cssText = "padding:6px 18px;border:1px solid var(--bs-primary,#0d6efd);border-radius:5px;background:var(--bs-primary,#0d6efd);color:#fff;cursor:pointer;";
             foot.appendChild(close);
             foot.appendChild(copy);
             box.appendChild(head);
@@ -183,11 +193,19 @@
                         ok = !!(r && r.success);
                     } catch (_) {}
                 }
-                status.textContent = ok ? "已复制到剪贴板。" : "无法自动复制，内容已全选，请按 Ctrl+C。";
+                status.textContent = ok
+                    ? tr("Copied to clipboard.")
+                    : tr("Could not copy automatically. The text is selected — press Ctrl+C.");
                 if (!ok) selectAll();
             });
             host.__hide = hide;
             host.__selectAll = selectAll;
+            host.__retranslate = () => {
+                const c = document.getElementById("nexus-copyable-alert-close");
+                const p = document.getElementById("nexus-copyable-alert-copy");
+                if (c) c.textContent = tr("Close");
+                if (p) p.textContent = tr("Copy content");
+            };
         }
         const head = host.firstChild && host.firstChild.firstChild;
         if (head && title) head.textContent = String(title);
@@ -195,6 +213,7 @@
         const status = document.getElementById("nexus-copyable-alert-status");
         ta.value = text;
         if (status) status.textContent = "";
+        if (typeof host.__retranslate === "function") host.__retranslate();
         host.style.display = "flex";
         try { host.__selectAll(); } catch (_) {}
     }

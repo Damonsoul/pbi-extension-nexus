@@ -746,6 +746,11 @@
         try { localStorage.setItem(LANG_KEY, appliedLang); } catch (e) {}
         // 页面 content 是动态渲染的，切页后必须重新套用当前语言。
         try { window.dispatchEvent(new CustomEvent("nexus:langchange", { detail: { lang: appliedLang } })); } catch (e) {}
+        // 可复制弹窗由 bridge.js 动态创建、不参与 DOM 遍历，需主动重译按钮。
+        try {
+            var alertHost = document.getElementById("nexus-copyable-alert");
+            if (alertHost && typeof alertHost.__retranslate === "function") alertHost.__retranslate();
+        } catch (e) {}
         if (!observed && window.MutationObserver) {
             observed = true;
             var timer = null;
@@ -903,6 +908,9 @@
         "Clear sync state": "清除同步状态",
         "Click to open with the default application:": "点击用系统默认程序打开:",
         "Close": "关闭",
+        "Copy content": "复制内容",
+        "Copied to clipboard.": "已复制到剪贴板。",
+        "Could not copy automatically. The text is selected — press Ctrl+C.": "无法自动复制，内容已全选，请按 Ctrl+C。",
         "Close completion panel": "关闭补全面板",
         "Close overlay / cancel editing": "关闭弹层 / 取消编辑",
         "Collapse / expand sidebar": "折叠/展开侧边栏",

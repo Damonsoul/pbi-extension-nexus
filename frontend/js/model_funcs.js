@@ -5132,7 +5132,7 @@ async function addLastRefresh() {
     if (res.success && typeof initModelView === 'function') initModelView();
 }
 
-async function updateHolidays() {
+async function updateHolidays(ev) {
     const startEl = document.getElementById('holiday-start');
     const endEl = document.getElementById('holiday-end');
 
@@ -5143,15 +5143,13 @@ async function updateHolidays() {
 
     if (!await nexusConfirm(`Fetch holiday data for ${start}-${end} and update the table.\nContinue?`)) return;
 
-    const btn = event.target;
-    const orgText = btn.innerText;
-    btn.disabled = true;
-    btn.innerText = "Updating...";
+    const btn = (ev && ev.currentTarget) || document.querySelector('[onclick="updateHolidays(event)"]');
+    const orgText = btn ? btn.innerText : "";
+    if (btn) { btn.disabled = true; btn.innerText = "Updating..."; }
 
     const res = await appBridge.api.update_holidays(start, end);
 
-    btn.disabled = false;
-    btn.innerText = orgText;
+    if (btn) { btn.disabled = false; btn.innerText = orgText; }
 
     alert(res.msg);
     if (res.success && typeof initModelView === 'function') initModelView();
@@ -5159,7 +5157,7 @@ async function updateHolidays() {
 
 // --- 新增：DAX 格式化 ---
 
-async function formatSelectedMeasures() {
+async function formatSelectedMeasures(ev) {
     const selected = []
         .concat((typeof checkedMeasures !== 'undefined') ? checkedMeasures : [])
         .concat((typeof checkedColumns !== 'undefined') ? checkedColumns : []);
@@ -5171,34 +5169,30 @@ async function formatSelectedMeasures() {
 
     if (!await nexusConfirm(`Format ${selected.length} selected object(s) (measures/calculated columns)?\nMode: ${shortMode ? 'compact' : 'expanded'}\n\nContinue?`)) return;
 
-    const btn = event.target;
-    const originalText = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Processing...';
+    const btn = (ev && ev.currentTarget) || document.querySelector('[onclick="formatSelectedMeasures(event)"]');
+    const originalText = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Processing...'; }
 
     const res = await appBridge.api.batch_format(selected, shortMode, false);
 
-    btn.disabled = false;
-    btn.innerHTML = originalText;
+    if (btn) { btn.disabled = false; btn.innerHTML = originalText; }
 
     toast(res.msg);
     if (res.success && typeof initModelView === 'function') initModelView();
 }
 
-async function formatAllMeasures() {
+async function formatAllMeasures(ev) {
     const shortMode = document.getElementById('fmt-short-mode').checked;
 
     if (!await nexusConfirm(`Warning: this formats **all** measures and calculated columns in the model!\nThis may take a while.\n\nMode: ${shortMode ? 'compact' : 'expanded'}\n\nContinue?`)) return;
 
-    const btn = event.target;
-    const originalText = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Processing all...';
+    const btn = (ev && ev.currentTarget) || document.querySelector('[onclick="formatAllMeasures(event)"]');
+    const originalText = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Processing all...'; }
 
     const res = await appBridge.api.batch_format([], shortMode, true);
 
-    btn.disabled = false;
-    btn.innerHTML = originalText;
+    if (btn) { btn.disabled = false; btn.innerHTML = originalText; }
 
     toast(res.msg);
     if (res.success && typeof initModelView === 'function') initModelView();
@@ -5643,7 +5637,7 @@ function _selectedGroups(className) {
 }
 
 // --- 生成日期tables（仅建tables） ---
-async function generateDateTable() {
+async function generateDateTable(ev) {
     const startEl = document.getElementById('date-start-year');
     const endEl = document.getElementById('date-end-year');
     if (!startEl) return;
@@ -5653,15 +5647,13 @@ async function generateDateTable() {
 
     if (!await nexusConfirm(`This creates/overwrites the 'Date' table.\n\nRange: ${start} - ${end ? end : 'present'}\n\nContinue?`)) return;
 
-    const btn = event.target;
-    const originalText = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Generating...';
+    const btn = (ev && ev.currentTarget) || document.querySelector('[onclick="generateDateTable(event)"]');
+    const originalText = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Generating...'; }
 
     const res = await appBridge.api.create_date_table(start, end);
 
-    btn.disabled = false;
-    btn.innerHTML = originalText;
+    if (btn) { btn.disabled = false; btn.innerHTML = originalText; }
 
     if (res && res.success) {
         alert("Date table created!\n" + (res.msg || ""));
@@ -5672,7 +5664,7 @@ async function generateDateTable() {
 }
 
 // --- 生成时间智能度量值（选度量值 + 选Date column + 选存放tables + 选项） ---
-async function generateTimeIntelligence() {
+async function generateTimeIntelligence(ev) {
     const measures = _selectedMeasureRefs();
     if (measures.length === 0) return alert("Select at least one item in the Measures dropdown first.");
 
@@ -5687,10 +5679,9 @@ async function generateTimeIntelligence() {
 
     if (!await nexusConfirm(`Generate time intelligence variants for ${measures.length} measures?\nDate column: ${dateColumn}\nTarget table: ${targetTable || '(Keep each measure’s original table)'}\n\nContinue?`)) return;
 
-    const btn = event.target;
-    const originalText = btn.innerHTML;
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Generating...';
+    const btn = (ev && ev.currentTarget) || document.querySelector('[onclick="generateTimeIntelligence(event)"]');
+    const originalText = btn ? btn.innerHTML : "";
+    if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Generating...'; }
 
     const res = await appBridge.api.generate_time_intelligence(
         measures, dateColumn, groups, "Time Intelligence", targetTable
