@@ -84,4 +84,6 @@ test('HTML 编辑器深色模式覆盖源码和 diff 区', () => {
   assert.ok(dark.includes('html[data-bs-theme="dark"] .html-diff'));
   const html = fs.readFileSync(path.join(ROOT, 'frontend', 'index.html'), 'utf8');
   assert.ok(!html.includes('style="background:#fff;"></iframe>'), '预览 iframe 不应写死白底');
+  assert.ok(!html.includes('</iframe> class='), 'HTML 预览 iframe 标签不应畸形');
+  assert.ok(html.includes('<details class="border-top bg-body"'), 'HTML 工具区不应写死白底');
 });

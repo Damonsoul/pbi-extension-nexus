@@ -1124,13 +1124,13 @@
                                 <div class="d-flex flex-grow-1 overflow-hidden" style="min-height:0;">
                                     <div class="flex-grow-1 position-relative bg-body overflow-auto" style="min-width:0;">
                                         <iframe id="html-measure-preview" class="w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:var(--bs-body-bg,#fff);"></iframe>
-                                        <iframe id="nexus-html-preview" class="d-none"></iframe> class="w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:var(--bs-body-bg,#fff);"></iframe>
+                                        <iframe id="nexus-html-preview" class="d-none w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:var(--bs-body-bg,#fff);"></iframe>
                                         <div id="html-measure-empty" class="position-absolute top-50 start-50 translate-middle text-center text-muted" style="pointer-events:none;">
                                             <i class="bi bi-palette fs-1"></i>
                                             <p class="mt-2">Select an HTML measure to preview and edit it</p>
                                         </div>
                                     </div>
-                                    <div class="border-start bg-light p-2 d-flex flex-column gap-2" style="width:300px; overflow:auto;">
+                                    <div class="border-start bg-body-tertiary p-2 d-flex flex-column gap-2" style="width:300px; overflow:auto;">
                                         <div class="d-flex align-items-center gap-1">
                                             <span id="html-sel-desc" class="badge bg-secondary text-truncate flex-grow-1 text-start fw-normal" style="max-width:152px;">CenterElement</span>
                                             <button id="html-parent-btn" class="btn btn-sm btn-outline-secondary py-0 px-1" onclick="htmlEditor.selectParent()" title=""><i class="bi bi-arrow-bar-up"></i></button>
@@ -1265,14 +1265,14 @@
                                         </span>
                                     </div>
                                 </div>
-                                <details class="border-top bg-white" style="flex-shrink:0;">
+                                <details class="border-top bg-body" style="flex-shrink:0;">
                                     <summary class="small p-2 cursor-pointer">HTML source · live preview</summary>
                                     <div class="p-2 pt-0">
                                         <textarea id="nexus-html-source" class="form-control" style="font-family:Consolas,monospace" rows="8" spellcheck="false" placeholder="Paste HTML here. Use {Measure Name} placeholders for DAX values."></textarea>
                                     </div>
                                 </details>
                                 <!--  Source: expanded by default · top drag handle adjusts height · Show/Hide buttons remain visible  -->
-                                <div id="html-source-panel" class="border-top bg-light d-flex flex-column flex-shrink-0">
+                                <div id="html-source-panel" class="border-top bg-body-tertiary d-flex flex-column flex-shrink-0">
                                     <div id="html-source-resizer" class="html-resizer" title="">
                                         <span class="html-resizer-grip"></span>
                                     </div>
