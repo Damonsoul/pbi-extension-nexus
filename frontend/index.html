@@ -391,10 +391,6 @@
                 <a class="nav-link" id="nav-help" onclick="showPage('help')" data-page-node-id="a5NUYjYhttgoBoR9nKacfC">
                     <i class="bi bi-life-preserver" data-page-node-id="JiOs7C1FDQaEjQzfJyUFAa"></i> <span class="sidebar-label" data-page-node-id="7T2CXR3vhvKWaDAo3q3zso" data-i18n="Help">Help</span>
                 </a>
-                <a class="nav-link" id="nav-about" onclick="showPage('about')">
-                    <i class="bi bi-info-circle"></i> <span class="sidebar-label" data-i18n="About Nexus">About Nexus</span>
-                    <span id="sidebar-badge-about" class="position-absolute top-50 end-0 translate-middle-y me-3 badge rounded-pill bg-danger d-none" style="font-size: 0.6rem;">NEW</span>
-                </a>
 
                 <div class="mt-auto" data-page-node-id="HHoQaGxxMaRVaYqBMJbtmM"></div>
                 <a class="nav-link" id="nav-theme" onclick="cycleThemeMode()" title="Appearance (Auto/Light/Dark)" aria-label="Switch appearance mode">
@@ -1810,7 +1806,7 @@
                                     <span class="help-map-ico"><i class="bi bi-info-circle"></i></span>
                                     <span class="help-map-name" data-i18n="Nexus">Nexus</span>
                                     <span class="help-map-desc">Version info, update check and acknowledgements.</span>
-                                    <button type="button" class="help-map-go" onclick="showPage('about')">Open</button>
+                                    <button type="button" class="help-map-go" onclick="showPage('settings'); setTimeout(function(){ var t=document.getElementById('tab-about-tab'); if (t && window.bootstrap) bootstrap.Tab.getOrCreateInstance(t).show(); }, 0);">Open</button>
                                 </div>
                                 <div class="help-map-row" data-help-text="Settings">
                                     <span class="help-map-ico"><i class="bi bi-gear"></i></span>
@@ -1874,8 +1870,6 @@
                     </div>
                 </div>
             </div>
-
-            <div id="page-about" class="page h-100 d-none overflow-auto p-4"></div>
 
             <div id="page-settings" class="page h-100 d-none p-4 d-flex flex-column" data-page-node-id="hjEUJDL6XY9of4i4ngRZgH">
                 <h4 class="mb-4 flex-shrink-0" data-page-node-id="goeQ7em1jsMp7mByjalm7w">⚙️</h4>
@@ -2949,7 +2943,6 @@
     <script src="js/theme.js?v=1.0"></script>
     <!-- Help page interactions (search filter / anchor navigation / accordion) -->
     <script src="js/help.js?v=1.0"></script>
-    <script src="legacy/about.js"></script>
     <script src="js/core.js?v=6.5"></script>
     <script src="js/model_tree.js?v=1.0"></script>
     <script src="js/dax_functions.js"></script>

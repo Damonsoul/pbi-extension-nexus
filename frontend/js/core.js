@@ -170,7 +170,6 @@ function showPage(pageId) {
         }
     }
     if (pageId === 'articles' && typeof renderArticles === 'function') renderArticles();
-    if (pageId === 'about' && globalThis.NexusAbout && typeof globalThis.NexusAbout.load === 'function') globalThis.NexusAbout.load();
     // 进入模型视图页时初始化Query builder（模型树拖源在模型页，必须在此页激活）
     if (pageId === 'model' && typeof initQueryBuilder === 'function') initQueryBuilder();
     // 进入聊天或设置页时，同步「Agnes 图片理解」开关状态
