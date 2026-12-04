@@ -111,17 +111,6 @@
 
         var meta = META[m];
 
-        /* --- 侧边栏入口（始终显示） --- */
-        var nav = byId('nav-theme');
-        if (nav) {
-            nav.setAttribute('data-theme-mode', m);
-            nav.setAttribute('title', 'Appearance: ' + meta.full + ' (click to switch)');
-            nav.setAttribute('aria-label', 'Switch appearance mode, current: ' + meta.full);
-        }
-        var navIcon = byId('theme-mode-icon');
-        if (navIcon) navIcon.className = 'bi ' + meta.icon;
-        setText('theme-mode-label', meta.label);
-
         /* --- 设置页三分段按钮 --- */
         var opts = doc ? doc.querySelectorAll('button.theme-opt[data-theme-mode]') : [];
         for (var i = 0; i < opts.length; i++) {

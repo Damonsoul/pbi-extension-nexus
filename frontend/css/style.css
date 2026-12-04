@@ -1454,6 +1454,18 @@ details.tool-card[open] summary {
     font-family: Consolas, "SFMono-Regular", monospace;
 }
 
+/* 居中浮动提示（检查更新 / 已是最新） */
+.nexus-center-toast {
+    position: fixed; top: 50%; left: 50%;
+    transform: translate(-50%, -46%);
+    background: rgba(33,37,41,.92); color: #fff;
+    padding: 10px 22px; border-radius: 10px; font-size: .95rem;
+    z-index: 3000; opacity: 0; pointer-events: none;
+    transition: opacity .25s, transform .25s;
+}
+html[data-bs-theme="dark"] .nexus-center-toast { background: rgba(48,52,60,.95); }
+.nexus-center-toast.show { opacity: 1; transform: translate(-50%, -50%); }
+
 /* 轻量 toast 提示 */
 .nexus-toast {
     position: fixed;
@@ -2782,3 +2794,39 @@ html[data-bs-theme="dark"] .nexus-error-card {
 html[data-bs-theme="dark"] .nexus-error-card .nexus-error-text {
   color: #ffb3ba;
 }
+
+/* ── 设置页统一卡片风格 ─────────────────────────────────── */
+#page-settings { background: var(--bs-tertiary-bg); }
+#page-settings > h4 { font-size: 1.25rem; font-weight: 700; }
+#page-settings .nav-tabs { border-bottom: 1px solid var(--bs-border-color); gap: 4px; }
+#page-settings .nav-tabs .nav-link {
+    border: 0; border-radius: 8px 8px 0 0; color: var(--bs-secondary-color);
+    padding: 9px 14px; font-size: .88rem; font-weight: 500;
+}
+#page-settings .nav-tabs .nav-link:hover { background: var(--bs-secondary-bg); color: var(--bs-body-color); }
+#page-settings .nav-tabs .nav-link.active {
+    background: var(--bs-body-bg); color: var(--bs-primary);
+    box-shadow: inset 0 -2px 0 var(--bs-primary);
+}
+#page-settings .tab-content { padding-top: 16px !important; }
+.settings-pane { max-width: 820px; }
+.settings-section {
+    background: var(--bs-body-bg); border: 1px solid var(--bs-border-color);
+    border-radius: 12px; padding: 20px 22px; margin-bottom: 16px;
+    box-shadow: 0 1px 3px rgba(0,0,0,.03);
+}
+.settings-section-head { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 16px; }
+.settings-section-head h6 { margin: 0 0 2px; font-weight: 700; font-size: 1rem; }
+.settings-section-head p { margin: 0; color: var(--bs-secondary-color); font-size: .85rem; }
+.settings-section-icon {
+    width: 36px; height: 36px; flex: 0 0 36px; border-radius: 9px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: rgba(59,130,246,.10); color: var(--bs-primary); font-size: 1.1rem;
+}
+html[data-bs-theme="dark"] .settings-section-icon { background: rgba(96,165,250,.16); }
+.settings-section .btn { border-radius: 8px; font-weight: 500; }
+#page-settings .card { border-radius: 12px; border-color: var(--bs-border-color); }
+#page-settings .card-header { background: var(--bs-tertiary-bg); font-weight: 600; border-bottom-color: var(--bs-border-color); }
+#page-settings .form-control, #page-settings .form-select { border-radius: 7px; }
+#page-settings .form-check-input { cursor: pointer; }
+

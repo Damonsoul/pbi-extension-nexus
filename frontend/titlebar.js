@@ -3,7 +3,7 @@
 // ------------------------------------------------------------
 // 窗口控制走 Tauri window API（decorations=false）；
 // 中英切换把 document.documentElement.lang 与全局字典交给
-// nexus-i18n.js（若加载）；主题按钮与侧栏 nav-theme 状态互同步。
+// nexus-i18n.js（若加载）；主题按钮跟随当前外观模式。
 // ============================================================
 (function () {
     "use strict";
@@ -22,16 +22,10 @@
     // ---------- 主题图标与侧栏状态同步 ----------
     function applyThemeIcon(mode) {
         var icon = document.getElementById("tb-theme-icon");
-        var label = document.getElementById("theme-mode-label");
-        var nav = document.getElementById("nav-theme");
         if (icon) {
             icon.className = mode === "dark" ? "bi bi-moon-stars"
                 : mode === "light" ? "bi bi-sun"
                 : "bi bi-circle-half";
-        }
-        if (nav) nav.setAttribute("data-theme-mode", mode);
-        if (label) {
-            label.textContent = mode === "dark" ? "夜间" : mode === "light" ? "白天" : "自动";
         }
         var maxIcon = document.getElementById("tb-max-icon");
         if (maxIcon) {

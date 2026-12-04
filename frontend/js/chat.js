@@ -1447,15 +1447,10 @@ function generateSessionTitle() {
     if (window.currentConnectedPbiName) {
         pbiName = window.currentConnectedPbiName;
     } else {
-        const statusText = document.getElementById('conn-status')?.innerText;
-        if (statusText && statusText.includes("Connected")) {
-            const selectEl = document.getElementById('port-select');
-            if (selectEl && selectEl.selectedIndex >= 0) {
-                const optionText = selectEl.options[selectEl.selectedIndex].text;
-                pbiName = optionText.replace(/\s*\(\d+\)$/, '').trim();
-            } else {
-                pbiName = "Model connected";
-            }
+        const selectEl = document.getElementById('port-select');
+        if (selectEl && selectEl.selectedIndex >= 0 && selectEl.classList.contains('is-valid')) {
+            const optionText = selectEl.options[selectEl.selectedIndex].text;
+            pbiName = optionText.replace(/\s*\(\d+\)$/, '').trim();
         }
     }
 
@@ -1667,6 +1662,7 @@ function showNexusToast(msg) {
     clearTimeout(window._nexusToastTimer);
     window._nexusToastTimer = setTimeout(function () { t.classList.remove('show'); }, 2200);
 }
+window.nexusToast = showNexusToast;
 
 /** 人类可读的文件大小 */
 function formatFileSize(bytes) {

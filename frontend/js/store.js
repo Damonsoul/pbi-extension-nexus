@@ -477,11 +477,8 @@ function updateInstallBtnState() {
     const checks = document.querySelectorAll('.pkg-check:checked');
     const btn = document.getElementById('btn-batch-install');
     if(btn) {
-        if (checks.length > 0) {
-            btn.innerHTML = `<i class="bi bi-download"></i> Batch install (${checks.length})`;
-        } else {
-            btn.innerHTML = `<i class="bi bi-download"></i> Batch install`;
-        }
+        const label = window.nexusT ? window.nexusT('Install selected') : 'Install selected';
+        btn.innerHTML = `<i class="bi bi-download"></i> ${label}${checks.length > 0 ? ' (' + checks.length + ')' : ''}`;
     }
 }
 
@@ -758,17 +755,17 @@ async function batchInstall() {
         const res = await appBridge.api.install_batch(names, currentMode);
         
         if (res.success) {
-            alert(res.msg);
+            window.nexusToast(res.msg || (window.nexusT ? window.nexusT('Installed') : 'Installed'));
         } else {
             // 关键修改：检查是否包含 fix_code
             if (res.fix_code) {
                 showCopyableError(res.msg, res.fix_code);
             } else {
-                alert(res.msg);
+                window.nexusAlert(res.msg || 'Install failed', 'Install failed');
             }
         }
     } catch (e) {
-        alert("Call failed: " + e);
+        window.nexusAlert("Call failed: " + e, 'Install failed');
     } finally {
         if(btn) {
             btn.disabled = false;

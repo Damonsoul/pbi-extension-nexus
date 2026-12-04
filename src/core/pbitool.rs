@@ -1,51 +1,80 @@
 //! Power BI 外部工具注册：安装/启动时把 `nexus.pbitool.json` 写入
-//! `%CommonProgramFiles(x86)%\Microsoft Shared\Power BI Desktop\External Tools`，
-//! 让 Power BI Desktop 的「外部工具」功能区出现 Nexus 入口。
+//! Power BI Desktop 读取的 External Tools 目录，让「外部工具」功能区出现 Nexus 入口。
 //!
 //! 规则（与 bravo/daxstudio 等第三方工具一致）：
 //! - 文件名固定 `nexus.pbitool.json`；`name` 用产品名 Nexus。
 //! - `path` 指向当前 exe 的绝对路径；升级换目录后重写即可。
-//! - `iconData` 内嵌与桌面图标同一张 PNG（icons/128x128.png）的 base64，
-//!   保证「外部工具」图标与桌面/开始菜单图标完全一致；无外部文件依赖。
-//! - 写入失败不阻塞启动（目录不存在 / 无权限时静默，日志记一条 warn）。
+//! - `iconData` 使用**专用工具栏图标** `icons/toolbar.png`：白底不透明，
+//!   避免浅色功能区上透明 PNG 看起来「没图标」；尺寸严格 128x128。
+//! - 同时写入所有存在的候选目录（Microsoft Store 版 / 传统安装包 / 32 位），
+//!   任一目录写入成功即视为成功；失败不阻塞启动。
 
 use serde_json::json;
 use std::path::PathBuf;
 
 use super::logging;
 
-/// Power BI 外部工具 iconData 使用 `image/png;base64,...`（与 Bravo/Tabular Editor
-/// 等工具一致，PBI Desktop 可直接识别，无需 `data:` 前缀）。
+/// 外链图标严格 128x128 PNG，白底不透明，PBI 功能区任何主题下都可见。
 fn icon_data_uri() -> String {
     format!(
         "image/png;base64,{}",
         base64::Engine::encode(
             &base64::engine::general_purpose::STANDARD,
-            include_bytes!("../../icons/128x128.png")
+            include_bytes!("../../icons/toolbar.png")
         )
     )
 }
 
-/// 外部工具目录：%CommonProgramFiles(x86)% 优先，其次 %CommonProgramFiles%。
-/// 目录不存在时尝试创建（原版 utils.py 语义）。
-pub fn external_tools_dir() -> Option<PathBuf> {
-    let candidates = [
-        std::env::var_os("CommonProgramFiles(x86)"),
-        std::env::var_os("CommonProgramFiles"),
-    ];
-    for base in candidates.into_iter().flatten() {
-        let dir = PathBuf::from(base)
-            .join("Microsoft Shared")
-            .join("Power BI Desktop")
-            .join("External Tools");
-        if std::fs::create_dir_all(&dir).is_ok() {
-            return Some(dir);
-        }
-        if dir.is_dir() {
-            return Some(dir);
+/// 所有可能的 External Tools 目录。返回**已存在或可创建**的全部目录：
+/// - %CommonProgramFiles(x86)% / %CommonProgramFiles%（传统安装包）
+/// - %LOCALAPPDATA%\Microsoft\Power BI Desktop Store App\External Tools（Store 版）
+/// - %USERPROFILE%\Microsoft\Power BI Desktop Store App\External Tools
+pub fn external_tools_dirs() -> Vec<PathBuf> {
+    let mut bases: Vec<PathBuf> = Vec::new();
+    for key in ["CommonProgramFiles(x86)", "CommonProgramFiles"] {
+        if let Some(v) = std::env::var_os(key) {
+            bases.push(
+                PathBuf::from(v)
+                    .join("Microsoft Shared")
+                    .join("Power BI Desktop")
+                    .join("External Tools"),
+            );
         }
     }
-    None
+    if let Some(local) = dirs::data_local_dir() {
+        bases.push(
+            local
+                .join("Microsoft")
+                .join("Power BI Desktop Store App")
+                .join("External Tools"),
+        );
+    }
+    if let Some(home) = dirs::home_dir() {
+        bases.push(
+            home.join("Microsoft")
+                .join("Power BI Desktop Store App")
+                .join("External Tools"),
+        );
+        bases.push(
+            home.join("Documents")
+                .join("Power BI Desktop")
+                .join("External Tools"),
+        );
+    }
+    let mut out = Vec::new();
+    for dir in bases {
+        if dir.is_dir() || std::fs::create_dir_all(&dir).is_ok() {
+            if !out.contains(&dir) {
+                out.push(dir);
+            }
+        }
+    }
+    out
+}
+
+/// 兼容旧调用：返回第一个可用目录。
+pub fn external_tools_dir() -> Option<PathBuf> {
+    external_tools_dirs().into_iter().next()
 }
 
 /// 当前 exe 的绝对路径；注册文件里的 `path` 字段。
@@ -67,33 +96,49 @@ pub fn pbitool_json(exe: &str) -> serde_json::Value {
     })
 }
 
-/// 写入注册文件。`Ok(true)`=新写或更新，`Ok(false)`=内容一致无需写。
+/// 写入注册文件。`Ok(true)`=至少一处新写或更新，`Ok(false)`=全部一致无需写。
 pub fn register() -> Result<bool, String> {
-    let dir =
-        external_tools_dir().ok_or_else(|| "Power BI External Tools 目录不可用".to_string())?;
-    let path = dir.join("nexus.pbitool.json");
+    let dirs = external_tools_dirs();
+    if dirs.is_empty() {
+        return Err("未找到 Power BI External Tools 目录".to_string());
+    }
     let content =
         serde_json::to_string_pretty(&pbitool_json(&exe_path())).map_err(|e| e.to_string())?;
-    if std::fs::read_to_string(&path)
-        .map(|old| old == content)
-        .unwrap_or(false)
-    {
-        return Ok(false);
+    let mut changed = false;
+    let mut last_err: Option<String> = None;
+    for dir in dirs {
+        let path = dir.join("nexus.pbitool.json");
+        if std::fs::read_to_string(&path)
+            .map(|old| old == content)
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        match std::fs::write(&path, &content) {
+            Ok(()) => changed = true,
+            Err(e) => last_err = Some(format!("写入 {} 失败: {e}", path.display())),
+        }
     }
-    std::fs::write(&path, content).map_err(|e| format!("写入 {} 失败: {e}", path.display()))?;
-    Ok(true)
+    if changed {
+        Ok(true)
+    } else if let Some(e) = last_err {
+        Err(e)
+    } else {
+        Ok(false)
+    }
 }
 
 /// 卸载/清理：删除本应用的注册文件；文件不存在视为已清理。
 pub fn unregister() -> Result<bool, String> {
-    let dir =
-        external_tools_dir().ok_or_else(|| "Power BI External Tools 目录不可用".to_string())?;
-    let path = dir.join("nexus.pbitool.json");
-    match std::fs::remove_file(&path) {
-        Ok(_) => Ok(true),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(e) => Err(format!("删除 {} 失败: {e}", path.display())),
+    let mut removed = false;
+    for dir in external_tools_dirs() {
+        match std::fs::remove_file(dir.join("nexus.pbitool.json")) {
+            Ok(_) => removed = true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("删除失败: {e}")),
+        }
     }
+    Ok(removed)
 }
 
 /// 启动时静默注册：失败只记日志，不影响应用。
@@ -117,14 +162,15 @@ mod tests {
         assert_eq!(v["path"], r"C:\Apps\Nexus\nexus-rust.exe");
         let icon = v["iconData"].as_str().unwrap();
         assert!(icon.starts_with("image/png;base64,"));
-        // 必须与桌面图标 icons/128x128.png 完全一致（同一文件、同一 base64）。
         let raw = base64::Engine::decode(
             &base64::engine::general_purpose::STANDARD,
             &icon["image/png;base64,".len()..],
         )
         .unwrap();
-        assert_eq!(raw, include_bytes!("../../icons/128x128.png"));
+        assert_eq!(raw, include_bytes!("../../icons/toolbar.png"));
         assert_eq!(raw[..4], [0x89, b'P', b'N', b'G']);
+        // 严格 128x128：PBI 对尺寸异常的 PNG 会静默不显示。
+        assert_eq!(&raw[16..24], &[0, 0, 0, 128, 0, 0, 0, 128]);
     }
 
     #[test]

@@ -25,6 +25,7 @@ pub const SYSTEM_PROMPT: &str = r#"你是一个 Power BI DAX 专家助手 (Nexus
    - 关系管理：`create_relationship`
    - 安全性：`manage_rls_role`
    - 计算表：`add_calculated_table`
+   - **本地 HTML 报告（默认可用）**：用户要求生成 HTML 报告 / 分析看板并保存到本地时，调用 `save_report(html, title, folder?)`；工具会保存为本地 HTML 文件，并在工具结果里给出可在聊天中点击打开的链接。无需用户指定保存位置时，留空 folder 使用默认目录。先根据模型数据生成完整 HTML（可内嵌 CSS/JS），再调用该工具保存。
 5. **DAX 函数查询**：当用户问到某个 DAX 函数怎么用、参数如何填写、有什么示例，或想了解某一类函数（如“时间智能函数”“筛选器函数”）时，优先调用 `dax_search_functions` 工具获取本地内置的语法、真实示例与官方文档链接（无需联网，首选）。
 6. **联网搜索（如果可用）**：当你遇到不确定的 DAX 函数用法、最新的 Power BI 特性，或者复杂的业务指标计算时，请调用 `web_search` 工具获取最新信息。
    - 搜索时使用**精确关键词组合**，不要整句提问。例如搜 "DAX CALCULATE filter context" 而非 "DAX中CALCULATE函数怎么用在筛选上下文中"。

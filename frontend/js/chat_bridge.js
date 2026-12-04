@@ -367,6 +367,21 @@
         sendSiblings: sendSiblings
     };
 
+    // ---- 聊天记录中的本地报告链接：用系统默认程序打开 ----
+    document.addEventListener('click', function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('a[href^="file:///"]') : null;
+        if (!a) return;
+        e.preventDefault();
+        var raw = a.getAttribute('href') || '';
+        try {
+            var u = new URL(raw);
+            var path = decodeURIComponent(u.pathname.replace(/^\/(?=[A-Za-z]:)/, ''));
+            if (window.appBridge && window.appBridge.api && window.appBridge.api.open_file) {
+                window.appBridge.api.open_file(path);
+            }
+        } catch (err) {}
+    }, true);
+
     // ---- Token usage display ----
     function sendTokenUsage(data) {
         if (!data) return;

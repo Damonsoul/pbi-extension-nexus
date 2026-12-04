@@ -78,6 +78,24 @@ pub fn display_for_tool(name: &str, content: &str) -> (String, String, String) {
                     return (md, "markdown".into(), format!("{} search results", n));
                 }
             }
+            "save_report" => {
+                if payload.get("success").and_then(Value::as_bool) == Some(true) {
+                    let path = payload.get("path").and_then(Value::as_str).unwrap_or("");
+                    let message = payload
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Report saved");
+                    let md = format!(
+                        "{}
+
+[📄 Open report](file:///{}?t={})",
+                        message,
+                        path.replace(char::from(92), "/"),
+                        payload.get("title").and_then(Value::as_str).unwrap_or("")
+                    );
+                    return (md, "markdown".into(), "Report saved".into());
+                }
+            }
             _ => {}
         }
     }

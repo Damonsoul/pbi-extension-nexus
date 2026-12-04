@@ -1739,6 +1739,14 @@ async function browse_folder() {
                 const p = e.payload || {};
                 if (typeof updateCompactProgress === "function") updateCompactProgress(p);
             });
+            ev.listen("nexus:tray-navigate", e => {
+                const page = String(e.payload || "");
+                if (page === "__status__") {
+                    if (typeof window.nexusShowStatus === "function") window.nexusShowStatus();
+                } else if (page && typeof window.showPage === "function") {
+                    window.showPage(page);
+                }
+            });
         }
     }
 
