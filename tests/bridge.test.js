@@ -531,3 +531,25 @@ test('可复制弹窗文案走翻译且配色跟随主题变量', () => {
   assert.match(i18n, /"Copy content": "复制内容"/);
   assert.match(i18n, /"Copied to clipboard\.": "已复制到剪贴板。"/);
 });
+
+test('chat-tool-approval-required 事件会打开审批弹窗并携带 request_id', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const listeners = {};
+    const shown = [];
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke: async () => ({}) },
+        __TAURI__: { event: { listen: async (name, fn) => { listeners[name] = fn; return () => {}; } } },
+        ShinyChatBridge: {},
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', 'showToolApprovalModal', code + '\n;return window.appBridge;');
+    fn(window, document, {}, async () => ({ ok: false }), class Event {}, (...args) => shown.push(args));
+    listeners['chat-tool-approval-required']({
+        payload: { request_id: 'req-1', tool_name: 'delete_table', args_b64: 'e30=' },
+    });
+    assert.equal(shown.length, 1);
+    assert.equal(shown[0][0], 'delete_table');
+    assert.equal(shown[0][1], 'e30=');
+    assert.equal(shown[0][3], 'req-1');
+});

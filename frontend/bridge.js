@@ -1032,12 +1032,14 @@
     }
 
     // submit_tool_approval / abort_chat 状态在 Rust 端 AppState；工具审批桥在事件桥里。
-    async function submit_tool_approval(decision, remember, tool_name) {
-        try { return await ti("tool_approval_respond", { decision: !!decision, remember: !!remember, tool_name: tool_name || "" }); }
+    async function submit_tool_approval(decision, remember, tool_name, request_id) {
+        try { return await ti("tool_approval_respond", { decision: !!decision, remember: !!remember, tool_name: tool_name || "", request_id: request_id || "" }); }
         catch (e) { return asFail(e); }
     }
 
     const abort_chat = soft(async function (session_id) {
+        // A stopped generation must not leave a stale approval dialog open.
+        if (typeof hideToolApprovalModal === "function") hideToolApprovalModal();
         try { return await ti("chat_stop", {}); }
         catch (e) { return asFail(e); }
     });
@@ -1684,6 +1686,17 @@ async function browse_folder() {
                 if (window.ShinyChatBridge) {
                     try { window.ShinyChatBridge.finishStream(); } catch (err) {}
                     try { window.ShinyChatBridge.updateCancel(false); } catch (err) {}
+                }
+            });
+            ev.listen("chat-tool-approval-required", e => {
+                const p = e.payload || {};
+                if (typeof showToolApprovalModal === "function") {
+                    showToolApprovalModal(
+                        p.tool_name || "tool",
+                        p.args_b64 || "",
+                        "",
+                        p.request_id || "",
+                    );
                 }
             });
             ev.listen("chat-tool-block", e => {

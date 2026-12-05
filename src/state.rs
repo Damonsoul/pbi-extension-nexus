@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::Value;
 
@@ -58,6 +58,8 @@ pub struct AppState {
     pub abort_generation: AtomicU64,
     /// 最近一次自诊断结果缓存
     pub last_self_check: Mutex<Option<Value>>,
+    /// RULE-018: real gate for high-risk AI tool calls.
+    pub tool_approval: Arc<crate::core::safe_powershell::ToolApprovalGate>,
     /// 会话 token 用量累计（conv_id -> usage）
     pub token_usage: Mutex<HashMap<String, Value>>,
 }
@@ -184,6 +186,9 @@ impl AppState {
             chat_generation: AtomicU64::new(0),
             abort_generation: AtomicU64::new(0),
             last_self_check: Mutex::new(None),
+            tool_approval: Arc::new(crate::core::safe_powershell::ToolApprovalGate::new(
+                std::time::Duration::from_secs(300),
+            )),
             token_usage: Mutex::new(HashMap::new()),
         })
     }

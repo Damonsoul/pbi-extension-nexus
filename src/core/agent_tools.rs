@@ -1,13 +1,13 @@
 //! Agent 工具调度：把已移植的本地能力暴露为 OpenAI function-calling 工具。
 //! 前端「工具」页的 allowed_tools 决定本次请求携带哪些工具。
 
-use crate::core::{agnes, config as cfgmod, dax_functions, html_charts, pbip, web_search};
+use crate::core::{agnes, config as cfgmod, dax_functions, html_charts, pbip, safe_powershell, web_search};
 use crate::state::AppState;
 use serde_json::{json, Map, Value};
 
 /// 返回全部工具定义（OpenAI tools 数组）。
 pub fn definitions() -> Vec<Value> {
-    vec![
+    let mut tools = vec![
         tool(
             "web_search",
             "联网搜索，返回标题、链接与摘要",
@@ -363,113 +363,78 @@ pub fn definitions() -> Vec<Value> {
                 "required":["table_name"]
             }),
         ),
+        ];
         // HTML 图表可选工具组：默认不注册，权限面板勾选后才暴露给模型。
-        tool(
-            "add_html_theme",
-            "向当前模型写入可复用的 HTML 图表 CSS 主题度量值",
-            json!({"type":"object","properties":{"name":{"type":"string"},"css":{"type":"string"}},"required":["name","css"]}),
-        ),
-        tool(
-            "add_html_trend_chart",
-            "生成 HTML 趋势图度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"theme_measure":{"type":"string"}},"required":["title","measure"]}),
-        ),
-        tool(
-            "add_html_share_ring",
-            "生成 HTML 份额环度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"theme_measure":{"type":"string"}},"required":["title","measure"]}),
-        ),
-        tool(
-            "add_html_waffle_board",
-            "生成 HTML 点阵看板度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"theme_measure":{"type":"string"}},"required":["title","measure"]}),
-        ),
-        tool(
-            "add_html_bar_chart",
-            "生成 HTML 横向条形图度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"category":{"type":"string"}},"required":["title","measure","category"]}),
-        ),
-        tool(
-            "add_html_stacked_bar",
-            "生成 HTML 分段构成条度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"category":{"type":"string"}},"required":["title","measure","category"]}),
-        ),
-        tool(
-            "add_html_radar_chart",
-            "生成 HTML 雷达图度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measures":{"type":"string"}},"required":["title","measures"]}),
-        ),
-        tool(
-            "add_html_donut_chart",
-            "生成 HTML 环形占比度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"category":{"type":"string"}},"required":["title","measure","category"]}),
-        ),
-        tool(
-            "add_html_progress_bar",
-            "生成 HTML 进度达成度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"},"target":{"type":"string"}},"required":["title","measure","target"]}),
-        ),
-        tool(
-            "add_html_explorer",
-            "生成 HTML 可探索数据表度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"table":{"type":"string"}},"required":["title","table"]}),
-        ),
-        tool(
-            "add_html_flip_cards",
-            "生成 HTML 翻转卡片度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"}},"required":["title","front","back"]}),
-        ),
-        tool(
-            "add_html_waffle_chart",
-            "生成 HTML 点阵占比度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"}},"required":["title","measure"]}),
-        ),
-        tool(
-            "add_html_sparkline_cards",
-            "生成 HTML 迷你趋势卡度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"}},"required":["title","measure"]}),
-        ),
-        tool(
-            "add_html_kpi_row",
-            "生成 HTML KPI 横排度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measures":{"type":"string"}},"required":["title","measures"]}),
-        ),
-        tool(
-            "add_html_kpi_tower",
-            "生成 HTML KPI 塔度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measures":{"type":"string"}},"required":["title","measures"]}),
-        ),
-        tool(
-            "add_html_rank_card",
-            "生成 HTML 排名卡度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"measure":{"type":"string"}},"required":["title","measure"]}),
-        ),
-        tool(
-            "add_html_insight_box",
-            "生成 HTML 洞察框度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string"}},"required":["title","text"]}),
-        ),
-        tool(
-            "add_html_volume_efficiency",
-            "生成 HTML 量效分析度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"volume":{"type":"string"},"efficiency":{"type":"string"}},"required":["title","volume","efficiency"]}),
-        ),
-        tool(
-            "add_html_cover",
-            "生成 HTML 封面页度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"subtitle":{"type":"string"}},"required":["title"]}),
-        ),
-        tool(
-            "add_html_guide",
-            "生成 HTML 读图说明度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"text":{"type":"string"}},"required":["title","text"]}),
-        ),
-        tool(
-            "add_html_page",
-            "按页面配方一次生成整页 HTML 度量值",
-            json!({"type":"object","properties":{"title":{"type":"string"},"recipe":{"type":"string"}},"required":["title","recipe"]}),
-        ),
-    ]
+        // 所有 HTML 工具的目标表与显示文件夹均为显式入参，不再使用固定表/文件夹。
+        let html_tool = |name: &str, desc: &str, props: Value, required: &[&str]| {
+            let mut props = match props {
+                Value::Object(m) => m,
+                _ => Map::new(),
+            };
+            props.insert(
+                "table".into(),
+                json!({"type":"string","description":"写入度量值的目标表名（必填）"}),
+            );
+            props.insert(
+                "display_folder".into(),
+                json!({"type":"string","description":"度量值显示文件夹（可选）"}),
+            );
+            let mut req: Vec<String> = required.iter().map(|s| s.to_string()).collect();
+            if !req.iter().any(|r| r == "table") {
+                req.push("table".to_string());
+            }
+            tool(
+                name,
+                desc,
+                json!({"type":"object","properties":props,"required":req}),
+            )
+        };
+        let mut html_tools = vec![
+            html_tool("add_html_theme", "向当前模型写入可复用的 HTML 图表 CSS 主题度量值",
+                json!({"name":{"type":"string"},"css":{"type":"string"}}), &["name","css"]),
+            html_tool("add_html_trend_chart", "生成 HTML 趋势图度量值",
+                json!({"title":{"type":"string"},"measure":{"type":"string"},"theme_measure":{"type":"string"}}), &["title","measure"]),
+            html_tool("add_html_share_ring", "生成 HTML 份额环度量值",
+                json!({"title":{"type":"string"},"measure":{"type":"string"},"theme_measure":{"type":"string"}}), &["title","measure"]),
+            html_tool("add_html_waffle_board", "生成 HTML 点阵看板度量值",
+                json!({"title":{"type":"string"},"measure":{"type":"string"},"theme_measure":{"type":"string"}}), &["title","measure"]),
+            html_tool("add_html_bar_chart", "生成 HTML 横向条形图度量值",
+                json!({"title":{"type":"string"},"measure":{"type":"string"},"category":{"type":"string"}}), &["title","measure","category"]),
+            html_tool("add_html_stacked_bar", "生成 HTML 分段构成条度量值",
+                json!({"title":{"type":"string"},"measure":{"type":"string"},"category":{"type":"string"}}), &["title","measure","category"]),
+            html_tool("add_html_radar_chart", "生成 HTML 雷达图度量值",
+                json!({"title":{"type":"string"},"measures":{"type":"string"}}), &["title","measures"]),
+            html_tool("add_html_donut_chart", "生成 HTML 环形占比度量值",
+                json!({"title":{"type":"string"},"measure":{"type":"string"},"category":{"type":"string"}}), &["title","measure","category"]),
+            html_tool("add_html_progress_bar", "生成 HTML 进度达成度量值",
+                json!({"title":{"type":"string"},"measure":{"type":"string"},"target":{"type":"string"}}), &["title","measure","target"]),
+            html_tool("add_html_explorer", "生成 HTML 可探索数据表度量值",
+                json!({"title":{"type":"string"}}), &["title"]),
+            html_tool("add_html_flip_cards", "生成 HTML 翻转卡片度量值",
+                json!({"title":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"}}), &["title","front","back"]),
+            html_tool("add_html_waffle_chart", "生成 HTML 点阵占比度量值",
+                json!({"title":{"type":"string"},"measure":{"type":"string"}}), &["title","measure"]),
+            html_tool("add_html_sparkline_cards", "生成 HTML 迷你趋势卡度量值",
+                json!({"title":{"type":"string"},"measure":{"type":"string"}}), &["title","measure"]),
+            html_tool("add_html_kpi_row", "生成 HTML KPI 横排度量值",
+                json!({"title":{"type":"string"},"measures":{"type":"string"}}), &["title","measures"]),
+            html_tool("add_html_kpi_tower", "生成 HTML KPI 塔度量值",
+                json!({"title":{"type":"string"},"measures":{"type":"string"}}), &["title","measures"]),
+            html_tool("add_html_rank_card", "生成 HTML 排名卡度量值",
+                json!({"title":{"type":"string"},"measure":{"type":"string"}}), &["title","measure"]),
+            html_tool("add_html_insight_box", "生成 HTML 洞察框度量值",
+                json!({"title":{"type":"string"},"text":{"type":"string"}}), &["title","text"]),
+            html_tool("add_html_volume_efficiency", "生成 HTML 量效分析度量值",
+                json!({"title":{"type":"string"},"volume":{"type":"string"},"efficiency":{"type":"string"}}), &["title","volume","efficiency"]),
+            html_tool("add_html_cover", "生成 HTML 封面页度量值",
+                json!({"title":{"type":"string"},"subtitle":{"type":"string"}}), &["title"]),
+            html_tool("add_html_guide", "生成 HTML 读图说明度量值",
+                json!({"title":{"type":"string"},"text":{"type":"string"}}), &["title","text"]),
+            html_tool("add_html_page", "按页面配方一次生成整页 HTML 度量值",
+                json!({"title":{"type":"string"},"recipe":{"type":"string"}}), &["title","recipe"]),
+        ];
+    tools.append(&mut html_tools);
+    tools
 }
 
 fn tool(name: &str, desc: &str, params: Value) -> Value {
@@ -637,6 +602,14 @@ async fn model_lookup(
 }
 
 /// 取当前 PBI 连接（端口 + catalog）。
+/// Target identity for approval grants: a grant for model A must not
+/// auto-allow the same tool/args on model B.
+pub fn approval_target(state: &AppState) -> String {
+    pbi_conn(state)
+        .map(|(port, catalog)| format!("{port}:{catalog}"))
+        .unwrap_or_default()
+}
+
 fn pbi_conn(state: &AppState) -> Result<(u16, String), String> {
     let pbi = state
         .pbi
@@ -872,22 +845,10 @@ pub async fn run(
         "delete_table" => {
             let (port, catalog) = pbi_conn(state)?;
             let table = arg_str(args, "table_name");
-            let script = format!(
-                r#"
-Add-Type -AssemblyName Microsoft.AnalysisServices.Tabular
-$server = New-Object Microsoft.AnalysisServices.Tabular.Server
-try {{
-  $server.Connect("Provider=MSOLAP;Data Source=localhost:{port};Timeout=60000")
-  $db = if ([string]::IsNullOrEmpty("{catalog}")) {{ $server.Databases[0] }} else {{ $server.Databases["{catalog}"] }}
-  $t = $db.Model.Tables["{table}"]
-  if ($t -eq $null) {{ throw "表不存在: {table}" }}
-  $db.Model.Tables.Remove($t) | Out-Null
-  $db.Model.SaveChanges()
-  Write-Output "OK"
-}} catch {{ Write-Error $_.Exception.Message; exit 1 }} finally {{ if ($server.Connected) {{ $server.Disconnect() }} }}
-"#
-            );
-            let r = crate::core::xmla::run_powershell(&script).await?;
+            let script = safe_powershell::build_delete_table_script(port, &catalog, &table).script;
+            // TOM writes need Windows PowerShell 5.1; pwsh preloads an
+            // incompatible AnalysisServices v14 assembly (see tom_write.rs).
+            let r = crate::core::xmla::run_tom_powershell(&script).await?;
             Ok(compact(&json!({"success": true, "result": r})))
         }
         "create_relationship" | "delete_relationship" => {
@@ -896,43 +857,17 @@ try {{
             let to_t = arg_str(args, "to_table");
             let to_c = arg_str(args, "to_col");
             let (port, catalog) = pbi_conn(state)?;
-            let op = if name == "create_relationship" {
-                format!(
-                    r#"
-  $col1 = $db.Model.Tables["{from_t}"].Columns["{from_c}"]
-  $col2 = $db.Model.Tables["{to_t}"].Columns["{to_c}"]
-  if ($col1 -eq $null -or $col2 -eq $null) {{ throw "列未找到" }}
-  $rel = New-Object Microsoft.AnalysisServices.Tabular.SingleColumnRelationship
-  $rel.FromColumn = $col1; $rel.ToColumn = $col2
-  $rel.FromCardinality = [Microsoft.AnalysisServices.Tabular.RelationshipEndCardinality]::Many
-  $rel.ToCardinality = [Microsoft.AnalysisServices.Tabular.RelationshipEndCardinality]::One
-  $rel.IsActive = $true
-  $db.Model.Relationships.Add($rel) | Out-Null
-"#
-                )
-            } else {
-                format!(
-                    r#"
-  $target = $db.Model.Relationships | Where-Object {{ $_.FromTable.Name -eq "{from_t}" -and $_.FromColumn.Name -eq "{from_c}" -and $_.ToTable.Name -eq "{to_t}" -and $_.ToColumn.Name -eq "{to_c}" }} | Select-Object -First 1
-  if ($target -eq $null) {{ throw "未找到指定关系" }}
-  $db.Model.Relationships.Remove($target) | Out-Null
-"#
-                )
-            };
-            let script = format!(
-                r#"
-Add-Type -AssemblyName Microsoft.AnalysisServices.Tabular
-$server = New-Object Microsoft.AnalysisServices.Tabular.Server
-try {{
-  $server.Connect("Provider=MSOLAP;Data Source=localhost:{port};Timeout=60000")
-  $db = if ([string]::IsNullOrEmpty("{catalog}")) {{ $server.Databases[0] }} else {{ $server.Databases["{catalog}"] }}
-{op}
-  $db.Model.SaveChanges()
-  Write-Output "OK"
-}} catch {{ Write-Error $_.Exception.Message; exit 1 }} finally {{ if ($server.Connected) {{ $server.Disconnect() }} }}
-"#
-            );
-            let r = crate::core::xmla::run_powershell(&script).await?;
+            let script = safe_powershell::build_relationship_script(
+                name == "create_relationship",
+                port,
+                &catalog,
+                &from_t,
+                &from_c,
+                &to_t,
+                &to_c,
+            )
+            .script;
+            let r = crate::core::xmla::run_tom_powershell(&script).await?;
             Ok(compact(&json!({"success": true, "result": r})))
         }
         "manage_rls_role" => {
@@ -940,35 +875,8 @@ try {{
             let role = arg_str(args, "role_name");
             let table = arg_str(args, "table_name");
             let filter = arg_str(args, "dax_filter");
-            let script = format!(
-                r#"
-Add-Type -AssemblyName Microsoft.AnalysisServices.Tabular
-$server = New-Object Microsoft.AnalysisServices.Tabular.Server
-try {{
-  $server.Connect("Provider=MSOLAP;Data Source=localhost:{port};Timeout=60000")
-  $db = if ([string]::IsNullOrEmpty("{catalog}")) {{ $server.Databases[0] }} else {{ $server.Databases["{catalog}"] }}
-  $role = $db.Model.Roles | Where-Object {{ $_.Name -eq "{role}" }} | Select-Object -First 1
-  if ($role -eq $null) {{
-    $role = New-Object Microsoft.AnalysisServices.Tabular.ModelRole
-    $role.Name = "{role}"
-    $role.ModelPermission = [Microsoft.AnalysisServices.Tabular.ModelPermission]::Read
-    $db.Model.Roles.Add($role) | Out-Null
-  }}
-  $target = $db.Model.Tables["{table}"]
-  if ($target -eq $null) {{ throw "表不存在: {table}" }}
-  $perm = $role.TablePermissions | Where-Object {{ $_.Table.Name -eq "{table}" }} | Select-Object -First 1
-  if ($perm -eq $null) {{
-    $perm = New-Object Microsoft.AnalysisServices.Tabular.TablePermission
-    $perm.Table = $target
-    $role.TablePermissions.Add($perm) | Out-Null
-  }}
-  $perm.FilterExpression = "{filter}"
-  $db.Model.SaveChanges()
-  Write-Output "OK"
-}} catch {{ Write-Error $_.Exception.Message; exit 1 }} finally {{ if ($server.Connected) {{ $server.Disconnect() }} }}
-"#
-            );
-            let r = crate::core::xmla::run_powershell(&script).await?;
+            let script = safe_powershell::build_rls_role_script(port, &catalog, &role, &table, &filter).script;
+            let r = crate::core::xmla::run_tom_powershell(&script).await?;
             Ok(compact(&json!({"success": true, "result": r})))
         }
         "add_calculated_table" => {
@@ -1603,9 +1511,18 @@ try {{
             let measure = arg_str(args, "measure");
             let table = arg_str(args, "table");
             let table = if table.is_empty() {
-                table_name.clone()
+                arg_str(args, "table_name")
             } else {
                 table
+            };
+            if table.trim().is_empty() {
+                return Err("HTML 工具缺少目标表 table：请明确指定写入哪张表，不能写入固定表".into());
+            }
+            let display_folder = arg_str(args, "display_folder");
+            let display_folder = if display_folder.trim().is_empty() {
+                None
+            } else {
+                Some(display_folder.as_str())
             };
             let theme = arg_str(args, "theme_measure");
             let expr = if !expression.is_empty() {
@@ -1626,15 +1543,11 @@ try {{
             let r = crate::core::tom_write::add_measure(
                 port,
                 &catalog,
-                if table.is_empty() {
-                    "__NexusTheme"
-                } else {
-                    &table
-                },
+                &table,
                 &format!("HTML · {}", title),
                 &expr,
                 None,
-                Some("HTML 图表"),
+                display_folder,
                 None,
             )
             .await?;
@@ -1713,6 +1626,36 @@ mod tests {
             56,
             "应迁移 Python ALL_TOOLS + 可选 HTML 工具 + 原内置工具"
         );
+    }
+
+    #[test]
+    fn html_tools_expose_table_and_display_folder_inputs() {
+        let defs = definitions();
+        let html: Vec<&Value> = defs.iter().filter(|d| {
+            d["function"]["name"].as_str().unwrap_or("").starts_with("add_html_")
+        }).collect();
+        assert!(html.len() >= 20, "HTML tool group missing: {}", html.len());
+        for d in &html {
+            let params = &d["function"]["parameters"];
+            assert!(params["properties"]["table"].is_object(), "{} missing table input", d["function"]["name"]);
+            assert!(params["properties"]["display_folder"].is_object(), "{} missing display_folder input", d["function"]["name"]);
+            let required = params["required"].as_array().unwrap();
+            assert!(required.iter().any(|r| r == "table"), "{} table not required", d["function"]["name"]);
+        }
+        assert!(!html.iter().any(|d| serde_json::to_string(d).unwrap().contains("__NexusTheme")));
+    }
+
+    #[tokio::test]
+    async fn html_tool_rejects_missing_table_without_writing_fixed_table() {
+        let state = crate::state::AppState::new().unwrap();
+        *state.pbi.lock().unwrap() = Some(json!({"port": 62313, "catalog": "Model"}));
+        let cfg = crate::core::config::load_config();
+        let mut args = Map::new();
+        args.insert("title".into(), json!("Demo"));
+        args.insert("css".into(), json!("body{}"));
+        let result = run(&state, &cfg, "add_html_theme", &args).await;
+        let err = result.err().unwrap_or_else(|| "unexpected success".to_string());
+        assert!(err.contains("缺少目标表"), "err={err}");
     }
 
     #[tokio::test]

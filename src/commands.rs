@@ -9,9 +9,9 @@ use tauri::{AppHandle, Emitter, State};
 use crate::core::{
     agent_tools, agnes, backup, chat_core, config as cfgmod, dax_functions, daxlib_meta,
     error_hints, field_params, history, html_charts, html_charts_full, local_lib, logging,
-    model_ops, pbi_ports, pbip, pricing, prompts, providers, remote, skills, sync as syncmod,
-    time_intelligence, title_gen, token_usage, tom_write, tool_display, tool_registry, web_search,
-    xmla,
+    model_ops, pbi_ports, pbip, pricing, prompts, providers, remote, safe_powershell, skills,
+    sync as syncmod, time_intelligence, title_gen, token_usage, tom_write, tool_display,
+    tool_registry, web_search, xmla,
 };
 use crate::state::AppState;
 use tauri_plugin_opener::OpenerExt;
@@ -941,27 +941,63 @@ async fn chat_stream_with_tools(
                     "block": request_block,
                 }),
             );
-            let (content, tool_failed) = match agent_tools::run(&state, &cfg, &name, &args_map)
-                .await
-            {
-                Ok(s) => {
-                    let failed = serde_json::from_str::<Value>(&s)
-                        .ok()
-                        .map(|v| {
-                            v.get("success").and_then(Value::as_bool) == Some(false)
-                                || v.get("error").is_some()
-                        })
-                        .unwrap_or(false);
-                    (s, failed)
-                }
-                Err(e) => {
+                let gate_outcome = if safe_powershell::requires_approval(&name) {
+                    let request_id = format!("{}-{}", id, uuid::Uuid::new_v4());
+                    let args_json = serde_json::to_string(&args_map).unwrap_or_else(|_| "{}".into());
+                    let key = safe_powershell::ApprovalKey::new(name.clone(), args_json)
+                        .with_target(agent_tools::approval_target(&state));
+                    let b64_args = base64::Engine::encode(
+                        &base64::engine::general_purpose::STANDARD,
+                        serde_json::to_string_pretty(&args_map).unwrap_or_else(|_| "{}".into()).as_bytes(),
+                    );
+                    let emit_result = app.emit(
+                        "chat-tool-approval-required",
+                        json!({
+                            "request_id": request_id,
+                            "conv_id": conv_id,
+                            "tool_name": name,
+                            "args_b64": b64_args,
+                            "args_preview": serde_json::to_string_pretty(&args_map)
+                                .unwrap_or_else(|_| "{}".into())
+                                .chars().take(4000).collect::<String>(),
+                        }),
+                    );
+                    if emit_result.is_err() {
+                        // Fail closed: without a UI there is nobody to approve.
+                        safe_powershell::ApprovalOutcome::Block("approval UI unavailable")
+                    } else {
+                        // The gate blocks a thread on a condvar until the UI
+                        // answers or the timeout expires. Run it off the async
+                        // worker so a pending modal cannot stall the runtime.
+                        let gate = state.tool_approval.clone();
+                        match tokio::task::spawn_blocking(move || gate.request(&key, request_id)).await {
+                            Ok(outcome) => outcome,
+                            Err(_) => safe_powershell::ApprovalOutcome::Block("approval worker failed"),
+                        }
+                    }
+                } else {
+                    safe_powershell::ApprovalOutcome::Allow
+                };
+                let gate_block = match &gate_outcome {
+                    safe_powershell::ApprovalOutcome::Block(r) => Some(*r),
+                    safe_powershell::ApprovalOutcome::Allow => None,
+                };
+                // A stop can land while the modal is open; never run a write
+                // after the generation was aborted, even if approval arrived.
+                let aborted = state
+                    .abort_generation
+                    .load(std::sync::atomic::Ordering::SeqCst)
+                    >= generation;
+                let denied = gate_block.is_some() || aborted;
+                let (content, tool_failed) = if denied {
+                    let reason = gate_block.unwrap_or("generation was stopped");
                     let error_block = json!({
                         "type": "tool_result",
                         "version": 1,
                         "request_id": id,
                         "tool_name": name,
                         "status": "error",
-                        "value": e,
+                        "value": format!("工具执行被审批门阻止：{reason}"),
                         "value_type": "text",
                         "title": name,
                         "icon": null,
@@ -974,15 +1010,51 @@ async fn chat_stream_with_tools(
                         "content": serde_json::to_string(&error_block).unwrap_or_default()}));
                     let _ = app.emit(
                         "chat-tool-block",
-                        json!({
-                            "conv_id": conv_id,
-                            "generation": generation,
-                            "block": error_block,
-                        }),
+                        json!({"conv_id": conv_id, "generation": generation, "block": error_block}),
                     );
-                    (format!("{{\"error\":{}}}", json!(e)), true)
-                }
-            };
+                    (format!("{{\"error\":{}}}", json!(reason)), true)
+                } else {
+                    match agent_tools::run(&state, &cfg, &name, &args_map).await {
+                        Ok(s) => {
+                            let failed = serde_json::from_str::<Value>(&s)
+                                .ok()
+                                .map(|v| {
+                                    v.get("success").and_then(Value::as_bool) == Some(false)
+                                        || v.get("error").is_some()
+                                })
+                                .unwrap_or(false);
+                            (s, failed)
+                        }
+                        Err(e) => {
+                            let error_block = json!({
+                                "type": "tool_result",
+                                "version": 1,
+                                "request_id": id,
+                                "tool_name": name,
+                                "status": "error",
+                                "value": e,
+                                "value_type": "text",
+                                "title": name,
+                                "icon": null,
+                                "label": name,
+                                "value_preview": String::new(),
+                                "show_request": true,
+                                "request_call": tool_display::tool_request_call(&name, &json!(args_map)),
+                            });
+                            segments.push(json!({"content_type":"tool_result",
+                                "content": serde_json::to_string(&error_block).unwrap_or_default()}));
+                            let _ = app.emit(
+                                "chat-tool-block",
+                                json!({
+                                    "conv_id": conv_id,
+                                    "generation": generation,
+                                    "block": error_block,
+                                }),
+                            );
+                            (format!("{{\"error\":{}}}", json!(e)), true)
+                        }
+                    }
+                };
             if tool_failed {
                 messages.push(json!({"role":"tool","tool_call_id":id,"content":content}));
                 continue;
@@ -1054,6 +1126,7 @@ pub fn chat_stop(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
     state
         .abort_generation
         .store(gen, std::sync::atomic::Ordering::SeqCst);
+    state.tool_approval.cancel_all();
     Ok(json!({"success": true, "generation": gen}))
 }
 
@@ -3186,6 +3259,35 @@ struct GitHubAsset {
     browser_download_url: String,
 }
 
+/// 解析 SHA256SUMS.txt（`hash  filename` 每行一条），找到目标资源的校验和。
+/// 文件缺失或条目不匹配时拒绝安装，绝不启动未验签的安装包。
+fn checksum_for_asset(text: &str, asset_name: &str) -> Option<String> {
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut it = line.split_whitespace();
+        let hash = it.next()?;
+        let name = it.next()?;
+        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            continue;
+        }
+        let normalized = name.rsplit('/').next().unwrap_or(name).trim_start_matches('*');
+        if normalized == asset_name {
+            return Some(hash.to_ascii_lowercase());
+        }
+    }
+    None
+}
+
+fn sha256_hex(data: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(data);
+    format!("{:x}", h.finalize())
+}
+
 fn updater_repo() -> String {
     // 默认指向官方发布仓库，安装后无需任何配置即可检查更新；
     // 用户可在配置里写 updater_repo 覆盖为自己的 fork。
@@ -3311,12 +3413,48 @@ pub async fn updater_install(asset_name: Option<String>) -> Result<serde_json::V
         .send()
         .await
         .map_err(|e| e.to_string())?
+        .error_for_status()
+        .map_err(|e| format!("下载安装包失败：{e}"))?
         .bytes()
         .await
         .map_err(|e| e.to_string())?;
+    // SEC-004: 先下载校验清单，再校验安装包哈希；任何一步失败都不提权启动。
+    let sums_url = client
+        .get(&asset.browser_download_url)
+        .build()
+        .map_err(|e| e.to_string())?
+        .url()
+        .join("SHA256SUMS.txt")
+        .map_err(|e| e.to_string())?;
+    let sums_text = client
+        .get(sums_url)
+        .header("User-Agent", "Nexus-Updater")
+        .send()
+        .await
+        .map_err(|e| format!("下载校验清单失败：{e}"))?
+        .error_for_status()
+        .map_err(|e| format!("校验清单不可用：{e}"))?
+        .text()
+        .await
+        .map_err(|e| e.to_string())?;
+    let expected = checksum_for_asset(&sums_text, &asset.name)
+        .ok_or_else(|| format!("校验清单中找不到资源 {} 的 SHA-256", asset.name))?;
+    let actual = sha256_hex(&bytes);
+    if !actual.eq_ignore_ascii_case(&expected) {
+        return Err(format!(
+            "安装包 SHA-256 校验失败（期望 {}, 实际 {}），已拒绝启动安装程序",
+            expected, actual
+        ));
+    }
     let dir = crate::core::paths::cache_dir().join("updates");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(&asset.name);
+    // 只用清单里的资源名做文件名，避免 asset_name 带路径分隔符写入缓存外。
+    let safe_name = std::path::Path::new(&asset.name)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+        .ok_or_else(|| "安装包文件名无效".to_string())?;
+    let path = dir.join(safe_name);
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
     let ps = format!(
         "Start-Process -FilePath '{}' -ArgumentList '/S' -Verb RunAs",
@@ -3331,4 +3469,25 @@ pub async fn updater_install(asset_name: Option<String>) -> Result<serde_json::V
     Ok(
         serde_json::json!({"success": true, "path": path.to_string_lossy(), "message": "安装程序已启动"}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checksum_parser_reads_asset_entry() {
+        let text = "# sums
+abc123  other.exe
+0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  NexusSetup.exe
+";
+        assert_eq!(checksum_for_asset(text, "NexusSetup.exe").unwrap(),
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        assert!(checksum_for_asset(text, "missing.exe").is_none());
+    }
+
+    #[test]
+    fn sha256_hex_matches_known_vector() {
+        assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
 }

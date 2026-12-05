@@ -1307,9 +1307,22 @@ details.tool-card[open] summary {
     padding: 0.35em 0.8em;
 }
 
+.tool-approval-risk {
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
 .tool-approval-doc {
     margin-bottom: 0.5rem;
     line-height: 1.45;
+}
+
+.tool-approval-label {
+    letter-spacing: 0.06em;
 }
 
 .tool-approval-args-wrap {

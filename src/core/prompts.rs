@@ -45,6 +45,9 @@ pub const SYSTEM_PROMPT: &str = r#"你是一个 Power BI DAX 专家助手 (Nexus
    - 修改：小改动（改颜色、把写死的值换成参数、改一行表达式）**优先用** `patch_local_library_function(package_name, function_name, old_text, new_text)`，只替换函数里的一小段文本，省 token 且不容易改坏；`old_text` 必须与原文逐字一致（含缩进与换行），先 `get_local_library_function` 拿到原文再比对。需要整块重写或改名时再用 `update_local_library_function(package_name, function_name, function_tmdl)`。
    - 删除：`delete_local_library_function(package_name, function_name)`；只有用户明确要求删整个包时才用 `delete_local_library_package`。
    - 函数体里若用 `MEASUREREF` 参数接收度量值，注意先赋值给 VAR 再使用；写完后建议把函数安装进模型并用 `execute_dax` 实际验证一次。
+   - 用本地函数生成度量值时：先 `get_local_library_function(package_name, function_name)` 拿到完整 TMDL 与函数签名，再用 `add_measure` 写入，DAX 表达式里用 `'包名.函数名'(参数...)` 调用（例如 `HtmlKit.CardGrid("...", 3, 12)`）。函数名必须带包前缀，否则模型里找不到；不要只把函数说明里的预览 HTML 当表达式写入。
+   - 凡是把 DAX 表达式写入模型的工具（包括 `add_measure`、`update_measure` 和所有 `add_html_*`）都必须显式传 `table`（写入哪张表）和可选 `display_folder`（写入哪个显示文件夹），不再有固定默认表。不要假定 `Sales` 或 `__NexusTheme` 存在。
+   - 写模型 / 改文件失败时，必须如实向用户报告具体错误，不要用「已经完成」掩盖失败；必要时先读取现状（`get_model_overview` / `get_local_library_function`），修正后重试。
    - 保存后可用 `get_local_library_function` 复核落盘内容（缩进、文档行是否完整）；返回里若有 `warnings`（别的包存在同名函数），要如实告诉用户，避免之后调用到同名的另一个函数。
 9. **字段参数（Field Parameters）**：用户想用切片器动态切换报表里的度量值或维度列时，用这一组工具，而不是 `add_calculated_table`（只写 DAX 计算表不会被 Power BI 识别为字段参数，必须同时写列上的 `ParameterMetadata`）。
    - 先 `list_field_parameters()` 看现状，再用 `get_field_parameter(table_name)` 读某张表的条目；`get_field_parameter_candidates()` 列出可放进去的度量值/列（含准确表名与字段名）。
@@ -289,4 +292,11 @@ mod tests {
         assert!(prompt.contains("摘要"));
         assert!(prompt.contains("DAX"));
     }
+    #[test]
+    fn prompt_forbids_hidden_default_targets_and_requires_honest_errors() {
+        assert!(SYSTEM_PROMPT.contains("必须显式传 `table`"));
+        assert!(SYSTEM_PROMPT.contains("不要假定 `Sales`"));
+        assert!(SYSTEM_PROMPT.contains("必须如实向用户报告具体错误"));
+    }
+
 }

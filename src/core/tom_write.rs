@@ -678,7 +678,12 @@ pub async fn deploy_tmdl_content(
         "package": package_name,
         "tmdl": tmdl,
     });
-    let result = crate::core::native_dotnet::call_native(&payload);
+    // 与 tom_measure_apply / execute_tmsl_native 一致：native bridge 的
+    // TOM 连接是进程级状态，调用 call_native 前必须确保连到目标端口。
+    // 之前这里直接 call_native，MCP 新进程未连接时会报「TOM 未连接」。
+    let result = crate::core::native_dotnet::ensure_tom(port)
+        .map_err(|e| e.to_string())
+        .and_then(|_| crate::core::native_dotnet::call_native(&payload));
     let value = match result {
         Ok(v) => v,
         Err(native_err) => {
@@ -1644,6 +1649,18 @@ mod tests {
             },
             assembly_dir: None,
         }
+    }
+
+    #[test]
+    fn tmdl_preview_blocks_are_stripped_before_deploy() {
+        let tmdl = "/// @preview
+<div>onerror=alert(1)</div>
+/// @end-preview
+function 'HtmlKit.CardGrid' = (Cards : STRING) => Cards
+";
+        let stripped = super::strip_preview_blocks(tmdl);
+        assert!(!stripped.contains("onerror"));
+        assert!(stripped.contains("function 'HtmlKit.CardGrid'"));
     }
 
     #[test]

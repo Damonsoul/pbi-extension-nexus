@@ -117,6 +117,7 @@ pub fn run() {
                 &app.config().app.windows[0],
             )?
             .data_directory(data_dir)
+            .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/icon.ico"))?)?
             .build()?;
             let _ = window;
 

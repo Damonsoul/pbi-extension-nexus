@@ -8,6 +8,16 @@ let articlesData = [];
 let articleLastReadTs = 0;
 
 // --- 看板逻辑 ---
+function escapeHtml(value) {
+    return String(value === null || value === undefined ? "" : value)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function safeUrl(value) {
+    const s = String(value === null || value === undefined ? "" : value).trim();
+    return /^(https?:)?\/\//i.test(s) ? s : "";
+}
+
 async function initDashboard() {
     dashboardConfig = await appBridge.api.get_dashboard_config();
     if (dashboardConfig.intro) {
@@ -54,7 +64,7 @@ function renderDashboardTabs() {
         li.className = 'nav-item';
         const badgeHtml = db._isNew ? '<span class="tab-badge"></span>' : '';
         // 使用 index 来生成 DOM ID，确保唯一，防止 JSON id 重复导致 Bug
-        li.innerHTML = `<a class="nav-link" id="dash-tab-${index}" onclick="switchDashboard(${index})">${db.name}${badgeHtml}</a>`;
+        li.innerHTML = `<a class="nav-link" id="dash-tab-${index}" onclick="switchDashboard(${index})">${escapeHtml(db.name)}${badgeHtml}</a>`;
         tabContainer.appendChild(li);
     });
 }
@@ -87,7 +97,7 @@ function loadDashboardFrame(db) {
     loader.classList.remove('d-none');
     iframe.classList.add('d-none');
     
-    iframe.src = db.url;
+    iframe.src = safeUrl(db.url);
     
     iframe.onload = () => {
         loader.classList.add('d-none');
@@ -181,7 +191,7 @@ function renderArticlesList(dataList) {
         const isTop = article.order !== undefined;
         const topBadge = isTop ? '<span class="badge bg-danger me-2"><i class="bi bi-pin-angle-fill"></i> Pinned</span>' : '';
         
-        const coverUrl = article.cover || ''; 
+        const coverUrl = safeUrl(article.cover); 
         const card = document.createElement('div');
         card.className = 'article-card d-flex p-3 align-items-center';
         card.onclick = () => showArticleQR(article);
@@ -190,10 +200,10 @@ function renderArticlesList(dataList) {
             <img src="${coverUrl}" class="article-cover rounded me-3" alt="Cover" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNDAiIGhlaWdodD0iMTAwIiB2aWV3Qm94PSIwIDAgMTQwIDEwMCI+PHJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgZmlsbD0iI2Y4ZjlmYSIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBkeT0iLjNlbSIgZmlsbD0iI2FkYjViZCIgZm9udC1zaXplPSIyNCIgdGV4dC1hbmNob3I9Im1pZGRsZSI+UEJJPC90ZXh0Pjwvc3ZnPg=='">
             <div class="flex-grow-1">
                 <h6 class="fw-bold mb-1 text-dark text-truncate-2" style="line-height:1.4;">
-                    ${topBadge}${article.title}
+                    ${topBadge}${escapeHtml(article.title)}
                 </h6>
-                <p class="text-secondary small mb-2 text-truncate-2">${article.digest}</p>
-                <div class="article-date"><i class="bi bi-calendar3 me-1"></i>${article.date}</div>
+                <p class="text-secondary small mb-2 text-truncate-2">${escapeHtml(article.digest)}</p>
+                <div class="article-date"><i class="bi bi-calendar3 me-1"></i>${escapeHtml(article.date)}</div>
             </div>
             ${newBadge}
         `;

@@ -293,6 +293,77 @@ fn tools() -> Vec<Value> {
 }
 
 /* ------------------------------------------------------------------ */
+/* 安全策略：MCP 写操作 token 门（SEC-007）                             */
+/* ------------------------------------------------------------------ */
+
+/// MCP 可调用的写工具。读工具保持免 token，任意本地进程仍可查询模型。
+const MCP_WRITE_TOOLS: &[&str] = &[
+    "add_measure",
+    "update_measure",
+    "delete_measure",
+    "batch_delete_measures",
+    "install_library_package",
+    "create_local_library_function",
+    "update_local_library_function",
+    "patch_local_library_function",
+    "delete_local_library_function",
+    "delete_local_library_package",
+];
+
+fn is_write_tool(name: &str) -> bool {
+    MCP_WRITE_TOOLS.contains(&name)
+}
+
+/// constant-time 比较，避免按前缀逐字节泄露 token。长度不等也做一次假比较。
+fn token_matches(provided: Option<&str>, expected: &str) -> bool {
+    let p = provided.unwrap_or("").as_bytes();
+    let e = expected.as_bytes();
+    let mut diff = p.len() ^ e.len();
+    for i in 0..p.len().max(e.len()) {
+        let a = *p.get(i).unwrap_or(&0);
+        let b = *e.get(i).unwrap_or(&0);
+        diff |= (a ^ b) as usize;
+    }
+    diff == 0
+}
+
+/// 从 params 或 arguments 里取 token；后者兼容把 token 当工具参数的旧客户端。
+fn request_token(params: &Value) -> Option<&str> {
+    params
+        .get("token")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            params
+                .get("arguments")
+                .and_then(|a| a.get("token"))
+                .and_then(Value::as_str)
+        })
+}
+
+/// 写操作必须显式配置 NEXUS_MCP_TOKEN 且请求 token 匹配。
+/// 未配置 token 时写一律拒绝（fail closed），避免"没配置=全放行"。
+fn authorize_write(name: &str, params: &Value) -> Result<(), String> {
+    if !is_write_tool(name) {
+        return Ok(());
+    }
+    let expected = std::env::var("NEXUS_MCP_TOKEN").unwrap_or_default();
+    if expected.is_empty() {
+        return Err(format!(
+            "MCP 写工具 {name} 需要 NEXUS_MCP_TOKEN；未配置时所有写操作被拒绝"
+        ));
+    }
+    if !token_matches(request_token(params), &expected) {
+        return Err(format!("MCP 写工具 {name} 的 token 无效或缺失"));
+    }
+    Ok(())
+}
+
+/// 只暴露白名单工具给 MCP；token 不进入 inputSchema，避免被日志记录。
+fn tools_for_list() -> Vec<Value> {
+    tools()
+}
+
+/* ------------------------------------------------------------------ */
 /* 工具执行                                                             */
 /* ------------------------------------------------------------------ */
 
@@ -523,16 +594,22 @@ async fn handle_request(id: Value, method: &str, params: &Value) -> Value {
             "serverInfo": {"name": "nexus-mcp", "version": env!("CARGO_PKG_VERSION")},
         })),
         "notifications/initialized" | "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({"tools": tools()})),
+        "tools/list" => Ok(json!({"tools": tools_for_list()})),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            match call_tool(name, &args).await {
-                Ok(v) => Ok(tool_text_result(&v)),
+            match authorize_write(name, params) {
                 Err(e) => Ok(json!({
                     "content": [{"type": "text", "text": e}],
                     "isError": true,
                 })),
+                Ok(()) => match call_tool(name, &args).await {
+                    Ok(v) => Ok(tool_text_result(&v)),
+                    Err(e) => Ok(json!({
+                        "content": [{"type": "text", "text": e}],
+                        "isError": true,
+                    })),
+                },
             }
         }
         other => Err(format!("Method not found: {other}")),
@@ -589,5 +666,36 @@ async fn main() {
         out.push('\n');
         let _ = stdout.write_all(out.as_bytes());
         let _ = stdout.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mcp_write_tools_require_token() {
+        std::env::remove_var("NEXUS_MCP_TOKEN");
+        let params = json!({"name":"delete_measure","arguments":{}});
+        assert!(authorize_write("delete_measure", &params).is_err());
+        assert!(authorize_write("get_model_overview", &params).is_ok());
+    }
+
+    #[test]
+    fn mcp_write_tools_accept_matching_token() {
+        std::env::set_var("NEXUS_MCP_TOKEN", "test-token-only");
+        let params = json!({"name":"delete_measure","token":"test-token-only","arguments":{}});
+        assert!(authorize_write("delete_measure", &params).is_ok());
+        let bad = json!({"name":"delete_measure","token":"wrong","arguments":{}});
+        assert!(authorize_write("delete_measure", &bad).is_err());
+        std::env::remove_var("NEXUS_MCP_TOKEN");
+    }
+
+    #[test]
+    fn mcp_write_tool_list_matches_policy() {
+        for t in MCP_WRITE_TOOLS {
+            assert!(is_write_tool(t), "{t} must be gated");
+        }
+        assert!(!is_write_tool("execute_dax_query"));
     }
 }

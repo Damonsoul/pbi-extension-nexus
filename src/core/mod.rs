@@ -29,6 +29,7 @@ pub mod pricing;
 pub mod prompts;
 pub mod providers;
 pub mod remote;
+pub mod safe_powershell;
 pub mod skills;
 pub mod sync;
 pub mod time_intelligence;

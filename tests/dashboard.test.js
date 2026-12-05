@@ -152,3 +152,26 @@ test('文章列表归一化：桥接失败对象不会污染排序', () => {
   assert.notStrictEqual(normalizeArticles(items), items, '应返回副本，避免原地修改上游数据');
   assert.strictEqual(normalizeArticles(items).length, 2);
 });
+
+
+test('远端文章字段渲染时做 HTML 转义，封面 URL 只允许 http(s)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'dashboard.js'), 'utf8');
+  const sandbox = { console };
+  vm.createContext(sandbox);
+  vm.runInContext(src.slice(src.indexOf('function escapeHtml'), src.indexOf('async function initDashboard')), sandbox);
+  assert.strictEqual(sandbox.escapeHtml('<img src=x onerror=alert(1)>'), '&lt;img src=x onerror=alert(1)&gt;');
+  assert.strictEqual(sandbox.safeUrl('javascript:alert(1)'), '');
+  assert.strictEqual(sandbox.safeUrl('//cdn.example.com/cover.png'), '//cdn.example.com/cover.png');
+  assert.strictEqual(sandbox.safeUrl('https://cdn.example.com/cover.png'), 'https://cdn.example.com/cover.png');
+});
+
+test('文章列表 innerHTML 不直接插入原始 title/digest/date', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'dashboard.js'), 'utf8');
+  const start = src.indexOf('function renderArticlesList(dataList)');
+  const end = src.indexOf('async function refreshArticles()');
+  const body = src.slice(start, end);
+  assert.match(body, /escapeHtml\(article\.title\)/);
+  assert.match(body, /escapeHtml\(article\.digest\)/);
+  assert.match(body, /escapeHtml\(article\.date\)/);
+  assert.match(body, /safeUrl\(article\.cover\)/);
+});

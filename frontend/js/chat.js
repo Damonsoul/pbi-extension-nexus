@@ -1773,6 +1773,7 @@ function formatTokens(n) {
 
 let toolApprovalModalInstance = null;
 let currentPendingTool = "";
+let currentApprovalRequestId = "";
 
 document.addEventListener('DOMContentLoaded', () => {
     const panel = document.getElementById('toolPermissionPanel');
@@ -1915,35 +1916,76 @@ async function saveToolPermissions() {
     }, 1000);
 }
 
-function showToolApprovalModal(toolName, b64Args, b64Doc) {
-    if (!toolApprovalModalInstance) {
-        toolApprovalModalInstance = new bootstrap.Modal(document.getElementById('toolApprovalModal'));
-    }
+let pendingApprovalQueue = [];
 
+function _renderApprovalModal(toolName, b64Args, b64Doc, requestId) {
     currentPendingTool = toolName;
-    document.getElementById('tool-approval-name').innerText = toolName;
+    currentApprovalRequestId = requestId || "";
+    const nameEl = document.getElementById('tool-approval-name');
+    if (nameEl) nameEl.textContent = toolName;
     const docEl = document.getElementById('tool-approval-doc');
     if (docEl) {
         const doc = (b64Doc && b64Doc !== '') ? decodeBase64UTF8(b64Doc) : '';
-        docEl.innerText = doc;
+        docEl.textContent = doc;
+        docEl.classList.toggle('d-none', !doc);
         docEl.style.display = doc ? '' : 'none';
     }
-    document.getElementById('tool-approval-args').innerText = decodeBase64UTF8(b64Args);
+    const argsEl = document.getElementById('tool-approval-args');
+    if (argsEl) argsEl.textContent = decodeBase64UTF8(b64Args);
 
-    document.getElementById('rememberToolChoice').checked = false;
+    const rememberEl = document.getElementById('rememberToolChoice');
+    if (rememberEl) rememberEl.checked = false;
 
+    const hintEl = document.getElementById('tool-approval-hint');
+    if (hintEl) {
+        hintEl.textContent = 'This action changes the live Power BI model. Review the arguments carefully before allowing.';
+    }
+}
+
+function showToolApprovalModal(toolName, b64Args, b64Doc, requestId) {
+    if (!toolApprovalModalInstance) {
+        toolApprovalModalInstance = new bootstrap.Modal(document.getElementById('toolApprovalModal'));
+        // Serialize approvals: two concurrent chats must not overwrite the
+        // visible arguments/request id while the first dialog is still open.
+        document.getElementById('toolApprovalModal').addEventListener('hidden.bs.modal', () => {
+            currentApprovalRequestId = "";
+            const next = pendingApprovalQueue.shift();
+            if (next) {
+                _renderApprovalModal(next[0], next[1], next[2], next[3]);
+                toolApprovalModalInstance.show();
+            }
+        });
+    }
+
+    const modalEl = document.getElementById('toolApprovalModal');
+    if (modalEl.classList.contains('show')) {
+        pendingApprovalQueue.push([toolName, b64Args, b64Doc, requestId]);
+        return;
+    }
+
+    _renderApprovalModal(toolName, b64Args, b64Doc, requestId);
     toolApprovalModalInstance.show();
 }
 
+function hideToolApprovalModal() {
+    pendingApprovalQueue = [];
+    if (toolApprovalModalInstance) {
+        toolApprovalModalInstance.hide();
+    }
+}
+
 async function submitToolApproval(decision) {
-    const remember = document.getElementById('rememberToolChoice').checked;
+    const rememberEl = document.getElementById('rememberToolChoice');
+    const remember = !!(rememberEl && rememberEl.checked);
     const toolName = currentPendingTool;
+    const requestId = currentApprovalRequestId;
 
     if (toolApprovalModalInstance) {
         toolApprovalModalInstance.hide();
     }
 
-    await appBridge.api.submit_tool_approval(decision, remember, toolName);
+    currentApprovalRequestId = "";
+    await appBridge.api.submit_tool_approval(decision, remember, toolName, requestId);
 }
 
 // ==============================================

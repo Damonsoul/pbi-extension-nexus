@@ -695,25 +695,30 @@ pub fn remote_article_mark(state: State<'_, Arc<AppState>>, ts: i64) -> Result<V
 /* 工具审批                                                           */
 /* ------------------------------------------------------------------ */
 
-/// Python 版工具审批是阻塞 Event；Rust 版 chat 工具循环当前无审批门，
-/// 此命令记录最近一次决定，供事件桥/未来审批门消费。
+/// Python 版工具审批是阻塞 Event；Rust 版现改为真正的阻塞门：
+/// chat 工具循环发出请求事件后等待，本命令按 request_id 回写决定（RULE-018）。
 #[tauri::command]
 pub fn tool_approval_respond(
     state: State<'_, Arc<AppState>>,
     decision: bool,
     remember: bool,
     tool_name: String,
+    request_id: Option<String>,
 ) -> Value {
-    if let Ok(mut last) = state.last_self_check.lock() {
-        // 复用 last_self_check 槽存审批状态（Shape: {type:"tool_approval", ...}）
-        *last = Some(json!({
-            "type": "tool_approval",
-            "decision": decision,
-            "remember": remember,
-            "tool_name": tool_name,
-            "ts": chrono::Utc::now().timestamp(),
-        }));
+    let request_id = request_id.unwrap_or_default();
+    let result = state.tool_approval.respond(
+        &request_id,
+        if decision {
+            crate::core::safe_powershell::ApprovalDecision::Approved
+        } else {
+            crate::core::safe_powershell::ApprovalDecision::Denied
+        },
+        remember,
+    );
+    if let Err(e) = result {
+        return json!({"success": false, "msg": e});
     }
+    let _ = tool_name; // retained for bridge compatibility
     json!({"success": true})
 }
 

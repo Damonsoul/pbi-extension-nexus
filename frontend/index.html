@@ -1339,7 +1339,7 @@
                         <div class="spinner-border text-primary mb-2" data-page-node-id="FErPxRDePNaLN6HzQYc3I4"></div>
                         <div class="text-muted small" data-page-node-id="S5BDHhlwDi51ebmtFiBsCn">Center...</div>
                     </div>
-                    <iframe id="main-iframe" class="iframe-container d-none" src="" data-page-node-id="IsmWqDEZR3vha4uKOIHRy9"></iframe>
+                    <iframe id="main-iframe" class="iframe-container d-none" src="" sandbox="allow-scripts allow-same-origin" data-page-node-id="IsmWqDEZR3vha4uKOIHRy9"></iframe>
                 </div>
             </div>
 
@@ -2945,36 +2945,39 @@
                     <span class="tool-approval-icon" data-page-node-id="Y0QmrBDy92Afk3jBlCABCm"><i class="bi bi-shield-lock" data-page-node-id="MkjWKAF07h2l0u5Pm1nsif"></i></span>
                     <div data-page-node-id="KsKPgk7AH9CvfGP1NCrD04">
                         <div class="fw-bold mb-0" data-page-node-id="zPJW1fakPh89603P4SnZGh">Approval required</div>
-                        <div class="small text-white-50" data-page-node-id="TFcWjmCJchVAFs64BfkUwT">The AI assistant wants to perform an unauthorized action</div>
+                        <div class="small text-white-50" data-page-node-id="TFcWjmCJchVAFs64BfkUwT">Confirm this write action before it runs</div>
                     </div>
+                    <span class="badge rounded-pill ms-auto tool-approval-risk" data-page-node-id="tool-approval-risk">High impact</span>
                 </div>
 
                 <div class="modal-body bg-white px-4 py-3" data-page-node-id="bK82JGmIX3tj3btFrLkMUG">
                     <div class="d-flex align-items-center gap-2 mb-2" data-page-node-id="Q92HX1zHBzq8M6mvuPpj41">
+                        <span class="small text-muted text-uppercase fw-semibold" data-page-node-id="tool-approval-label">Tool</span>
                         <span class="badge rounded-pill text-bg-light border tool-approval-toolname"
                             id="tool-approval-name" data-page-node-id="VYclU7QH3xR6SQRhUts98j"></span>
                     </div>
-                    <p class="tool-approval-doc text-secondary small mb-2" id="tool-approval-doc" data-page-node-id="4kNU4nB4lThe81ery9JmOv"></p>
+                    <p class="tool-approval-doc text-secondary small mb-2" id="tool-approval-hint"></p>
+                    <p class="tool-approval-doc text-secondary small mb-2 d-none" id="tool-approval-doc" data-page-node-id="4kNU4nB4lThe81ery9JmOv"></p>
 
                     <div class="tool-approval-args-wrap" data-page-node-id="zB70jfLPXaQTC6Z4HQRVDN">
                         <div class="small text-muted mb-1 d-flex align-items-center gap-1" data-page-node-id="h8VySFk0Mu0gXA2fFqtods">
-                            <i class="bi bi-code-slash" data-page-node-id="FbYEgi56QpD4aJkEtYkTag"></i> Tool arguments
+                            <i class="bi bi-code-slash" data-page-node-id="FbYEgi56QpD4aJkEtYkTag"></i> Arguments (read only)
                         </div>
                         <pre class="tool-approval-args mb-0" id="tool-approval-args" data-page-node-id="pzEXqN9GwAS0V4tHqpa4U0"></pre>
                     </div>
 
                     <label class="tool-approval-remember d-flex align-items-center gap-2 mt-3 px-3 py-2 rounded" data-page-node-id="PcERh00U1dBEizQ8F6Grd6">
                         <input class="form-check-input m-0" type="checkbox" id="rememberToolChoice" data-page-node-id="ltnEICBjL6EsqN2zpFcVOR">
-                        <span class="small" data-page-node-id="9aQbNZuUSsnZDvsDR9BnjN">Remember my choice and add this tool to the allowlist (auto-allow in future)</span>
+                        <span class="small" data-page-node-id="9aQbNZuUSsnZDvsDR9BnjN">Allow this exact tool and arguments for 5 minutes</span>
                     </label>
                 </div>
 
                 <div class="modal-footer bg-white border-0 px-4 pb-3 pt-0" data-page-node-id="RsE9Xl3cTdBwtcAPWcvUVi">
-                    <button type="button" class="btn btn-outline-danger px-4"
+                    <button type="button" class="btn btn-outline-secondary px-4"
                         onclick="submitToolApproval(false)" data-page-node-id="1EVPYxdCLGF7w3BDyqCkUk">
                         <i class="bi bi-x-circle me-1" data-page-node-id="GzIs5DakNCICgty6L56Jdz"></i> Deny
                     </button>
-                    <button type="button" class="btn btn-success px-4 shadow-sm"
+                    <button type="button" class="btn btn-danger px-4 shadow-sm"
                         onclick="submitToolApproval(true)" data-page-node-id="38OuPkhDQkazYk84b84cMh">
                         <i class="bi bi-check-circle me-1" data-page-node-id="tX0HL6pK0DnDJuYzkB6J89"></i> Allow
                     </button>
