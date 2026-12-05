@@ -95,9 +95,23 @@
     }
 
     function showLatestPrompt(r) {
-        if (typeof window.nexusAlert !== "function") return;
         var version = r && r.current_version ? r.current_version : "";
-        window.nexusAlert(t("You are up to date") + (version ? " — " + version : ""), t("Check for updates"));
+        nexusCenterToast(t("You are up to date") + (version ? " — " + version : ""));
+    }
+    /** 居中浮动提示：检查中 / 已是最新，几秒后自动消失。 */
+    function nexusCenterToast(message) {
+        if (!document || !document.body) return;
+        var node = el("nexus-center-toast");
+        if (!node) {
+            node = document.createElement("div");
+            node.id = "nexus-center-toast";
+            node.className = "nexus-center-toast";
+            document.body.appendChild(node);
+        }
+        node.textContent = message;
+        node.classList.add("show");
+        clearTimeout(window._nexusCenterToastTimer);
+        window._nexusCenterToastTimer = setTimeout(function () { node.classList.remove("show"); }, 2600);
     }
     function markAvailable(available) {
         var btn = el("tb-update");
@@ -132,6 +146,7 @@
         if (!a || !a.updater_check) { setStatus("Updates are unavailable in this environment"); return; }
         _checking = true;
         setStatus("Checking for updates...");
+        nexusCenterToast(t("Checking for updates..."));
         try {
             var r = await a.updater_check();
             if (!r || r.success === false) {
@@ -218,9 +233,36 @@
         } catch (_) { /* 静默保留默认关闭 */ }
     }
 
+    function showStarReminder() {
+        var node = el("nexusStarModal");
+        if (!node || !window.bootstrap || !window.bootstrap.Modal) return;
+        window.bootstrap.Modal.getOrCreateInstance(node).show();
+    }
+    window.nexusOpenStar = function () {
+        var url = "https://github.com/Damonsoul/pbi-extension-nexus";
+        if (typeof openExternal === "function") openExternal(url);
+        else if (window.appBridge && window.appBridge.api) window.appBridge.api.open_external_url(url);
+    };
+    async function maybeStarReminder() {
+        var a = api();
+        if (!a || !a.get_config || !a.save_config) return;
+        try {
+            var cfg = await a.get_config();
+            var values = (cfg && cfg.values) || cfg || {};
+            var now = Date.now();
+            var first = Number(values.first_run_at || 0);
+            if (!first) { await a.save_config("first_run_at", now); return; }
+            if (values.star_reminder_shown === true) return;
+            if (now - first < 7 * 24 * 60 * 60 * 1000) return;
+            await a.save_config("star_reminder_shown", true);
+            showStarReminder();
+        } catch (_) { /* 静默：不打扰用户 */ }
+    }
+
     function start() {
         initAutoCheckSwitch();
         autoCheckOnStartup();
+        maybeStarReminder();
     }
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", start);

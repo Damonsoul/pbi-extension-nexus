@@ -2258,10 +2258,15 @@ let _htmlEditor = (function () {
   const LS_SOURCE_H = 'nexus.htmlSourceHeight';
   const LS_SOURCE_HIDDEN = 'nexus.htmlSourceHidden';
   const LS_SOURCE_MODE = 'nexus.htmlSourceMode';
+  function darkPreviewCss() {
+    const dark = document.documentElement.getAttribute('data-bs-theme') === 'dark';
+    return dark ? 'html,body{background:#1c1f26 !important;color:#e6e8eb !important;}' : '';
+  }
   const BASE_CSS = '<style>html,body{margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Microsoft YaHei",sans-serif;color:#222;line-height:1.5;}' +
     '.html-sel{outline:2px solid #0d6efd !important;outline-offset:1px;}' +
     '.html-hov{outline:1px dashed #0d6efd !important;outline-offset:1px;cursor:pointer;}' +
-    '.html-edit{outline:2px dashed #198754 !important;outline-offset:1px;cursor:text;}</style>';
+    '.html-edit{outline:2px dashed #198754 !important;outline-offset:1px;cursor:text;}' +
+    '</style>';
 
   const $ = (id) => document.getElementById(id);
   function setStatus(t, isErr) { const el = $('html-measure-status'); if (el) { el.textContent = t || ''; el.className = 'small ms-auto ' + (isErr ? 'text-danger' : 'text-muted'); } }
@@ -2457,7 +2462,7 @@ let _htmlEditor = (function () {
     pendingReselect = null;
     editingEl = null;
     hidePanel();   // 重新渲染后旧的选中元素已失效
-    iframe.srcdoc = '<!doctype html><html><head>' + BASE_CSS + '</head><body>' + (html || '') + '</body></html>';
+    iframe.srcdoc = '<!doctype html><html><head>' + BASE_CSS + '<style>' + darkPreviewCss() + '</style></head><body>' + (html || '') + '</body></html>';
     iframe.onload = function () {
       renderPending = false;
       doc = iframe.contentDocument;
@@ -5855,6 +5860,13 @@ if (document.readyState === 'loading') {
 // Mermaid 的节点填充色是内联在 SVG 里的，CSS 覆盖不到，必须用新 themeVariables 重新 render。
 let _lineageThemeTimer = null;
 document.addEventListener('themechange', function () {
+    // HTML 预览 iframe 是独立 document，需要随主题重新渲染背景。
+    var htmlFrame = document.getElementById('html-measure-preview');
+    if (htmlFrame && htmlFrame.srcdoc) {
+        var prevSrc = htmlFrame.srcdoc;
+        htmlFrame.srcdoc = '';
+        setTimeout(function () { htmlFrame.srcdoc = prevSrc; }, 0);
+    }
     if (!_lastLineageRender) return;
     if (_lineageThemeTimer) clearTimeout(_lineageThemeTimer);
     _lineageThemeTimer = setTimeout(async function () {

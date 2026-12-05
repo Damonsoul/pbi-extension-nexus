@@ -11,6 +11,7 @@ pub mod state;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use tauri::Manager;
 
 /// 为 WebView2 选择一个当前进程可写的数据目录。
 ///
@@ -59,7 +60,16 @@ fn webview_data_dir() -> PathBuf {
 }
 
 pub fn run() {
+    // 单实例：从桌面 / 外部工具 / 命令行再次启动时，第二进程把参数交给已运行的
+    // 实例后立刻退出；回调中只做「显示主窗口 + 导航」，不再打开第二个窗口。
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.show();
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+        }))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
@@ -110,37 +120,65 @@ pub fn run() {
             .build()?;
             let _ = window;
 
-            // 系统托盘：左键/菜单打开主窗口，退出项真正退出。
+            // 系统托盘：右键菜单直达页面；左键显示动态信息弹层（再点窗口或菜单关闭）。
+            // Tauri 的原生托盘菜单不支持动态文本刷新，这里用一个轻量 Webview 窗口
+            // 承载信息卡，内嵌 HTML 由前端渲染，避免维护两套状态。
             use tauri::{
                 menu::{Menu, MenuItem},
                 tray::{TrayIconBuilder, TrayIconEvent},
-                Manager,
+                Emitter, Manager,
             };
             let show = MenuItem::with_id(app, "show", "打开 Nexus", true, None::<&str>)?;
+            let nav_model = MenuItem::with_id(app, "nav-model", "模型视图", true, None::<&str>)?;
+            let nav_chat = MenuItem::with_id(app, "nav-chat", "智能对话", true, None::<&str>)?;
+            let nav_dashboard =
+                MenuItem::with_id(app, "nav-dashboard", "仪表板", true, None::<&str>)?;
+            let nav_settings = MenuItem::with_id(app, "nav-settings", "设置", true, None::<&str>)?;
+            let status = MenuItem::with_id(app, "status", "查看运行状态", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &quit])?;
-            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))
-                .or_else(|_| {
-                    tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png"))
-                })
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &show,
+                    &nav_model,
+                    &nav_chat,
+                    &nav_dashboard,
+                    &nav_settings,
+                    &status,
+                    &quit,
+                ],
+            )?;
+            let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/tray.png"))
+                .or_else(|_| tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png")))
                 .map_err(|e| format!("托盘图标加载失败: {e}"))?;
             let _tray = TrayIconBuilder::with_id("main-tray")
                 .icon(icon)
                 .menu(&menu)
                 .tooltip("Nexus")
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => {
+                .on_menu_event(|app, event| {
+                    let nav = match event.id.as_ref() {
+                        "show" => Some("model"),
+                        "nav-model" => Some("model"),
+                        "nav-chat" => Some("chat"),
+                        "nav-dashboard" => Some("dashboard"),
+                        "nav-settings" => Some("settings"),
+                        "status" => Some("__status__"),
+                        "quit" => {
+                            app.exit(0);
+                            None
+                        }
+                        _ => None,
+                    };
+                    if let Some(page) = nav {
                         if let Some(w) = app.get_webview_window("main") {
                             let _ = w.show();
                             let _ = w.unminimize();
                             let _ = w.set_focus();
+                            // 前端监听 nexus:tray-navigate 事件完成页面切换 / 状态弹窗。
+                            let _ = w.emit("nexus:tray-navigate", page);
                         }
                     }
-                    "quit" => {
-                        app.exit(0);
-                    }
-                    _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
@@ -154,6 +192,7 @@ pub fn run() {
                             let _ = w.show();
                             let _ = w.unminimize();
                             let _ = w.set_focus();
+                            let _ = w.emit("nexus:tray-navigate", "__status__");
                         }
                     }
                 })

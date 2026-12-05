@@ -56,6 +56,8 @@ pub fn defaults() -> Config {
     m.insert("tool_output_limit".into(), json!(10000));
     m.insert("compact_verify".into(), json!(true));
     m.insert("auto_check_update".into(), json!(false));
+    m.insert("first_run_at".into(), json!(0));
+    m.insert("star_reminder_shown".into(), json!(false));
     m
 }
 

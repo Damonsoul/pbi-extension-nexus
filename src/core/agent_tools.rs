@@ -54,6 +54,19 @@ pub fn definitions() -> Vec<Value> {
             }),
         ),
         tool(
+            "save_report",
+            "把生成的 HTML 分析报告保存到本地文件夹；返回可在聊天中点击打开的文件链接",
+            json!({
+                "type":"object",
+                "properties":{
+                    "html":{"type":"string","description":"完整 HTML 报告内容"},
+                    "title":{"type":"string","description":"报告标题，用于文件名"},
+                    "folder":{"type":"string","description":"Target folder (optional, default %APPDATA%/Nexus/reports)"},
+                },
+                "required":["html"]
+            }),
+        ),
+        tool(
             "get_model_schema",
             "获取当前实时模型结构：表、列与度量值",
             json!({
@@ -490,6 +503,7 @@ pub fn selected(cfg: &Map<String, Value>) -> Vec<Value> {
         "find_table",
         "find_measure",
         "search_model",
+        "save_report",
     ];
     if !allowed.is_empty() {
         // 用户在设置中显式选择了工具时，只暴露所选工具；模型读取工具始终可用。
@@ -1626,6 +1640,48 @@ try {{
             .await?;
             Ok(compact(&r))
         }
+        "save_report" => {
+            let html = arg_str(args, "html");
+            if html.trim().is_empty() {
+                return Err("报告 HTML 内容不能为空".into());
+            }
+            let title = arg_str(args, "title");
+            let folder = arg_str(args, "folder");
+            let dir = if folder.trim().is_empty() {
+                crate::core::paths::cache_dir().join("reports")
+            } else {
+                std::path::PathBuf::from(folder)
+            };
+            std::fs::create_dir_all(&dir).map_err(|e| format!("创建报告目录失败: {e}"))?;
+            let safe_title: String = if title.trim().is_empty() {
+                "report".to_string()
+            } else {
+                title
+                    .trim()
+                    .chars()
+                    .map(|c| {
+                        if c.is_alphanumeric() || c == '_' || c == '-' || c == ' ' {
+                            c
+                        } else {
+                            '_'
+                        }
+                    })
+                    .collect::<String>()
+                    .trim()
+                    .to_string()
+            };
+            let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+            let path = dir.join(format!("{}_{}.html", safe_title, stamp));
+            std::fs::write(&path, html.as_bytes()).map_err(|e| format!("保存报告失败: {e}"))?;
+            let full = path.to_string_lossy().to_string();
+            Ok(compact(&json!({
+                "success": true,
+                "path": full,
+                "title": title,
+                "message": format!("报告已保存：{}", full),
+                "open_url": format!("file:///{}", full.replace(char::from(92), "/"))
+            })))
+        }
         other => Err(format!("未知工具: {other}")),
     }
 }
@@ -1638,7 +1694,7 @@ mod tests {
     fn selected_respects_allowed_tools() {
         let mut cfg = Map::new();
         let implicit = selected(&cfg);
-        assert_eq!(implicit.len(), 4, "模型读取工具默认始终提供");
+        assert_eq!(implicit.len(), 5, "模型读取与报告保存工具默认始终提供");
         cfg.insert("allowed_tools".into(), json!(["web_search"]));
         let tools = selected(&cfg);
         assert!(tools.len() >= 4);
@@ -1654,7 +1710,7 @@ mod tests {
             == Some("get_model_schema")));
         assert_eq!(
             definitions().len(),
-            55,
+            56,
             "应迁移 Python ALL_TOOLS + 可选 HTML 工具 + 原内置工具"
         );
     }

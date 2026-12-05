@@ -240,6 +240,7 @@ html, body {
     color: var(--bs-secondary-color);
 }
 #titlebar .titlebar-app i { color: #3B82F6; font-size: 14px; }
+#titlebar .titlebar-app-icon { width: 16px; height: 16px; object-fit: contain; border-radius: 3px; }
 #titlebar .titlebar-actions {
     display: flex;
     align-items: center;

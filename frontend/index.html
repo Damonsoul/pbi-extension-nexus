@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-page-node-id="jMvm4EN3OVQuGNLAsdRsmm">
+<html lang="zh-CN" data-page-node-id="jMvm4EN3OVQuGNLAsdRsmm" data-version="2.1.8">
 
 <head data-page-node-id="DorAxaBcjXFTmjuOtGGoT2">
     <meta charset="UTF-8" data-page-node-id="qmYgrklHYuHu2m95kygVaB">
@@ -80,7 +80,7 @@
     <!-- Shinychat JS (loaded as module) -->
     <script type="module" src="www/shinychat.07.zh.js"></script>
     <!-- Chat bridge layer -->
-    <script src="js/chat_bridge.js?v=1.1"></script>
+    <script src="js/chat_bridge.js?v=1.2"></script>
 
     <style>
         /* shinychat 容器占满可用空间 */
@@ -322,6 +322,21 @@
         .nexus-file-link:hover {
             color: #0a58ca;
         }
+
+        /* 工具结果里的 HTML 报告按钮：系统浏览器打开，不在 webview 内跳转 */
+        .nexus-report-open {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 8px;
+            color: #0d6efd;
+            border: 1px solid currentColor;
+            font-weight: 600;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .nexus-report-open:hover { text-decoration: underline; }
     </style>
 </head>
 
@@ -330,7 +345,7 @@
     <!-- 自绘标题栏（Tauri decorations=false）：整条可拖拽移动窗口 -->
     <div id="titlebar" data-tauri-drag-region>
         <div class="titlebar-app" data-tauri-drag-region>
-            <i class="bi bi-diagram-2-fill" data-tauri-drag-region></i>
+            <img src="app-icon.png" class="titlebar-app-icon" alt="Nexus" data-tauri-drag-region>
             <span data-tauri-drag-region>Nexus</span>
         </div>
         <div class="titlebar-actions">
@@ -393,9 +408,6 @@
                 </a>
 
                 <div class="mt-auto" data-page-node-id="HHoQaGxxMaRVaYqBMJbtmM"></div>
-                <a class="nav-link" id="nav-theme" onclick="cycleThemeMode()" title="Appearance (Auto/Light/Dark)" aria-label="Switch appearance mode">
-                    <i class="bi bi-circle-half" id="theme-mode-icon"></i> <span class="sidebar-label" id="theme-mode-label" data-i18n="Appearance">Appearance</span>
-                </a>
                 <a class="nav-link" id="nav-settings" onclick="showPage('settings')" data-page-node-id="8WulA6ssjvIPELaHQls9dX">
                     <i class="bi bi-gear-fill" data-page-node-id="BYAxPdwXUFOhMt1Q90Awnb"></i> <span class="sidebar-label" data-page-node-id="H3CXDpHqiq6kGwb4vwJqOG" data-i18n="Settings">Settings</span>
                 </a>
@@ -409,7 +421,6 @@
                             class="bi bi-arrow-clockwise" data-page-node-id="q2s3uD0zCqLcH68ygVEyFE"></i></button>
                 </div>
                 <button class="btn btn-primary btn-sm w-100" onclick="connectPBI()" id="btn-conn" data-page-node-id="qx3GXJSFLfdf0AMBY8jBzO">Connect</button>
-                <small id="conn-status" class="d-block mt-2 text-muted" style="font-size: 0.8rem;" data-page-node-id="A7KaNFIJTYEJbrb1SOsVXO">● Not connected</small>
 
                 <!-- PBIP project path -->
                 <div class="mt-2 pt-2 border-top" data-page-node-id="LA7V47KAfYNip7J7hjED91">
@@ -422,9 +433,6 @@
                         <button class="btn btn-outline-danger" onclick="clearPbipPathInline()"
                             title="Clear path" data-page-node-id="zKhYsJLHMBvA4aN1jwN3nC"><i class="bi bi-x" data-page-node-id="B5DGSCAra8RRWg1AGQw33E"></i></button>
                     </div>
-                    <button type="button" class="btn btn-link btn-sm p-0 mt-1 text-decoration-none"
-                        onclick="registerPbiExternalTool()" title="Re-register Nexus in Power BI Desktop's External Tools ribbon"
-                        data-i18n-title="Re-register external tool">Register in Power BI External Tools</button>
                 </div>
             </div>
             <!-- 折叠/展开侧边栏切换按钮（跨在右边缘） -->
@@ -1123,8 +1131,8 @@
                                 </div>
                                 <div class="d-flex flex-grow-1 overflow-hidden" style="min-height:0;">
                                     <div class="flex-grow-1 position-relative bg-body overflow-auto" style="min-width:0;">
-                                        <iframe id="html-measure-preview" class="w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:var(--bs-body-bg,#fff);"></iframe>
-                                        <iframe id="nexus-html-preview" class="d-none w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:var(--bs-body-bg,#fff);"></iframe>
+                                        <iframe id="html-measure-preview" class="w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:var(--bs-body-bg,#fff); color-scheme:light dark;"></iframe>
+                                        <iframe id="nexus-html-preview" class="d-none w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:var(--bs-body-bg,#fff); color-scheme:light dark;"></iframe>
                                         <div id="html-measure-empty" class="position-absolute top-50 start-50 translate-middle text-center text-muted" style="pointer-events:none;">
                                             <i class="bi bi-palette fs-1"></i>
                                             <p class="mt-2">Select an HTML measure to preview and edit it</p>
@@ -1906,6 +1914,10 @@
                         <button class="nav-link" id="tab-mcp-tab" data-bs-toggle="tab"
                             data-bs-target="#tab-mcp" type="button" role="tab" data-i18n="MCP">MCP</button>
                     </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link" id="tab-integration-tab" data-bs-toggle="tab"
+                            data-bs-target="#tab-integration" type="button" role="tab" data-i18n="Integrations">Integrations</button>
+                    </li>
 
                 </ul>
 
@@ -1913,6 +1925,8 @@
                     <!-- ====== Tab: Model Profiles ====== -->
                     <div class="tab-pane fade show active" id="tab-model" role="tabpanel" aria-labelledby="tab-model-tab" data-page-node-id="QjrsDzYrWHrCCxSDGciivz">
                         <div class="settings-pane pe-2" style="max-width: 680px;" data-page-node-id="khr5JgxCZb2I9SPKwyRwxA">
+                            <div class="settings-section">
+                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-person-badge"></i></span><div><h6 data-i18n="Model Profiles">Model Profiles</h6><p data-i18n="Save and switch between different AI model configurations.">Save and switch between different AI model configurations.</p></div></div>
                             <!-- Multiple profiles -->
                             <div class="d-flex align-items-center gap-2 mb-3 flex-nowrap" data-page-node-id="QZUbrGmT7qHLI1KMAtboBp">
                                 <label class="form-label mb-0 me-1 text-nowrap flex-shrink-0" data-page-node-id="1dnQ45G0X5LriG1ZEtKqoW">Model Profiles</label>
@@ -2016,14 +2030,15 @@
                                 </div>
                                 <div class="form-text">For gateway models or models missing from the built-in pricing table. Cached input is billed separately and is not double counted.</div>
                             </div>
-                            <button class="btn btn-success" onclick="saveProfile()" data-page-node-id="dR7Ao7ICDChTHRhqTTjy9I">Save profile</button>
+                            <button class="btn btn-primary" onclick="saveProfile()" data-page-node-id="dR7Ao7ICDChTHRhqTTjy9I">Save profile</button>
+                            </div>
                         </div>
                     </div>
 
                     <!-- ====== Tab: Web Search ====== -->
                     <div class="tab-pane fade" id="tab-search" role="tabpanel" aria-labelledby="tab-search-tab" data-page-node-id="pKzaUWsI8qJJSQR3wKhmXc">
                         <div class="settings-pane pe-2" style="max-width: 600px;" data-page-node-id="00x0A9jE3P5aQYhMnneFCY">
-                            <h6 class="mb-3 text-primary fw-bold" data-page-node-id="IOPPUw47C9dH5miczB5sUk"><i class="bi bi-globe2" data-page-node-id="J8rIOqP2reLLYrlA4DRWFM"></i>Web search (optional)</h6>
+                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-globe2"></i></span><div><h6 data-i18n="Web search (optional)">Web search (optional)</h6><p data-i18n="Add an API key for more stable results, or use the built-in free engines.">Add an API key for more stable results, or use the built-in free engines.</p></div></div>
                             <div class="alert alert-light border small py-2 mb-3" data-page-node-id="D7MJ9VQA6S4ImJaKLxmuC6">
                                 Web search works without configuration using built-in free engines.
                                 If an API key is provided below, it becomes the <strong data-page-node-id="Dr2dF2bTzeSXpqRVhqgo9S">high-priority</strong>search method (more stable and structured results).
@@ -2084,7 +2099,7 @@
                                 </div>
                             </div>
                             <div class="mb-2 d-flex align-items-center gap-2 flex-wrap" data-page-node-id="S82J8vuwbUWwcPxO91Rp3Z">
-                                <button class="btn btn-success" onclick="saveSearchKeys()" data-page-node-id="H5ZPPQnlSadvwwVCnqU8pu"><i class="bi bi-save" data-page-node-id="7QIupTLBt5tfvK6yUow1TF"></i>Save</button>
+                                <button class="btn btn-primary" onclick="saveSearchKeys()" data-page-node-id="H5ZPPQnlSadvwwVCnqU8pu"><i class="bi bi-save" data-page-node-id="7QIupTLBt5tfvK6yUow1TF"></i>Save</button>
                                 <span class="form-text" data-page-node-id="yp7hwUmFz94hzf3SyraCG2">Keys are stored locally only. Leave empty to use the built-in free engines.</span>
                             </div>
                             <div class="mb-3 d-flex align-items-center gap-3 flex-wrap">
@@ -2118,7 +2133,7 @@
                     <!-- ====== Tab 5: Agnes AI ====== -->
                     <div class="tab-pane fade" id="tab-agnes" role="tabpanel" aria-labelledby="tab-agnes-tab" data-page-node-id="xCtRVvDj5xwS6FYPUvicKi">
                         <div class="settings-pane pe-2" style="max-width: 600px;" data-page-node-id="LFsAwAo2QLpWC0DhHrqAfd">
-                            <h6 class="mb-3 text-primary fw-bold" data-page-node-id="VJIvxNEDpX43mmuXW7eosk"><i class="bi bi-stars" data-page-node-id="uAlUFBu5DOJCCS57DG33ta"></i>Agnes AI image generation and understanding</h6>
+                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-stars"></i></span><div><h6 data-i18n="Agnes AI">Agnes AI</h6><p data-i18n="Image generation and understanding powered by Agnes AI.">Image generation and understanding powered by Agnes AI.</p></div></div>
                             <div class="mb-3" data-page-node-id="YLGOeJOWEgT39A5DGIaJWD">
                                 <label class="form-label" data-page-node-id="AtVQEiQjxosBPt3vMd9JYp">Agnes API Key</label>
                                 <div class="input-group" data-page-node-id="1qkDT8CqNVM2xb5IpVKHkY">
@@ -2144,7 +2159,7 @@
                             </div>
                             <div class="mb-3 d-flex align-items-center gap-2 flex-wrap" data-page-node-id="SXAvFJsiTuQPQ7zuvGTZRb">
                                 <div class="d-flex gap-2 flex-shrink-0" data-page-node-id="6M9obzRuYacWDzFYzLeh1Z">
-                                    <button class="btn btn-success" onclick="saveAgnesKey()" data-page-node-id="aalM9U1o9DeoUPiSxnht1N"><i class="bi bi-save" data-page-node-id="Xzqx8LtkTaEVPsF2aSroVD"></i>Save key</button>
+                                    <button class="btn btn-primary" onclick="saveAgnesKey()" data-page-node-id="aalM9U1o9DeoUPiSxnht1N"><i class="bi bi-save" data-page-node-id="Xzqx8LtkTaEVPsF2aSroVD"></i>Save key</button>
                                     <button class="btn btn-outline-primary" id="btn-agnes-test" onclick="testAgnes()" data-page-node-id="nIRoe5YHhrugjAV6NScGjO">
                                         <i class="bi bi-plug" data-page-node-id="mZrCiNAoiHJRcmGjBH7tFI"></i>Test connection</button>
                                 </div>
@@ -2164,7 +2179,7 @@
                     <!-- ====== Tab: General ====== -->
                     <div class="tab-pane fade" id="tab-general" role="tabpanel" aria-labelledby="tab-general-tab">
                         <div class="settings-pane pe-2" style="max-width: 680px;">
-                            <h6 class="mb-3 text-primary fw-bold"><i class="bi bi-palette"></i>Appearance</h6>
+                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-palette"></i></span><div><h6 data-i18n="Appearance">Appearance</h6><p data-i18n="Auto follows your system theme; choose Light or Dark to override.">Auto follows your system theme; choose Light or Dark to override.</p></div></div>
                             <div class="mb-2">
                                 <div class="btn-group" role="group" aria-label="Appearance mode">
                                     <button type="button" class="btn btn-outline-primary theme-opt"
@@ -2184,7 +2199,7 @@
                             </div>
                             <div class="small text-muted mb-4">Takes effect immediately; no restart needed.
                             </div>
-                            <h6 class="mb-3 text-primary fw-bold"><i class="bi bi-arrow-clockwise"></i>Updates</h6>
+                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-arrow-clockwise"></i></span><div><h6 data-i18n="Updates">Updates</h6><p data-i18n="Check GitHub Releases for a newer version on startup.">Check GitHub Releases for a newer version on startup.</p></div></div>
                             <div class="mb-4">
                                 <div class="form-check form-switch">
                                     <input class="form-check-input" type="checkbox" role="switch" id="cfg-auto-check-update"
@@ -2194,7 +2209,7 @@
                                 <div class="form-text" data-i18n="When enabled, Nexus checks GitHub Releases once at startup and marks the top-right button if a newer version is available.">When enabled, Nexus checks GitHub Releases once at startup and marks the top-right button if a newer version is available.</div>
                                 <span class="form-text" id="auto-check-update-msg"></span>
                             </div>
-                            <h6 class="mb-3 text-primary fw-bold"><i class="bi bi-arrows-collapse"></i>Conversation context</h6>
+                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-arrows-collapse"></i></span><div><h6 data-i18n="Conversation context">Conversation context</h6><p data-i18n="Condense older turns automatically when the context window fills up.">Condense older turns automatically when the context window fills up.</p></div></div>
                             <div class="mb-3">
                                 <div class="form-check form-switch">
                                     <input class="form-check-input" type="checkbox" role="switch" id="cfg-auto-compact"
@@ -2229,7 +2244,7 @@
                                     <span class="form-text" id="compact-prefs-msg"></span>
                                 </div>
                             </div>
-                            <h6 class="mb-3 text-primary fw-bold"><i class="bi bi-hdd-network"></i> Network & timeout</h6>
+                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-hdd-network"></i></span><div><h6 data-i18n="Network & timeout">Network & timeout</h6><p data-i18n="Tune request timeouts and retries for slow or unstable connections.">Tune request timeouts and retries for slow or unstable connections.</p></div></div>
                             <div class="mb-3">
                                 <label class="form-label">Global HTTP read/write timeout <span class="text-muted small">(seconds)</span></label>
                                 <div class="input-group" style="max-width: 240px;">
@@ -2253,7 +2268,7 @@
                                 </div>
                             </div>
                             <div class="mb-2 d-flex align-items-center gap-2 flex-wrap">
-                                <button class="btn btn-success" onclick="saveHttpTimeout()"><i class="bi bi-save"></i>Save</button>
+                                <button class="btn btn-primary" onclick="saveHttpTimeout()"><i class="bi bi-save"></i>Save</button>
                                 <button class="btn btn-outline-secondary" onclick="resetHttpTimeout()">Restore default (600 s)</button>
                                 <span class="form-text" id="http-timeout-msg"></span>
                             </div>
@@ -2268,7 +2283,7 @@
                     <!-- ====== Tab: DAX editor ====== -->
                     <div class="tab-pane fade" id="tab-dax-editor" role="tabpanel" aria-labelledby="tab-dax-editor-tab" data-page-node-id="QgRdQQXb8xRJz0cJst8ExO">
                         <div class="settings-pane pe-2" style="max-width: 680px;" data-page-node-id="7Vx8faIIY8o6AUaSthg48M">
-                            <h6 class="mb-3 text-primary fw-bold" data-page-node-id="cKahNnwdWCOeVhdj4MJqwG"><i class="bi bi-type" data-page-node-id="ymkDBFcXoq7JMn48D9P9Jo"></i>DAX editor preferences</h6>
+                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-type"></i></span><div><h6 data-i18n="DAX editor preferences">DAX editor preferences</h6><p data-i18n="Typing and formatting behavior for the DAX editor.">Typing and formatting behavior for the DAX editor.</p></div></div>
                             <div class="form-check form-switch mb-3" data-page-node-id="1xeB9it0T1CXWD42OzVlDq">
                                 <input class="form-check-input" type="checkbox" id="cfg-dax-auto-fullwidth"
                                     checked onchange="onDaxAutoFullwidthChange()" data-page-node-id="3Wv5Vtpivbj0rkIsXcedJL">
@@ -2340,6 +2355,16 @@
                             </div></div>
                         </div>
                     </div>
+
+<div class="tab-pane fade" id="tab-integration" role="tabpanel" aria-labelledby="tab-integration-tab">
+    <div class="settings-pane pe-2" style="max-width: 720px;">
+        <div class="settings-section">
+            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-power"></i></span><div><h6 data-i18n="Power BI External Tools">Power BI External Tools</h6><p data-i18n="Register Nexus so it appears on the Power BI Desktop External Tools ribbon.">Register Nexus so it appears on the Power BI Desktop External Tools ribbon.</p></div></div>
+            <button class="btn btn-primary" onclick="registerPbiExternalTool()" data-i18n="Register in Power BI External Tools">Register in Power BI External Tools</button>
+            <div id="external-tool-msg" class="small text-muted mt-2"></div>
+        </div>
+    </div>
+</div>
 
 <div class="tab-pane fade" id="tab-sync" role="tabpanel" aria-labelledby="tab-sync-tab">
                         <div class="settings-pane pe-2" style="max-width: 760px;">
@@ -2575,6 +2600,25 @@
                         <i class="bi bi-download" data-page-node-id="kGhQSkq8ElojZJlt0Ue51l"></i> Install this version
                     </button>
                     <button class="btn btn-primary" onclick="copyCodeFromPreview()" data-page-node-id="8gALCfT5hS49j3OyHfaRml">Copy</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- GitHub Star Reminder -->
+    <div class="modal fade" id="nexusStarModal" tabindex="-1" aria-labelledby="nexusStarTitle">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="nexusStarTitle" data-i18n="Enjoying Nexus?">Enjoying Nexus?</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p data-i18n="If Nexus has been useful, please give us a star on GitHub — it helps others discover the project.">If Nexus has been useful, please give us a star on GitHub — it helps others discover the project.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" data-i18n="Maybe later">Maybe later</button>
+                    <button type="button" class="btn btn-primary" onclick="nexusOpenStar()"><i class="bi bi-star"></i> <span data-i18n="Star on GitHub">Star on GitHub</span></button>
                 </div>
             </div>
         </div>
@@ -2952,7 +2996,7 @@
     <script src="js/field_params.js?v=1.0"></script>
     <script src="js/query_builder.js"></script>
     <script src="js/store.js?v=1.4"></script>
-    <script src="js/chat.js?v=7.10"></script>
+    <script src="js/chat.js?v=7.11"></script>
     <script src="js/html_workspace.js"></script>
     <script src="js/dashboard.js?v=8.1"></script>
         <!-- Sync and backup settings page -->

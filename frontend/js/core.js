@@ -213,20 +213,25 @@ function syncPageTabs(pageEl) {
 
 /** 手动注册 Power BI 外部工具入口（安装器/启动时已自动注册，这里用于修复权限或换目录后的情况）。 */
 async function registerPbiExternalTool() {
+    const tr = (key) => (window.nexusT ? window.nexusT(key) : key);
     if (!window.appBridge || !window.appBridge.api || typeof window.appBridge.api.register_pbitool !== 'function') {
-        if (typeof showNexusToast === 'function') showNexusToast('Backend API unavailable');
+        window.nexusToast(tr('Backend API unavailable'));
         return;
     }
     try {
         const res = await appBridge.api.register_pbitool();
         if (!res || !res.success) throw new Error((res && res.msg) || 'Registration failed');
-        if (typeof showNexusToast === 'function') {
-            showNexusToast(res.updated
-                ? 'Nexus registered in Power BI External Tools. Restart Power BI Desktop if the ribbon does not refresh.'
-                : 'Nexus is already registered in Power BI External Tools.');
-        }
+        const msg = res.updated
+            ? tr('Nexus registered in Power BI External Tools. Restart Power BI Desktop if the ribbon does not refresh.')
+            : tr('Nexus is already registered in Power BI External Tools.');
+        window.nexusToast(msg);
+        const out = document.getElementById('external-tool-msg');
+        if (out) { out.textContent = msg; out.className = 'small text-success'; }
     } catch (e) {
-        if (typeof showNexusToast === 'function') showNexusToast('Registration failed: ' + (e.message || e));
+        const msg = tr('Registration failed') + ': ' + (e.message || e);
+        window.nexusToast(msg);
+        const out = document.getElementById('external-tool-msg');
+        if (out) { out.textContent = msg; out.className = 'small text-danger'; }
     }
 }
 
@@ -259,42 +264,57 @@ async function scanPorts(isAutoInit = false) {
 async function connectPBI() {
     const selectEl = document.getElementById('port-select');
     const p = selectEl.value;
-    if(!p) return alert('No Power BI port found');
-    
+    if (!p) return window.nexusAlert('No Power BI port found', 'Connect');
     // 获取下拉框文本并去掉端口号，得到纯净的文件名
     const optionText = selectEl.options[selectEl.selectedIndex].text;
     const pbiName = optionText.replace(/\s*\(\d+\)$/, '').trim();
-    
-    document.getElementById('btn-conn').innerText = '...';
-    document.getElementById('btn-conn').disabled = true;
-    
+    const btn = document.getElementById('btn-conn');
+    btn.innerText = '...';
+    btn.disabled = true;
+    // 下拉框行内提示：检查中 / 已连接 / 失败
+    selectEl.classList.remove('is-valid', 'is-invalid');
     const r = await appBridge.api.connect_pbi(p);
-    
-    document.getElementById('btn-conn').innerText = 'Connect';
-    document.getElementById('btn-conn').disabled = false;
-    
-    const st = document.getElementById('conn-status');
+    btn.innerText = 'Connect';
+    btn.disabled = false;
     if (r.success) {
-        // 用提取到的文件名替代原本后端的 UUID
-        st.innerText = "● Connected: " + pbiName;
-        st.className = "d-block mt-2 text-success fw-bold";
-        // 保存到全局变量，供聊天标题使用
+        selectEl.classList.add('is-valid');
+        selectEl.title = 'Connected: ' + pbiName;
         window.currentConnectedPbiName = pbiName;
-        // 同步给后端：后端 AI 生成会话标题时用此友好名，而非 TOM 的 GUID
+        window.nexusToast('Connected: ' + pbiName);
         try { await appBridge.api.set_current_pbi_name(pbiName); } catch (e) {}
     } else {
-        st.innerText = "● " + r.msg;
-        st.className = "d-block mt-2 text-danger";
+        selectEl.classList.add('is-invalid');
+        selectEl.title = '';
         window.currentConnectedPbiName = null;
+        window.nexusAlert(r.msg || 'Connect failed', 'Connect failed');
     }
-    
-    if (r.success && typeof initModelView === 'function') {
-        initModelView(); 
-    }
-    // 连接成功后清空 @ 提及的模型缓存，下次 @ 立即拉取最新结构
-    // （避免连接前触发过 @ 而残留的空缓存导致持续显示「未加载模型结构」）
+    if (r.success && typeof initModelView === 'function') initModelView();
     try { nexusMentionItems = null; nexusMentionCacheAt = 0; } catch (e) {}
 }
+
+/** 托盘菜单 / 单实例激活：前端页面导航与运行状态弹窗。 */
+window.nexusShowStatus = async function () {
+    const select = document.getElementById('port-select');
+    const model = window.currentConnectedPbiName || (select && select.selectedIndex >= 0
+        ? select.options[select.selectedIndex].text.replace(/\s*\(\d+\)$/, '').trim() : '-');
+    let mcp = 'unknown';
+    try {
+        if (typeof nexusMcpExePath === 'function') {
+            const path = await nexusMcpExePath();
+            if (path) {
+                const r = await appBridge.api.dotnet_status();
+                mcp = r && r.available === true ? 'ready (' + path + ')' : 'runtime unavailable (' + path + ')';
+            }
+        }
+    } catch (e) { mcp = 'unavailable'; }
+    const msg = [
+        'Nexus ' + (document.documentElement.getAttribute('data-version') || ''),
+        '',
+        'Power BI: ' + model,
+        'MCP: ' + mcp,
+    ].join(String.fromCharCode(10));
+    window.nexusAlert(msg, 'Nexus status');
+};
 
 // 全局缓存供应商元数据（下拉框、备注、显隐逻辑使用）
 let PROVIDERS = [];

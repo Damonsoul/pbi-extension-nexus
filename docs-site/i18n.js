@@ -204,6 +204,26 @@
   pair('doc.short6', 'Send chat message', '发送消息');
   pair('doc.short7', '@ reference / command palette', '@ 引用 / 命令面板');
 
+
+  pair('doc.shot.get.zh', 'Getting started: connection status on the port row', '入门：端口下拉框上的连接状态提示');
+  pair('doc.shot.get.en', 'Getting started: connection status on the port row (English UI)', '入门：端口下拉框上的连接状态提示（英文界面）');
+  pair('doc.shot.dax.zh', 'DAX autocomplete: function signatures and parameter hints', 'DAX 补全：函数签名与参数提示');
+  pair('doc.shot.dax.en', 'DAX autocomplete: function signatures and parameter hints (English UI)', 'DAX 补全：函数签名与参数提示（英文界面）');
+  pair('doc.shot.overview', 'Screenshots follow the selected interface language. Use the language switch in the top-right corner.', '截图随所选界面语言显示，可使用右上角按钮切换中英文。');
+  pair('doc.shot.model', 'Model view: structure tree, property panel and modeling shortcuts', '模型视图：结构树、属性面板与建模入口');
+  pair('doc.shot.dax', 'DAX autocomplete: function signatures and parameter hints', 'DAX 补全：函数签名与参数提示');
+  pair('doc.shot.query', 'Query builder: visual filters, generated DAX and live results', '查询构建器：可视化筛选、生成的 DAX 与实时结果');
+  pair('doc.shot.ref', 'DAX function reference: categories, descriptions and copyable examples', 'DAX 函数速查：分类、说明与可复制示例');
+  pair('doc.shot.lib', 'Function marketplace: online packages, metadata and batch install', '函数市场：在线包、元数据与批量安装');
+  pair('doc.shot.ai', 'AI assistant: natural-language request, preview and tool approval', 'AI 智能对话：自然语言需求、预览与工具审批');
+  pair('doc.shot.report', 'HTML report: saved locally with a clickable link in chat history', 'HTML 报告：保存到本地，聊天记录中保留可点击链接');
+  pair('doc.shot.pbip', 'PBIP / TMDL: offline project and measure editing', 'PBIP / TMDL：离线项目与度量值编辑');
+  pair('doc.shot.tools', 'Modeling utilities: batch results for field parameters, date tables and time intelligence', '建模工具：字段参数、日期表与时间智能的批量结果');
+  pair('doc.shot.mcp', 'MCP server: client configuration and ready status', 'MCP 服务器：客户端配置与就绪状态');
+  pair('doc.shot.settings', 'Settings: appearance, language, updates, privacy and self-check', '设置页：外观、语言、更新、隐私与自检');
+  pair('doc.shot.keys', 'Keyboard shortcuts for editing and chat', '编辑与对话的快捷键');
+  pair('doc.report.t', 'HTML reports', 'HTML 报告');
+  pair('doc.report.d', 'AI chat can generate HTML reports and save them locally. Chat history keeps a clickable link that opens the report in the system browser without reloading the app.', '智能对话可以生成 HTML 报告并保存到本地文件夹。聊天记录里保留可点击链接，点击后用系统默认浏览器打开，不会重载应用窗口。');
   function currentLang() {
     try { return localStorage.getItem(KEY) === 'en' ? 'en' : 'zh'; }
     catch (e) { return 'zh'; }

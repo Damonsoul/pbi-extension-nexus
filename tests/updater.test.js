@@ -67,9 +67,10 @@ function harness(options = {}) {
     documentElement: { lang: options.zh ? 'zh' : 'en' },
     addEventListener() {},
     getElementById: (id) => elements[id] || null,
-    createElement: () => ({ textContent: '', className: '', appendChild() {} }),
+    body: { appendChild(c) { if (!elements[c.id]) elements[c.id] = c; } },
+    createElement: () => ({ id: '', textContent: '', className: '', classList: { add() {}, remove() {} }, appendChild() {} }),
   };
-  const ctx = { window: w, document: d, console, Promise, setTimeout: w.setTimeout, String, Object, Array };
+  const ctx = { window: w, document: d, console, Promise, setTimeout: w.setTimeout, clearTimeout: () => {}, String, Object, Array };
   vm.createContext(ctx);
   vm.runInContext(code, ctx);
   return { w, d, elements, calls, mk, api, modal };
@@ -92,13 +93,15 @@ test('右上角按钮手动检查：有新版本时展示发布说明并弹出�
   assert.strictEqual(h.calls.alerts.length, 0);
 });
 
-test('手动检查已是最新版本时弹出可复制提示', async () => {
+test('手动检查已是最新版本时只在中间浮动提示', async () => {
   const h = harness();
   h.mk('nexus-update-status');
   await h.w.nexusCheckUpdate(true);
   assert.strictEqual(h.modal.shown, 0);
-  assert.strictEqual(h.calls.alerts.length, 1);
-  assert.match(h.calls.alerts[0][0], /2\.1\.1/);
+  assert.strictEqual(h.calls.alerts.length, 0);
+  const toast = h.elements['nexus-center-toast'];
+  assert.ok(toast, '应存在居中浮动提示');
+  assert.match(toast.textContent, /2\.1\.1/);
 });
 
 test('启动自动检查有新版本时只亮点，不弹窗', async () => {

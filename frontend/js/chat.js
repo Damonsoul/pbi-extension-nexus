@@ -1447,15 +1447,10 @@ function generateSessionTitle() {
     if (window.currentConnectedPbiName) {
         pbiName = window.currentConnectedPbiName;
     } else {
-        const statusText = document.getElementById('conn-status')?.innerText;
-        if (statusText && statusText.includes("Connected")) {
-            const selectEl = document.getElementById('port-select');
-            if (selectEl && selectEl.selectedIndex >= 0) {
-                const optionText = selectEl.options[selectEl.selectedIndex].text;
-                pbiName = optionText.replace(/\s*\(\d+\)$/, '').trim();
-            } else {
-                pbiName = "Model connected";
-            }
+        const selectEl = document.getElementById('port-select');
+        if (selectEl && selectEl.selectedIndex >= 0 && selectEl.classList.contains('is-valid')) {
+            const optionText = selectEl.options[selectEl.selectedIndex].text;
+            pbiName = optionText.replace(/\s*\(\d+\)$/, '').trim();
         }
     }
 
@@ -1667,6 +1662,7 @@ function showNexusToast(msg) {
     clearTimeout(window._nexusToastTimer);
     window._nexusToastTimer = setTimeout(function () { t.classList.remove('show'); }, 2200);
 }
+window.nexusToast = showNexusToast;
 
 /** 人类可读的文件大小 */
 function formatFileSize(bytes) {
@@ -3014,6 +3010,28 @@ function nexusOpenFile(path) {
     }
 }
 window.nexusOpenFile = nexusOpenFile;
+
+/** Open a generated report in the system browser (never reload the webview). */
+function nexusOpenReport(path) {
+    if (!path) return;
+    var api = window.appBridge && window.appBridge.api;
+    if (!api) return;
+    if (typeof api.open_file === 'function') {
+        api.open_file(path).then(function (r) {
+            if (r && r.success === false && typeof window.nexusToast === 'function') {
+                window.nexusToast(r.msg || 'Could not open the report');
+            }
+        }).catch(function (err) {
+            if (typeof window.nexusAlert === 'function') window.nexusAlert(String(err), 'Open report');
+        });
+    } else if (typeof api.open_external_url === 'function') {
+        var url = 'file:///' + String(path).replace(/\\/g, '/');
+        api.open_external_url(url).catch(function (err) {
+            if (typeof window.nexusAlert === 'function') window.nexusAlert(String(err), 'Open report');
+        });
+    }
+}
+window.nexusOpenReport = nexusOpenReport;
 
 /** 把一条消息元素内的文件路径文本节点替换为可点击链接 */
 function _linkifyTextNode(textNode) {
