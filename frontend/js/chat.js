@@ -3011,6 +3011,28 @@ function nexusOpenFile(path) {
 }
 window.nexusOpenFile = nexusOpenFile;
 
+/** Open a generated report in the system browser (never reload the webview). */
+function nexusOpenReport(path) {
+    if (!path) return;
+    var api = window.appBridge && window.appBridge.api;
+    if (!api) return;
+    if (typeof api.open_file === 'function') {
+        api.open_file(path).then(function (r) {
+            if (r && r.success === false && typeof window.nexusToast === 'function') {
+                window.nexusToast(r.msg || 'Could not open the report');
+            }
+        }).catch(function (err) {
+            if (typeof window.nexusAlert === 'function') window.nexusAlert(String(err), 'Open report');
+        });
+    } else if (typeof api.open_external_url === 'function') {
+        var url = 'file:///' + String(path).replace(/\\/g, '/');
+        api.open_external_url(url).catch(function (err) {
+            if (typeof window.nexusAlert === 'function') window.nexusAlert(String(err), 'Open report');
+        });
+    }
+}
+window.nexusOpenReport = nexusOpenReport;
+
 /** 把一条消息元素内的文件路径文本节点替换为可点击链接 */
 function _linkifyTextNode(textNode) {
     var text = textNode.nodeValue;

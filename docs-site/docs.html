@@ -40,6 +40,7 @@
     <a href="#s-ref" data-i18n="doc.ref.t">DAX 函数速查</a>
     <a href="#s-lib" data-i18n="doc.lib.t">函数市场</a>
     <a href="#s-ai" data-i18n="doc.ai.t">AI 智能对话</a>
+    <a href="#s-report" data-i18n="doc.report.t">HTML 报告</a>
     <a href="#s-pbip" data-i18n="doc.pbip.t">PBIP / TMDL 离线编辑</a>
     <a href="#s-tools" data-i18n="doc.tools.t">建模工具集</a>
     <a href="#s-mcp" data-i18n="doc.mcp.t">MCP 服务器</a>
@@ -48,24 +49,118 @@
   </aside>
 
   <main class="doc-body">
-    <div class="doc-block rv" id="s-get"><h2 data-i18n="doc.get.t">入门与连接</h2><p data-i18n="doc.get.d">运行 Windows 安装包后，Nexus 会注册为 Power BI Desktop 外部工具。在 Desktop 打开 pbix 即自动连接本地模型；也可打开 PBIP 目录离线编辑。连接失败时用设置里的自检，它会给出可复制的诊断详情。</p></div>
+    <div class="doc-notice rv" data-i18n="doc.shot.overview">截图随所选界面语言显示，可使用右上角按钮切换中英文。</div>
+
+    <div class="doc-block rv" id="s-get">
+      <h2 data-i18n="doc.get.t">入门与连接</h2>
+      <p data-i18n="doc.get.d">运行 Windows 安装包后，Nexus 会注册为 Power BI Desktop 外部工具。在 Desktop 打开 pbix 即自动连接本地模型；也可打开 PBIP 目录离线编辑。连接失败时用设置里的自检，它会给出可复制的诊断详情。</p>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/getting-started-zh.png" alt="Getting started in Chinese"><figcaption>入门：端口下拉框上的连接状态提示（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/getting-started-en.png" alt="Getting started in English"><figcaption>Getting started: connection status on the port row (English UI)</figcaption></figure>
+      </div>
+    </div>
+
     <div class="doc-block rv" id="s-model">
       <h2 data-i18n="doc.model.t">模型视图</h2>
       <p data-i18n="doc.model.d">树形结构展示表与度量值，支持搜索和右键菜单；属性面板显示 DAX、显示文件夹、格式字符串与依赖。把度量值拖到文件夹标题可移动；拖到 DAX 编辑器或查询构建器可插入引用。</p>
-      <figure class="doc-shot"><img src="screens/model-view.png" alt="Nexus model view"><figcaption data-i18n="doc.shot.model">模型视图：结构树、属性面板与建模入口</figcaption></figure>
-      <div class="doc-note">Tip: the model tree supports F2 rename, Ctrl+C copy and Delete — see the shortcut table below.</div>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/model-view-zh.png" alt="Model view in Chinese"><figcaption>模型视图：结构树、属性面板与建模入口（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/model-view-en.png" alt="Model view in English"><figcaption>Model view: structure tree, property panel and modeling shortcuts (English UI)</figcaption></figure>
+      </div>
     </div>
-    <div class="doc-block rv" id="s-dax"><h2 data-i18n="doc.dax.t">DAX 编辑器与查询构建器</h2><p data-i18n="doc.dax.d">编辑器支持补全、高亮、格式化与查找替换。查询构建器可可视化拼 DAX，用 Ctrl+Enter 执行验证后再保存。</p></div>
-    <div class="doc-block rv" id="s-ref"><h2 data-i18n="doc.ref.t">DAX 函数速查</h2><p data-i18n="doc.ref.d">508 个函数带描述与示例，可按分类或名称筛选。示例与描述跟随界面语言 —— 切到英文后全部显示为英文。示例可一键复制到编辑器。</p><figure class="doc-shot"><img src="screens/dax-reference.png" alt="Nexus DAX function reference"><figcaption data-i18n="doc.shot.ref">DAX 函数速查：分类、说明与可复制示例</figcaption></figure></div>
-    <div class="doc-block rv" id="s-lib"><h2 data-i18n="doc.lib.t">函数市场</h2><p data-i18n="doc.lib.d">在线库可浏览并安装社区包；本地库管理自己的函数。支持导入导出 .daxlib、编辑包元数据，以及把模型度量值封装为带文档的可复用函数。</p><figure class="doc-shot"><img src="screens/function-market.png" alt="Nexus function marketplace"><figcaption data-i18n="doc.shot.lib">函数市场：在线包、元数据与批量安装</figcaption></figure></div>
-    <div class="doc-block rv" id="s-ai"><h2 data-i18n="doc.ai.t">AI 智能对话</h2><p data-i18n="doc.ai.d">用自然语言描述修改需求。输入 @ 引用表、度量值或库函数；输入 / 打开命令面板。每次写操作都会预览并等待审批，可记住工具选择。顶部显示上下文占用，接近上限会自动压缩。</p></div>
-    <div class="doc-block rv" id="s-pbip"><h2 data-i18n="doc.pbip.t">PBIP / TMDL 离线编辑</h2><p data-i18n="doc.pbip.d">指定 PBIP 项目目录即可在不启动 Desktop 的情况下编辑 TMDL。同步备份可在多设备间保留配置、会话与项目副本。</p></div>
-    <div class="doc-block rv" id="s-tools"><h2 data-i18n="doc.tools.t">建模工具集</h2><p data-i18n="doc.tools.d">在模型视图一键生成字段参数表、日期表、时间智能度量值变体与节假日表。另提供批量格式化、重命名规则与关系血缘。</p></div>
-    <div class="doc-block rv" id="s-mcp"><h2 data-i18n="doc.mcp.t">MCP 服务器</h2><p data-i18n="doc.mcp.d">Nexus 内置 Model Context Protocol 服务器，外部 AI 客户端（如 Claude）可通过标准工具集查看和修改已连接的语义模型。</p></div>
-    <div class="doc-block rv" id="s-settings"><h2 data-i18n="doc.settings.t">设置与隐私</h2><p data-i18n="doc.settings.d">设置页包含外观（自动/白天/夜间）、网络超时、模型与密钥、对话上下文阈值和自检。模型数据、配置与会话全部本地存储；仅 AI 对话、函数市场与更新检查联网。采用 PolyForm Noncommercial 许可 —— 非商业用途免费。</p></div>
+
+    <div class="doc-block rv" id="s-dax">
+      <h2 data-i18n="doc.dax.t">DAX 编辑器与查询构建器</h2>
+      <p data-i18n="doc.dax.d">编辑器支持补全、高亮、格式化与查找替换。查询构建器可可视化拼 DAX，用 Ctrl+Enter 执行验证后再保存。</p>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/dax-autocomplete-zh.png" alt="DAX autocomplete in Chinese"><figcaption>DAX 补全：函数签名与参数提示（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/dax-autocomplete-en.png" alt="DAX autocomplete in English"><figcaption>DAX autocomplete: function signatures and parameter hints (English UI)</figcaption></figure>
+      </div>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/dax-query-zh.png" alt="DAX query builder in Chinese"><figcaption>查询构建器：筛选、生成 DAX 与实时结果（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/dax-query-en.png" alt="DAX query builder in English"><figcaption>Query builder: filters, generated DAX and live results (English UI)</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="doc-block rv" id="s-ref">
+      <h2 data-i18n="doc.ref.t">DAX 函数速查</h2>
+      <p data-i18n="doc.ref.d">508 个函数带描述与示例，可按分类或名称筛选。示例与描述跟随界面语言 —— 切到英文后全部显示为英文。示例可一键复制到编辑器。</p>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/dax-reference-zh.png" alt="DAX function reference in Chinese"><figcaption>DAX 函数速查：分类、说明与可复制示例（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/dax-reference-en.png" alt="DAX function reference in English"><figcaption>DAX function reference: categories, descriptions and copyable examples (English UI)</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="doc-block rv" id="s-lib">
+      <h2 data-i18n="doc.lib.t">函数市场</h2>
+      <p data-i18n="doc.lib.d">在线库可浏览并安装社区包；本地库管理自己的函数。支持导入导出 .daxlib、编辑包元数据，以及把模型度量值封装为带文档的可复用函数。</p>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/function-market-zh.png" alt="Function marketplace in Chinese"><figcaption>函数市场：在线包、元数据与批量安装（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/function-market-en.png" alt="Function marketplace in English"><figcaption>Function marketplace: online packages, metadata and batch install (English UI)</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="doc-block rv" id="s-ai">
+      <h2 data-i18n="doc.ai.t">AI 智能对话</h2>
+      <p data-i18n="doc.ai.d">用自然语言描述修改需求。输入 @ 引用表、度量值或库函数；输入 / 打开命令面板。每次写操作都会预览并等待审批，可记住工具选择。顶部显示上下文占用，接近上限会自动压缩。</p>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/ai-chat-zh.png" alt="AI assistant in Chinese"><figcaption>AI 智能对话：需求、预览与工具审批（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/ai-chat-en.png" alt="AI assistant in English"><figcaption>AI assistant: request, preview and tool approval (English UI)</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="doc-block rv" id="s-report">
+      <h2 data-i18n="doc.report.t">HTML 报告</h2>
+      <p data-i18n="doc.report.d">智能对话可以生成 HTML 报告并保存到本地文件夹。聊天记录里保留可点击链接，点击后用系统默认浏览器打开，不会重载应用窗口。</p>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/html-report-zh.png" alt="HTML report in Chinese"><figcaption>HTML 报告：本地保存与聊天链接（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/html-report-en.png" alt="HTML report in English"><figcaption>HTML report: local save and chat link (English UI)</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="doc-block rv" id="s-pbip">
+      <h2 data-i18n="doc.pbip.t">PBIP / TMDL 离线编辑</h2>
+      <p data-i18n="doc.pbip.d">指定 PBIP 项目目录即可在不启动 Desktop 的情况下编辑 TMDL。同步备份可在多设备间保留配置、会话与项目副本。</p>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/pbip-zh.png" alt="PBIP editing in Chinese"><figcaption>PBIP / TMDL：离线项目与度量值编辑（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/pbip-en.png" alt="PBIP editing in English"><figcaption>PBIP / TMDL: offline project and measure editing (English UI)</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="doc-block rv" id="s-tools">
+      <h2 data-i18n="doc.tools.t">建模工具集</h2>
+      <p data-i18n="doc.tools.d">在模型视图一键生成字段参数表、日期表、时间智能度量值变体与节假日表。另提供批量格式化、重命名规则与关系血缘。</p>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/modeling-tools-zh.png" alt="Modeling utilities in Chinese"><figcaption>建模工具：批量生成结果（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/modeling-tools-en.png" alt="Modeling utilities in English"><figcaption>Modeling utilities: batch generation results (English UI)</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="doc-block rv" id="s-mcp">
+      <h2 data-i18n="doc.mcp.t">MCP 服务器</h2>
+      <p data-i18n="doc.mcp.d">Nexus 内置 Model Context Protocol 服务器，外部 AI 客户端（如 Claude）可通过标准工具集查看和修改已连接的语义模型。</p>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/mcp-zh.png" alt="MCP server in Chinese"><figcaption>MCP 服务器：客户端配置与就绪状态（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/mcp-en.png" alt="MCP server in English"><figcaption>MCP server: client configuration and ready status (English UI)</figcaption></figure>
+      </div>
+    </div>
+
+    <div class="doc-block rv" id="s-settings">
+      <h2 data-i18n="doc.settings.t">设置与隐私</h2>
+      <p data-i18n="doc.settings.d">设置页包含外观（自动/白天/夜间）、网络超时、模型与密钥、对话上下文阈值和自检。模型数据、配置与会话全部本地存储；仅 AI 对话、函数市场与更新检查联网。采用 PolyForm Noncommercial 许可 —— 非商业用途免费。</p>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/settings-zh.png" alt="Settings in Chinese"><figcaption>设置页：外观、语言、更新与自检（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/settings-en.png" alt="Settings in English"><figcaption>Settings: appearance, language, updates and self-check (English UI)</figcaption></figure>
+      </div>
+    </div>
+
     <div class="doc-block rv" id="s-keys">
       <h2 data-i18n="doc.keys.t">快捷键</h2>
       <p data-i18n="doc.keys.d">常用快捷键速查：</p>
+      <div class="shot-pair">
+        <figure class="doc-shot"><img src="screens/shortcuts-zh.png" alt="Keyboard shortcuts in Chinese"><figcaption>编辑与对话的快捷键（中文界面）</figcaption></figure>
+        <figure class="doc-shot"><img src="screens/shortcuts-en.png" alt="Keyboard shortcuts in English"><figcaption>Keyboard shortcuts for editing and chat (English UI)</figcaption></figure>
+      </div>
       <table style="width:100%;border-collapse:collapse;margin-top:14px;font-size:.92rem">
         <tr style="border-bottom:1px solid var(--line)"><td style="padding:9px 0;color:var(--sub)"><span data-i18n="doc.short1">新增度量值（模型视图）</span></td><td style="padding:9px 0;text-align:right"><span class="kbd">Alt</span>+<span class="kbd">1</span></td></tr>
         <tr style="border-bottom:1px solid var(--line)"><td style="padding:9px 0;color:var(--sub)"><span data-i18n="doc.short2">保存正在编辑的度量值</span></td><td style="padding:9px 0;text-align:right"><span class="kbd">Ctrl</span>+<span class="kbd">S</span></td></tr>
@@ -90,7 +185,6 @@
 <script>
 NexusPagesI18n.init('_docTitle');
 (function () {
-  // doc-note 是英文静态提示，切换语言时同步（非词条的元素不破坏布局）
   var note = document.querySelector('.doc-note');
   var zh = '提示：模型树支持 F2 重命名、Ctrl+C 复制与 Delete 删除 —— 见下方快捷键表。';
   var en = 'Tip: the model tree supports F2 rename, Ctrl+C copy and Delete — see the shortcut table below.';

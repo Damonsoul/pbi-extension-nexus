@@ -81,17 +81,25 @@ pub fn display_for_tool(name: &str, content: &str) -> (String, String, String) {
             "save_report" => {
                 if payload.get("success").and_then(Value::as_bool) == Some(true) {
                     let path = payload.get("path").and_then(Value::as_str).unwrap_or("");
+                    let title = payload
+                        .get("title")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Report");
                     let message = payload
                         .get("message")
                         .and_then(Value::as_str)
                         .unwrap_or("Report saved");
+                    // file:/// in a webview navigates the whole app to tauri.localhost.
+                    // Render a button handled in JS -> tauri_plugin_opener (system browser).
+                    let path_json = serde_json::to_string(path).unwrap_or_else(|_| "\"\"".into());
+                    let title_json =
+                        serde_json::to_string(title).unwrap_or_else(|_| "\"Report\"".into());
                     let md = format!(
-                        "{}
-
-[📄 Open report](file:///{}?t={})",
+                        "{}\n\n<a class=\"nexus-report-open\" href=\"#\" data-report-path={} data-report-title={}>📄 {}</a>",
                         message,
-                        path.replace(char::from(92), "/"),
-                        payload.get("title").and_then(Value::as_str).unwrap_or("")
+                        path_json,
+                        title_json,
+                        html_escape(title)
                     );
                     return (md, "markdown".into(), "Report saved".into());
                 }
@@ -533,6 +541,21 @@ mod tests {
         let (value, kind, _) = display_for_tool("get_model_schema", &payload.to_string());
         assert_eq!(kind, "html");
         assert!(value.contains("flowchart LR"));
+    }
+
+    #[test]
+    fn save_report_displays_system_browser_button() {
+        let payload = json!({
+            "success": true,
+            "path": "C:\\Users\\me\\report.html",
+            "title": "2024 Sales",
+            "message": "Report saved"
+        });
+        let (value, kind, _) = display_for_tool("save_report", &payload.to_string());
+        assert_eq!(kind, "markdown");
+        assert!(value.contains("nexus-report-open"));
+        assert!(value.contains("data-report-path=\"C:\\\\Users\\\\me\\\\report.html\""));
+        assert!(!value.contains("file:///"));
     }
 
     #[test]

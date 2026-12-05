@@ -80,7 +80,7 @@
     <!-- Shinychat JS (loaded as module) -->
     <script type="module" src="www/shinychat.07.zh.js"></script>
     <!-- Chat bridge layer -->
-    <script src="js/chat_bridge.js?v=1.1"></script>
+    <script src="js/chat_bridge.js?v=1.2"></script>
 
     <style>
         /* shinychat 容器占满可用空间 */
@@ -322,6 +322,21 @@
         .nexus-file-link:hover {
             color: #0a58ca;
         }
+
+        /* 工具结果里的 HTML 报告按钮：系统浏览器打开，不在 webview 内跳转 */
+        .nexus-report-open {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 8px;
+            color: #0d6efd;
+            border: 1px solid currentColor;
+            font-weight: 600;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .nexus-report-open:hover { text-decoration: underline; }
     </style>
 </head>
 
@@ -2981,7 +2996,7 @@
     <script src="js/field_params.js?v=1.0"></script>
     <script src="js/query_builder.js"></script>
     <script src="js/store.js?v=1.4"></script>
-    <script src="js/chat.js?v=7.10"></script>
+    <script src="js/chat.js?v=7.11"></script>
     <script src="js/html_workspace.js"></script>
     <script src="js/dashboard.js?v=8.1"></script>
         <!-- Sync and backup settings page -->

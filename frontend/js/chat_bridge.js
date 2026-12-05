@@ -367,7 +367,28 @@
         sendSiblings: sendSiblings
     };
 
-    // ---- 聊天记录中的本地报告链接：用系统默认程序打开 ----
+    // ---- Tool-result report links: open in the system browser, not in the webview ----
+    document.addEventListener('click', function (e) {
+        var a = e.target && e.target.closest ? e.target.closest('a.nexus-report-open, a[data-report-path]') : null;
+        if (!a) return;
+        e.preventDefault();
+        var path = a.getAttribute('data-report-path') || '';
+        if (!path) {
+            var raw = a.getAttribute('href') || '';
+            try {
+                var u = new URL(raw);
+                path = decodeURIComponent(u.pathname.replace(/^\/(?=[A-Za-z]:)/, ''));
+            } catch (err) {}
+        }
+        if (!path) return;
+        if (window.nexusOpenReport) {
+            window.nexusOpenReport(path);
+        } else if (window.appBridge && window.appBridge.api && window.appBridge.api.open_file) {
+            window.appBridge.api.open_file(path);
+        }
+    }, true);
+
+    // ---- Chat history / generated report links: use the system default app ----
     document.addEventListener('click', function (e) {
         var a = e.target && e.target.closest ? e.target.closest('a[href^="file:///"]') : null;
         if (!a) return;
