@@ -35,6 +35,7 @@ function harness(options = {}) {
         },
         setAttribute(k, v) { elements[id].attrs[k] = v; },
         getAttribute(k) { return elements[id].attrs[k] || null; },
+        innerHTML: '',
       };
     }
     return elements[id];
@@ -57,6 +58,8 @@ function harness(options = {}) {
   };
   const w = {
     appBridge: { api },
+    // marked mock：把换行换成 <br> 并包一层 <p>，足以验证走的是 Markdown 渲染路径。
+    marked: { parse: (s) => '<p>' + String(s).replace(/\n/g, '<br>') + '</p>' },
     nexusT: (s) => options.zh ? ({ 'Check for updates': '检查更新', 'Update available': '有可用更新', 'Up to date': '已是最新版本' }[s] || s) : s,
     nexusAlert: (message, title) => calls.alerts.push([message, title]),
     bootstrap: { Modal: { getOrCreateInstance: () => modal } },
@@ -68,7 +71,24 @@ function harness(options = {}) {
     addEventListener() {},
     getElementById: (id) => elements[id] || null,
     body: { appendChild(c) { if (!elements[c.id]) elements[c.id] = c; } },
-    createElement: () => ({ id: '', textContent: '', className: '', classList: { add() {}, remove() {} }, appendChild() {} }),
+    createElement: () => {
+      const node = {
+        id: '', textContent: '', className: '',
+        _html: '',
+        classList: { add() {}, remove() {} },
+        appendChild() {},
+        querySelectorAll: () => [],
+        attributes: [],
+        removeAttribute() {},
+        remove() {},
+      };
+      Object.defineProperty(node, 'innerHTML', {
+        get() { return this._html; },
+        set(v) { this._html = v; },
+        configurable: true,
+      });
+      return node;
+    },
   };
   const ctx = { window: w, document: d, console, Promise, setTimeout: w.setTimeout, clearTimeout: () => {}, String, Object, Array };
   vm.createContext(ctx);
@@ -86,7 +106,9 @@ test('右上角按钮手动检查：有新版本时展示发布说明并弹出�
   assert.strictEqual(h.calls.check.length, 1);
   assert.ok(h.elements['tb-update'].classList.contains('has-update'));
   assert.ok(!h.elements['tb-update-dot'].classList.contains('d-none'));
-  assert.strictEqual(h.elements['nexus-update-modal-notes'].value, '## v2.2.0\n- faster');
+  // 更新说明改为 Markdown 渲染：notes 节点是 div，内容走 innerHTML（经 sanitize）。
+  assert.match(h.elements['nexus-update-modal-notes'].innerHTML, /v2\.2\.0/);
+  assert.match(h.elements['nexus-update-modal-notes'].innerHTML, /faster/);
   assert.match(h.elements['nexus-update-modal-summary'].innerHTML, /2\.2\.0/);
   assert.match(h.elements['nexus-update-modal-link'].innerHTML, /github\.com/);
   assert.strictEqual(h.modal.shown, 1);
