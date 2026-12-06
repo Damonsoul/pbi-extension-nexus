@@ -22,21 +22,46 @@ fn save_cache(name: &str, data: &Value) {
 }
 
 /// 通用 JSON 拉取：成功写缓存；失败读缓存；再失败返回 default。
+///
+/// 必须检查 HTTP 状态码：CDN/静态站点的 404 响应体往往也是合法 JSON，
+/// 直接 `resp.json()` 会把错误对象当成内容写进缓存，之后一直显示错误数据。
 pub async fn fetch_json(
     client: &reqwest::Client,
     url: &str,
     cache_name: &str,
     default: Value,
 ) -> Value {
-    match client.get(url).send().await {
-        Ok(resp) => match resp.json::<Value>().await {
-            Ok(data) => {
-                save_cache(cache_name, &data);
-                return data;
+    let fetched = match client.get(url).send().await {
+        Ok(resp) => {
+            let status = resp.status();
+            if !status.is_success() {
+                crate::core::logging::warn(
+                    "remote",
+                    &format!("{cache_name}: HTTP {status} <- {url}"),
+                );
+                None
+            } else {
+                match resp.json::<Value>().await {
+                    Ok(data) => Some(data),
+                    Err(e) => {
+                        crate::core::logging::warn(
+                            "remote",
+                            &format!("{cache_name}: 响应不是合法 JSON ({e}) <- {url}"),
+                        );
+                        None
+                    }
+                }
             }
-            Err(_) => {}
-        },
-        Err(_) => {}
+        }
+        Err(e) => {
+            crate::core::logging::warn("remote", &format!("{cache_name}: 请求失败 ({e}) <- {url}"));
+            None
+        }
+    };
+
+    if let Some(data) = fetched {
+        save_cache(cache_name, &data);
+        return data;
     }
     load_cache(cache_name).unwrap_or(default)
 }

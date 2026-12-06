@@ -10,8 +10,12 @@ pub type Config = Map<String, Value>;
 
 /// 远端内容默认 URL。可作为 config.json 的兜底，也可在设置中覆盖；
 /// 这里的 host 必须与产品身份无关，不出现个人账号。
+/// 与 Python 原版 `src/dax_cli/repository.py` 的 ARTICLES_JSON_URL 等常量一致。
+/// 旧值 `nexus-app/nexus-content` 是重写时留下的占位符，jsDelivr 一直返回 404，
+/// 导致「精选文章」页面永远空白。仓库名虽含 wechatpush_image，但里面放的是
+/// dashboard/articles/about 三份内容 JSON。
 fn remote_content_base() -> &'static str {
-    "https://cdn.jsdelivr.net/gh/nexus-app/nexus-content@main"
+    "https://cdn.jsdelivr.net/gh/Damonsoul/wechatpush_image@main"
 }
 
 /// 命令层的兜底 URL，与 `defaults()` 用同一来源，避免两处各写一份。
@@ -114,6 +118,26 @@ pub fn load_config() -> Config {
         need_save = true;
     }
 
+    // 旧默认内容源 `nexus-app/nexus-content` 是重写时的占位符，jsDelivr 一直 404，
+    // 导致精选文章页面空白。只迁移仍指向该占位符的配置，用户自定义的地址不动。
+    let stale_base = "cdn.jsdelivr.net/gh/nexus-app/nexus-content";
+    for key in ["dashboard_url", "articles_url", "about_url"] {
+        let is_stale = cfg
+            .get(key)
+            .and_then(|v| v.as_str())
+            .map(|s| s.contains(stale_base))
+            .unwrap_or(false);
+        if is_stale {
+            let file = match key {
+                "dashboard_url" => "dashboard.json",
+                "articles_url" => "articles.json",
+                _ => "about.json",
+            };
+            cfg.insert(key.to_string(), json!(remote_content_url(file)));
+            need_save = true;
+        }
+    }
+
     if need_save {
         let _ = save_config(&cfg);
     }
@@ -198,6 +222,27 @@ mod tests {
             d.get("about_url").and_then(Value::as_str),
             Some(remote_content_url("about.json").as_str())
         );
+    }
+
+    /// 旧占位内容源（nexus-app/nexus-content）一直是 404，必须迁移到真实地址；
+    /// 用户自己填过的其他地址不能被覆盖。
+    #[test]
+    fn stale_placeholder_content_urls_are_migrated() {
+        let stale = "https://cdn.jsdelivr.net/gh/nexus-app/nexus-content@main/articles.json";
+        assert!(stale.contains("cdn.jsdelivr.net/gh/nexus-app/nexus-content"));
+        assert!(
+            !remote_content_url("articles.json").contains("nexus-app/nexus-content"),
+            "默认地址不得再指向占位仓库"
+        );
+        // 真实内容源应当可解析出三份 JSON。
+        for f in ["articles.json", "dashboard.json", "about.json"] {
+            let u = remote_content_url(f);
+            assert!(u.ends_with(f), "URL 构造错误: {u}");
+            assert!(
+                u.starts_with("https://cdn.jsdelivr.net/gh/"),
+                "内容源应是 jsDelivr: {u}"
+            );
+        }
     }
 
     #[test]

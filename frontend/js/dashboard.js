@@ -179,9 +179,23 @@ function renderArticles() {
 function renderArticlesList(dataList) {
     const container = document.getElementById('article-list');
     container.innerHTML = '';
-    
+
     if (!dataList || dataList.length === 0) {
-        container.innerHTML = '<div class="text-center text-muted mt-5">No matching articles</div>';
+        // 区分「搜索无结果」与「根本没取到内容」：前者是用户输错了关键词，
+        // 后者说明文章源不可达，必须给出去处而不是一句 No matching articles。
+        const searching = (document.getElementById('article-search')?.value || '').trim() !== '';
+        const t = (window.nexusT || function (s) { return s; });
+        container.innerHTML = searching
+            ? '<div class="text-center text-muted mt-5">' + t('No matching articles') + '</div>'
+            : '<div class="text-center text-muted mt-5">'
+              + '<div class="mb-2"><i class="bi bi-cloud-slash" style="font-size:1.6rem"></i></div>'
+              + '<div class="mb-1">' + t('No articles loaded') + '</div>'
+              + '<div class="small">'
+              + t('Check your network, or set a content source in Settings.')
+              + '</div>'
+              + '<button class="btn btn-sm btn-outline-secondary mt-3" onclick="refreshArticles()">'
+              + t('Retry') + '</button>'
+              + '</div>';
         return;
     }
     

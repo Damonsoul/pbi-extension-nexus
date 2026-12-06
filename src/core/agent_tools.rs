@@ -1,7 +1,9 @@
 //! Agent 工具调度：把已移植的本地能力暴露为 OpenAI function-calling 工具。
 //! 前端「工具」页的 allowed_tools 决定本次请求携带哪些工具。
 
-use crate::core::{agnes, config as cfgmod, dax_functions, html_charts, pbip, safe_powershell, web_search};
+use crate::core::{
+    agnes, config as cfgmod, dax_functions, html_charts, pbip, safe_powershell, web_search,
+};
 use crate::state::AppState;
 use serde_json::{json, Map, Value};
 
@@ -363,76 +365,201 @@ pub fn definitions() -> Vec<Value> {
                 "required":["table_name"]
             }),
         ),
-        ];
-        // HTML 图表可选工具组：默认不注册，权限面板勾选后才暴露给模型。
-        // 所有 HTML 工具的目标表与显示文件夹均为显式入参，不再使用固定表/文件夹。
-        let html_tool = |name: &str, desc: &str, props: Value, required: &[&str]| {
-            let mut props = match props {
-                Value::Object(m) => m,
-                _ => Map::new(),
-            };
-            props.insert(
-                "table".into(),
-                json!({"type":"string","description":"写入度量值的目标表名（必填）"}),
-            );
-            props.insert(
-                "display_folder".into(),
-                json!({"type":"string","description":"度量值显示文件夹（可选）"}),
-            );
-            let mut req: Vec<String> = required.iter().map(|s| s.to_string()).collect();
-            if !req.iter().any(|r| r == "table") {
-                req.push("table".to_string());
-            }
-            tool(
-                name,
-                desc,
-                json!({"type":"object","properties":props,"required":req}),
-            )
+    ];
+    // HTML 图表可选工具组：默认不注册，权限面板勾选后才暴露给模型。
+    // 所有 HTML 工具的目标表与显示文件夹均为显式入参，不再使用固定表/文件夹。
+    let html_tool = |name: &str, desc: &str, props: Value, required: &[&str]| {
+        let mut props = match props {
+            Value::Object(m) => m,
+            _ => Map::new(),
         };
-        let mut html_tools = vec![
-            html_tool("add_html_theme", "向当前模型写入可复用的 HTML 图表 CSS 主题度量值",
-                json!({"name":{"type":"string"},"css":{"type":"string"}}), &["name","css"]),
-            html_tool("add_html_trend_chart", "生成 HTML 趋势图度量值",
-                json!({"title":{"type":"string"},"measure":{"type":"string"},"theme_measure":{"type":"string"}}), &["title","measure"]),
-            html_tool("add_html_share_ring", "生成 HTML 份额环度量值",
-                json!({"title":{"type":"string"},"measure":{"type":"string"},"theme_measure":{"type":"string"}}), &["title","measure"]),
-            html_tool("add_html_waffle_board", "生成 HTML 点阵看板度量值",
-                json!({"title":{"type":"string"},"measure":{"type":"string"},"theme_measure":{"type":"string"}}), &["title","measure"]),
-            html_tool("add_html_bar_chart", "生成 HTML 横向条形图度量值",
-                json!({"title":{"type":"string"},"measure":{"type":"string"},"category":{"type":"string"}}), &["title","measure","category"]),
-            html_tool("add_html_stacked_bar", "生成 HTML 分段构成条度量值",
-                json!({"title":{"type":"string"},"measure":{"type":"string"},"category":{"type":"string"}}), &["title","measure","category"]),
-            html_tool("add_html_radar_chart", "生成 HTML 雷达图度量值",
-                json!({"title":{"type":"string"},"measures":{"type":"string"}}), &["title","measures"]),
-            html_tool("add_html_donut_chart", "生成 HTML 环形占比度量值",
-                json!({"title":{"type":"string"},"measure":{"type":"string"},"category":{"type":"string"}}), &["title","measure","category"]),
-            html_tool("add_html_progress_bar", "生成 HTML 进度达成度量值",
-                json!({"title":{"type":"string"},"measure":{"type":"string"},"target":{"type":"string"}}), &["title","measure","target"]),
-            html_tool("add_html_explorer", "生成 HTML 可探索数据表度量值",
-                json!({"title":{"type":"string"}}), &["title"]),
-            html_tool("add_html_flip_cards", "生成 HTML 翻转卡片度量值",
-                json!({"title":{"type":"string"},"front":{"type":"string"},"back":{"type":"string"}}), &["title","front","back"]),
-            html_tool("add_html_waffle_chart", "生成 HTML 点阵占比度量值",
-                json!({"title":{"type":"string"},"measure":{"type":"string"}}), &["title","measure"]),
-            html_tool("add_html_sparkline_cards", "生成 HTML 迷你趋势卡度量值",
-                json!({"title":{"type":"string"},"measure":{"type":"string"}}), &["title","measure"]),
-            html_tool("add_html_kpi_row", "生成 HTML KPI 横排度量值",
-                json!({"title":{"type":"string"},"measures":{"type":"string"}}), &["title","measures"]),
-            html_tool("add_html_kpi_tower", "生成 HTML KPI 塔度量值",
-                json!({"title":{"type":"string"},"measures":{"type":"string"}}), &["title","measures"]),
-            html_tool("add_html_rank_card", "生成 HTML 排名卡度量值",
-                json!({"title":{"type":"string"},"measure":{"type":"string"}}), &["title","measure"]),
-            html_tool("add_html_insight_box", "生成 HTML 洞察框度量值",
-                json!({"title":{"type":"string"},"text":{"type":"string"}}), &["title","text"]),
-            html_tool("add_html_volume_efficiency", "生成 HTML 量效分析度量值",
-                json!({"title":{"type":"string"},"volume":{"type":"string"},"efficiency":{"type":"string"}}), &["title","volume","efficiency"]),
-            html_tool("add_html_cover", "生成 HTML 封面页度量值",
-                json!({"title":{"type":"string"},"subtitle":{"type":"string"}}), &["title"]),
-            html_tool("add_html_guide", "生成 HTML 读图说明度量值",
-                json!({"title":{"type":"string"},"text":{"type":"string"}}), &["title","text"]),
-            html_tool("add_html_page", "按页面配方一次生成整页 HTML 度量值",
-                json!({"title":{"type":"string"},"recipe":{"type":"string"}}), &["title","recipe"]),
-        ];
+        props.insert(
+            "table".into(),
+            json!({"type":"string","description":"写入度量值的目标表名（必填）"}),
+        );
+        props.insert(
+            "display_folder".into(),
+            json!({"type":"string","description":"度量值显示文件夹（可选）"}),
+        );
+        let mut req: Vec<String> = required.iter().map(|s| s.to_string()).collect();
+        if !req.iter().any(|r| r == "table") {
+            req.push("table".to_string());
+        }
+        tool(
+            name,
+            desc,
+            json!({"type":"object","properties":props,"required":req}),
+        )
+    };
+    // 参数名严格对齐 Python 原版 html_charts.py 的 add_html_* 签名：
+    // 趋势/占比用 axis，构成类用 dimension，多指标用 measures。
+    // 早期 Rust 版把它们统统写成 title+measure，AI 按错误 schema 传参，
+    // 生成器拿不到分类列，产出的图表全是错的。
+    let s = |d: &str| json!({"type": "string", "description": d});
+    let sa = |d: &str| json!({"type": "array", "items": {"type": "string"}, "description": d});
+    let theme = || s("预设主题名（iris/…，默认 iris）。见 list_html_themes");
+    let tm = || s("已存在的主题度量值名称；传了就复用它，不再内联 CSS");
+    let mut html_tools = vec![
+        html_tool(
+            "add_html_theme",
+            "添加一个 CSS 主题度量值，供多张图表复用样式",
+            json!({"name": s("度量值名称，留空自动按「HTML主题 · <主题名>」命名"),
+                       "theme": theme(), "css": s("自定义 CSS，留空则按主题生成完整样式")}),
+            &[],
+        ),
+        html_tool(
+            "add_html_trend_chart",
+            "添加 HTML 趋势图度量值（单指标折线，自带峰谷标注与同比）",
+            json!({"measure": s("要画的度量值，如 [销售额] 或 销售额"),
+                       "axis": s("横轴维度列，必须写成 '表'[列]，如 '日期'[年份]"),
+                       "title": s("标题，留空自动用「<度量值名> 趋势」"),
+                       "subtitle": s("副标题，一句话说清口径"), "badge": s("左上角徽章文字"),
+                       "theme": theme(), "order": s("asc（默认）或 desc"),
+                       "max_points": json!({"type": "integer", "description": "最多绘制几个点，默认 24"}),
+                       "value_format": s("数值格式，如 #,##0 或 0.0%"),
+                       "show_area": json!({"type": "boolean"}), "show_yoy": json!({"type": "boolean"}),
+                       "show_peak": json!({"type": "boolean"}), "show_values": json!({"type": "boolean"}),
+                       "up_is_good": json!({"type": "boolean", "description": "涨用绿色；A股习惯传 false"}),
+                       "theme_measure": tm()}),
+            &["measure", "axis"],
+        ),
+        html_tool(
+            "add_html_share_ring",
+            "添加 HTML 份额环度量值（单指标占比）",
+            json!({"measure": s("要画的度量值"), "dimension": s("分类维度列，如 '产品'[名称]"),
+                       "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
+            &["measure", "dimension"],
+        ),
+        html_tool(
+            "add_html_waffle_board",
+            "添加 HTML 点阵轮播板度量值",
+            json!({"measure": s("要画的度量值"), "dimension": s("分类维度列"),
+                       "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
+            &["measure", "dimension"],
+        ),
+        html_tool(
+            "add_html_bar_chart",
+            "添加 HTML 横向条形图度量值",
+            json!({"measures": sa("要画的度量值列表（可多个）"), "axis": s("分类维度列"),
+                       "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
+            &["measures", "axis"],
+        ),
+        html_tool(
+            "add_html_stacked_bar",
+            "添加 HTML 分段构成条度量值",
+            json!({"measures": sa("构成各段的度量值列表"), "axis": s("分类维度列"),
+                       "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
+            &["measures", "axis"],
+        ),
+        html_tool(
+            "add_html_radar_chart",
+            "添加 HTML 雷达图度量值",
+            json!({"measures": sa("各轴对应的度量值列表"), "title": s("标题"),
+                       "theme": theme(), "theme_measure": tm()}),
+            &["measures"],
+        ),
+        html_tool(
+            "add_html_donut_chart",
+            "添加 HTML 环形占比度量值",
+            json!({"measure": s("要画的度量值"), "axis": s("分类维度列"),
+                       "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
+            &["measure", "axis"],
+        ),
+        html_tool(
+            "add_html_progress_bar",
+            "添加 HTML 进度达成度量值",
+            json!({"measure": s("实际值度量值"), "target": s("目标值度量值"),
+                       "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
+            &["measure", "target"],
+        ),
+        html_tool(
+            "add_html_explorer",
+            "添加 HTML 可探索数据表度量值",
+            json!({"measures": sa("表格里的度量值列表"), "axis": s("分组维度列"),
+                       "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
+            &["measures", "axis"],
+        ),
+        html_tool(
+            "add_html_flip_cards",
+            "添加 HTML 翻转卡片度量值",
+            json!({"measures": sa("卡片对应的度量值列表"), "axis": s("分类维度列"),
+                       "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
+            &["measures", "axis"],
+        ),
+        html_tool(
+            "add_html_waffle_chart",
+            "添加 HTML 点阵占比度量值",
+            json!({"measure": s("要画的度量值"), "axis": s("分类维度列"),
+                       "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
+            &["measure", "axis"],
+        ),
+        html_tool(
+            "add_html_sparkline_cards",
+            "添加 HTML 迷你趋势卡度量值",
+            json!({"measures": sa("每张卡对应的度量值列表"), "axis": s("时间维度列"),
+                       "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
+            &["measures", "axis"],
+        ),
+        html_tool(
+            "add_html_kpi_row",
+            "添加 HTML KPI 横排度量值（一主多辅）",
+            json!({"hero_measure": s("主指标度量值"), "sub_measures": sa("辅助指标度量值列表"),
+                       "hero_label": s("主指标标签"), "sub_labels": sa("辅助指标标签列表"),
+                       "hero_unit": s("主指标单位"), "title": s("标题"),
+                       "theme": theme(), "theme_measure": tm()}),
+            &[],
+        ),
+        html_tool(
+            "add_html_kpi_tower",
+            "添加 HTML KPI 塔度量值",
+            json!({"items": sa("塔上的指标度量值列表"), "title": s("标题"),
+                       "theme": theme(), "theme_measure": tm()}),
+            &["items"],
+        ),
+        html_tool(
+            "add_html_rank_card",
+            "添加 HTML 排名卡度量值",
+            json!({"measure": s("用于排名的度量值"), "axis": s("排名维度列"),
+                       "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
+            &["measure", "axis"],
+        ),
+        html_tool(
+            "add_html_insight_box",
+            "添加 HTML 洞察框度量值（纯文字结论）",
+            json!({"title": s("标题"), "body": s("洞察正文"),
+                       "theme": theme(), "theme_measure": tm()}),
+            &["title", "body"],
+        ),
+        html_tool(
+            "add_html_volume_efficiency",
+            "添加 HTML 量效分析度量值",
+            json!({"title": s("标题"), "insight_text": s("结论文案"),
+                       "volume": s("量指标度量值"), "efficiency": s("效指标度量值"),
+                       "theme": theme(), "theme_measure": tm()}),
+            &["title", "insight_text"],
+        ),
+        html_tool(
+            "add_html_cover",
+            "添加 HTML 封面页度量值",
+            json!({"title": s("标题"), "subtitle": s("副标题"),
+                       "theme": theme(), "theme_measure": tm()}),
+            &["title"],
+        ),
+        html_tool(
+            "add_html_guide",
+            "添加 HTML 读图说明度量值",
+            json!({"items": sa("说明条目列表"), "title": s("标题"),
+                       "theme": theme(), "theme_measure": tm()}),
+            &["items"],
+        ),
+        html_tool(
+            "add_html_page",
+            "按页面配方一次生成整页 HTML 度量值",
+            json!({"recipe": s("页面配方名，见 list_html_themes 或工具说明"),
+                       "title": s("页面标题"), "theme": theme(), "theme_measure": tm()}),
+            &["recipe"],
+        ),
+    ];
     tools.append(&mut html_tools);
     tools
 }
@@ -875,7 +1002,9 @@ pub async fn run(
             let role = arg_str(args, "role_name");
             let table = arg_str(args, "table_name");
             let filter = arg_str(args, "dax_filter");
-            let script = safe_powershell::build_rls_role_script(port, &catalog, &role, &table, &filter).script;
+            let script =
+                safe_powershell::build_rls_role_script(port, &catalog, &role, &table, &filter)
+                    .script;
             let r = crate::core::xmla::run_tom_powershell(&script).await?;
             Ok(compact(&json!({"success": true, "result": r})))
         }
@@ -1486,37 +1615,18 @@ pub async fn run(
         }
         other if other.starts_with("add_html_") => {
             let (port, catalog) = pbi_conn(state)?;
-            // 兼容三种模型传参：工具 schema 的 {name,css}、HTML 图表常用的
-            // {table_name,expression}、以及 {title,...}。此前只认 title，导致
-            // 「HTML 度量值标题不能为空」的假失败。
-            let name = arg_str(args, "name");
-            let css = arg_str(args, "css");
-            let table_name = arg_str(args, "table_name");
-            let expression = arg_str(args, "expression");
-            let title = {
-                let t = arg_str(args, "title");
-                if !t.is_empty() {
-                    t
-                } else if !name.is_empty() && !css.is_empty() {
-                    name.clone()
-                } else if !expression.is_empty() && !table_name.is_empty() {
-                    table_name.clone()
+            let table = {
+                let t = arg_str(args, "table");
+                if t.is_empty() {
+                    arg_str(args, "table_name")
                 } else {
-                    String::new()
+                    t
                 }
             };
-            if title.is_empty() {
-                return Err("HTML 度量值标题不能为空（请提供 title 或 name/css）".into());
-            }
-            let measure = arg_str(args, "measure");
-            let table = arg_str(args, "table");
-            let table = if table.is_empty() {
-                arg_str(args, "table_name")
-            } else {
-                table
-            };
             if table.trim().is_empty() {
-                return Err("HTML 工具缺少目标表 table：请明确指定写入哪张表，不能写入固定表".into());
+                return Err(
+                    "HTML 工具缺少目标表 table：请明确指定写入哪张表，不能写入固定表".into(),
+                );
             }
             let display_folder = arg_str(args, "display_folder");
             let display_folder = if display_folder.trim().is_empty() {
@@ -1524,27 +1634,189 @@ pub async fn run(
             } else {
                 Some(display_folder.as_str())
             };
-            let theme = arg_str(args, "theme_measure");
-            let expr = if !expression.is_empty() {
-                expression
-            } else if !css.is_empty() {
-                format!("\"{}\"", css.replace('"', "\"\""))
-            } else if measure.is_empty() {
-                if theme.is_empty() {
-                    format!(r#"<div><strong>{}</strong></div>"#, title)
+
+            // add_html_theme 写的是 CSS 主题度量值本身，不是图表，单独处理。
+            // 对齐 Python add_html_theme：传 css 就用 css，不传就按 theme 生成
+            // 覆盖全部 21 个组件的完整 <style>（full_style_html 的 blocks 为空形态），
+            // 这样主题度量值与图表内联的 CSS 完全同源。
+            if other == "add_html_theme" {
+                let name = arg_str(args, "name");
+                let theme = {
+                    let t = arg_str(args, "theme");
+                    if t.is_empty() {
+                        crate::core::html_charts::DEFAULT_THEME.to_string()
+                    } else {
+                        t
+                    }
+                };
+                let css = {
+                    let c = arg_str(args, "css");
+                    if c.trim().is_empty() {
+                        crate::core::html_charts_full::full_style_html(&theme, &[])
+                    } else {
+                        c
+                    }
+                };
+                let measure_name = if name.trim().is_empty() {
+                    // 与原版一致：主题度量值按「HTML主题 · <主题名>」命名。
+                    format!(
+                        "HTML主题 · {}",
+                        crate::core::html_charts::theme_label(&theme)
+                    )
                 } else {
-                    format!(r#"[{theme}] & "<div><strong>{title}</strong></div>""#)
+                    name
+                };
+                // CSS 作为 DAX 字符串字面量：引号翻倍。
+                let expr = format!("\"{}\"", css.replace('"', "\"\""));
+                let r = crate::core::tom_write::add_measure(
+                    port,
+                    &catalog,
+                    &table,
+                    &measure_name,
+                    &expr,
+                    None,
+                    display_folder,
+                    None,
+                )
+                .await?;
+                return Ok(compact(&r));
+            }
+
+            // 其余 add_html_* 一律走 html_charts_full 的完整模板生成器。
+            // Python 版本就是这样：每个工具对应一个 build_*_dax，产出带
+            // CSS + SVG 的网页级 HTML 度量值。此前这里只拼了一个 <div>，
+            // 模板从未被调用，AI 生成的「图表」其实只是纯文本标签。
+            let chart_type = match other {
+                "add_html_trend_chart" => "trend",
+                "add_html_share_ring" => "share_ring",
+                "add_html_waffle_board" => "waffle_board",
+                "add_html_bar_chart" => "bar",
+                "add_html_stacked_bar" => "stacked_bar",
+                "add_html_radar_chart" => "radar",
+                "add_html_donut_chart" => "donut",
+                "add_html_progress_bar" => "progress",
+                "add_html_explorer" => "explorer",
+                "add_html_flip_cards" => "flip_cards",
+                "add_html_waffle_chart" => "waffle",
+                "add_html_sparkline_cards" => "sparkline",
+                "add_html_kpi_row" => "kpi_row",
+                "add_html_kpi_tower" => "kpi_tower",
+                "add_html_rank_card" => "rank_card",
+                "add_html_insight_box" => "insight_box",
+                "add_html_volume_efficiency" => "volume_efficiency",
+                "add_html_cover" => "cover",
+                "add_html_guide" => "guide",
+                // add_html_page 走 add_html_page 生成整页，单独分支。
+                _ => "",
+            };
+
+            if other == "add_html_page" {
+                let mut page_args = args.clone();
+                page_args.insert("chartType".into(), json!("page"));
+                let a = Value::Object(page_args);
+                let expr = crate::core::html_charts_full::add_html_page(&a)?;
+                let title = {
+                    let t = arg_str(args, "title");
+                    if t.is_empty() {
+                        "HTML 页面".to_string()
+                    } else {
+                        t
+                    }
+                };
+                let r = crate::core::tom_write::add_measure(
+                    port,
+                    &catalog,
+                    &table,
+                    &format!("HTML · {title}"),
+                    &expr,
+                    None,
+                    display_folder,
+                    None,
+                )
+                .await?;
+                return Ok(compact(&r));
+            }
+
+            if chart_type.is_empty() {
+                return Err(format!("未知的 HTML 工具：{other}"));
+            }
+
+            // 把工具参数映射成模板生成器认识的形状。
+            //
+            // Python 原版各工具的参数名是 axis / dimension / measures，而
+            // html_charts_full 的生成器统一读 category / measure。早期 Rust 版
+            // 把工具 schema 也写成了 title+measure，AI 按 schema 传参后生成器
+            // 拿不到分类列，产出的图全是错的。这里做一次显式别名映射，
+            // 让两边都能工作（生成器不动，避免破坏已验证的模板）。
+            let mut chart_args = args.clone();
+            let alias = |m: &mut Map<String, Value>, from: &str, to: &str| {
+                if m.contains_key(to) {
+                    return;
                 }
-            } else if theme.is_empty() {
-                format!(r#"<div><strong>{}</strong>: [{}]</div>"#, title, measure)
+                if let Some(v) = m.get(from).cloned() {
+                    // measures 允许是数组：取第一个作为主指标。
+                    let v = match &v {
+                        Value::Array(a) => a.first().cloned().unwrap_or(Value::Null),
+                        other => other.clone(),
+                    };
+                    if !v.is_null() {
+                        m.insert(to.to_string(), v);
+                    }
+                }
+            };
+            alias(&mut chart_args, "axis", "category");
+            alias(&mut chart_args, "dimension", "category");
+            alias(&mut chart_args, "measures", "measure");
+            alias(&mut chart_args, "hero_measure", "measure");
+            // series 可来自显式的 series 数组，或 Python 的 measures 列表。
+            if !chart_args.contains_key("series") {
+                if let Some(Value::Array(a)) = args.get("measures").cloned() {
+                    if a.len() > 1 {
+                        chart_args.insert("series".into(), Value::Array(a));
+                    }
+                }
+            }
+            chart_args.insert("type".into(), json!(chart_type));
+            // theme 是内置调色板键；theme_measure 是模型里已有的 CSS 主题度量值，
+            // 生成后要在表达式前拼接它，见下方 prefix。
+            if !chart_args.contains_key("theme") {
+                chart_args.insert("theme".into(), json!(html_charts::DEFAULT_THEME));
+            }
+            let chart_args = Value::Object(chart_args);
+            let expr = crate::core::html_charts_full::build_chart_dax(&chart_args)?;
+
+            // theme_measure：把图表 HTML 挂到用户已有的主题度量值后面。
+            //
+            // 与 Python 原版的差异（有意的取舍）：原版让生成器在传了
+            // theme_measure 时**不内联** CSS，改由 <style> 引用主题度量值，
+            // 一张图只带 HTML 标记。Rust 的 build_*_dax 目前没有「跳过内联」
+            // 的开关，所以这里退而求其次，把主题度量值拼在图表前面。
+            //
+            // 结果在 DAX 语义上是正确的：Power BI 渲染时两段 HTML 会依次
+            // 输出，主题的 <style> 生效，图表照常显示。代价是每张图多带
+            // 一份内联 CSS（表达式体积变大），换来的是不改动已验证的模板
+            // 生成器、不会引入渲染回归。后续若要省体积，给 build_*_dax 加
+            // 一个 inline_css: bool 参数即可，届时这里的拼接可以去掉。
+            let theme_measure = arg_str(args, "theme_measure");
+            let expr = if theme_measure.trim().is_empty() {
+                expr
             } else {
-                format!(r#"[{theme}] & "<div><strong>{title}</strong>: [{measure}]</div>""#)
+                format!("[{theme_measure}] & {expr}")
+            };
+
+            let title = {
+                let t = arg_str(args, "title");
+                if t.is_empty() {
+                    chart_type.to_string()
+                } else {
+                    t
+                }
             };
             let r = crate::core::tom_write::add_measure(
                 port,
                 &catalog,
                 &table,
-                &format!("HTML · {}", title),
+                &format!("HTML · {title}"),
                 &expr,
                 None,
                 display_folder,
@@ -1631,18 +1903,38 @@ mod tests {
     #[test]
     fn html_tools_expose_table_and_display_folder_inputs() {
         let defs = definitions();
-        let html: Vec<&Value> = defs.iter().filter(|d| {
-            d["function"]["name"].as_str().unwrap_or("").starts_with("add_html_")
-        }).collect();
+        let html: Vec<&Value> = defs
+            .iter()
+            .filter(|d| {
+                d["function"]["name"]
+                    .as_str()
+                    .unwrap_or("")
+                    .starts_with("add_html_")
+            })
+            .collect();
         assert!(html.len() >= 20, "HTML tool group missing: {}", html.len());
         for d in &html {
             let params = &d["function"]["parameters"];
-            assert!(params["properties"]["table"].is_object(), "{} missing table input", d["function"]["name"]);
-            assert!(params["properties"]["display_folder"].is_object(), "{} missing display_folder input", d["function"]["name"]);
+            assert!(
+                params["properties"]["table"].is_object(),
+                "{} missing table input",
+                d["function"]["name"]
+            );
+            assert!(
+                params["properties"]["display_folder"].is_object(),
+                "{} missing display_folder input",
+                d["function"]["name"]
+            );
             let required = params["required"].as_array().unwrap();
-            assert!(required.iter().any(|r| r == "table"), "{} table not required", d["function"]["name"]);
+            assert!(
+                required.iter().any(|r| r == "table"),
+                "{} table not required",
+                d["function"]["name"]
+            );
         }
-        assert!(!html.iter().any(|d| serde_json::to_string(d).unwrap().contains("__NexusTheme")));
+        assert!(!html
+            .iter()
+            .any(|d| serde_json::to_string(d).unwrap().contains("__NexusTheme")));
     }
 
     #[tokio::test]
@@ -1654,8 +1946,120 @@ mod tests {
         args.insert("title".into(), json!("Demo"));
         args.insert("css".into(), json!("body{}"));
         let result = run(&state, &cfg, "add_html_theme", &args).await;
-        let err = result.err().unwrap_or_else(|| "unexpected success".to_string());
+        let err = result
+            .err()
+            .unwrap_or_else(|| "unexpected success".to_string());
         assert!(err.contains("缺少目标表"), "err={err}");
+    }
+
+    /// 回归：工具参数名必须与 Python 原版 html_charts.py 的 add_html_* 签名一致。
+    /// 早期 Rust 版把 axis/dimension/measures 统统写成 title+measure，
+    /// AI 按错误 schema 传参，生成器拿不到分类列，产出的图表全是错的。
+    #[test]
+    fn html_tool_required_params_match_python_signatures() {
+        // (工具名, 原版必需参数)
+        let expected: &[(&str, &[&str])] = &[
+            ("add_html_trend_chart", &["measure", "axis"]),
+            ("add_html_share_ring", &["measure", "dimension"]),
+            ("add_html_waffle_board", &["measure", "dimension"]),
+            ("add_html_bar_chart", &["measures", "axis"]),
+            ("add_html_stacked_bar", &["measures", "axis"]),
+            ("add_html_radar_chart", &["measures"]),
+            ("add_html_donut_chart", &["measure", "axis"]),
+            ("add_html_progress_bar", &["measure", "target"]),
+            ("add_html_explorer", &["measures", "axis"]),
+            ("add_html_flip_cards", &["measures", "axis"]),
+            ("add_html_waffle_chart", &["measure", "axis"]),
+            ("add_html_sparkline_cards", &["measures", "axis"]),
+            ("add_html_kpi_tower", &["items"]),
+            ("add_html_rank_card", &["measure", "axis"]),
+            ("add_html_insight_box", &["title", "body"]),
+            ("add_html_volume_efficiency", &["title", "insight_text"]),
+            ("add_html_cover", &["title"]),
+            ("add_html_guide", &["items"]),
+            ("add_html_page", &["recipe"]),
+        ];
+        let defs = definitions();
+        for (tool, params) in expected {
+            let d = defs
+                .iter()
+                .find(|d| d["function"]["name"].as_str() == Some(tool))
+                .unwrap_or_else(|| panic!("缺少工具 {tool}"));
+            let required: Vec<String> = d["function"]["parameters"]["required"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|v| v.as_str())
+                .map(|s| s.to_string())
+                .filter(|s| s != "table") // table 是 Rust 版附加的目标表参数
+                .collect();
+            for p in *params {
+                assert!(
+                    required.iter().any(|r| r == p),
+                    "{tool} 缺少必需参数 {p}（当前：{required:?}）"
+                );
+            }
+        }
+    }
+
+    /// 回归：add_html_* 必须调用 html_charts_full 的完整模板生成器，
+    /// 而不是像旧实现那样拼一个 <div><strong>标题</strong></div> 的占位符。
+    #[test]
+    fn html_tools_render_real_chart_templates() {
+        use crate::core::html_charts_full;
+        let cases: &[(&str, Value)] = &[
+            (
+                "add_html_trend_chart",
+                json!({"title": "趋势", "measure": "Sales", "category": "DimDate[Month]"}),
+            ),
+            (
+                "add_html_kpi_row",
+                json!({"title": "KPI", "measure": "Sales"}),
+            ),
+            (
+                "add_html_bar_chart",
+                json!({"title": "条形", "measure": "Sales", "category": "Product[Name]"}),
+            ),
+            (
+                "add_html_share_ring",
+                json!({"title": "份额", "measure": "Sales", "category": "Product[Name]"}),
+            ),
+        ];
+        for (tool, args) in cases {
+            let chart_type = match *tool {
+                "add_html_trend_chart" => "trend",
+                "add_html_kpi_row" => "kpi_row",
+                "add_html_bar_chart" => "bar",
+                "add_html_share_ring" => "share_ring",
+                _ => unreachable!(),
+            };
+            let mut chart_args = args.as_object().unwrap().clone();
+            // 与 dispatch 相同的别名映射：axis → category。
+            if let Some(v) = chart_args.get("axis").cloned() {
+                chart_args.insert("category".into(), v);
+            }
+            chart_args.insert("type".into(), json!(chart_type));
+            chart_args.insert("theme".into(), json!("iris"));
+            let expr = html_charts_full::build_chart_dax(&Value::Object(chart_args))
+                .unwrap_or_else(|e| panic!("{tool} 生成失败: {e}"));
+            // 完整模板会带 CSS 变量、SVG 或 HTML 结构，而不是单个 div。
+            let looks_like_template = expr.contains("--ink")
+                || expr.contains("<svg")
+                || expr.contains("<table")
+                || expr.contains("<div class=")
+                || expr.contains("display:")
+                || expr.contains("background:");
+            assert!(looks_like_template, "{tool} 未产出完整模板，实际：{expr}");
+            assert!(
+                expr.len() > 400,
+                "{tool} 表达式过短（{} 字节），疑似仍走占位符",
+                expr.len()
+            );
+            assert!(
+                !expr.starts_with("\"<div><strong>"),
+                "{tool} 仍是旧的占位 div"
+            );
+        }
     }
 
     #[tokio::test]

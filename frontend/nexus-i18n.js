@@ -1628,6 +1628,8 @@
         'HTML source · live preview': 'HTML 源码 · 实时预览',
         'Featured Power BI articles': 'Power BI 精选文章',
         'No matching articles': '没有匹配的文章',
+        'No articles loaded': '未能加载文章',
+        'Check your network, or set a content source in Settings.': '请检查网络，或在设置中配置内容源地址。',
         // 同步与备份动态文案（sync_backup.js 英文源）
         'Folder path': '文件夹路径',
         'Local or network folder path, e.g. D:\\Backups or \\\\NAS\\share': '本地或网络文件夹路径，例如 D:\\Backups 或 \\\\NAS\\share',
