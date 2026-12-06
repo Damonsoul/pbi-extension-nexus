@@ -35,8 +35,14 @@
   <div class="wrap">
     <div class="release">
 
-      <article class="release-item latest rv" id="v2-1-12">
-        <h2>v2.1.12 <span class="release-date">2026-12-06</span> <span class="badge-new" data-i18n="rel.latest">最新</span></h2>
+      <article class="release-item latest rv" id="v2-1-13">
+        <h2>v2.1.13 <span class="release-date">2026-12-06</span> <span class="badge-new" data-i18n="rel.latest">最新</span></h2>
+        <p class="lead" data-i18n="rel.v2113.t">修复轻量版误判 .NET 8 已安装导致模型写入不可用</p>
+        <ul class="rich-list" data-rich="v2113"></ul>
+      </article>
+
+      <article class="release-item rv" id="v2-1-12">
+        <h2>v2.1.12 <span class="release-date">2026-12-06</span></h2>
         <p class="lead" data-i18n="rel.v2112.t">修复按钮点击无响应，新增完整版/轻量版双安装包</p>
         <ul class="rich-list" data-rich="v2112"></ul>
       </article>
@@ -87,6 +93,11 @@ NexusPagesI18n.init('_relTitle');
 (function () {
   var RICH = {
     en: {
+      v2113: [
+        '<b>Fixed</b>: the lite installer checked both the 64-bit and 32-bit .NET directories, so a machine with only the <i>32-bit</i> .NET 8 runtime was wrongly treated as ready. Nexus is a 64-bit process and cannot load it, which left model writes (creating tables, measures, TOM/CLR operations) failing.',
+        'The check now looks only at the 64-bit runtime, and after installing it verifies the result and tells you clearly if it is still missing.',
+        'Nexus also reports "only 32-bit runtime found" instead of a generic missing-runtime message.'
+      ],
       v2112: [
         '<b>Critical fix</b>: v2.1.9 onwards, all buttons (sidebar, window controls, theme switch) stopped responding because the new CSP caused Tauri to inject script hashes, which per spec disables <code>unsafe-inline</code> and silently blocked every inline handler.',
         '<b>Two installers</b>: a full build with the .NET 8 runtime bundled for offline installs, and a lite build (~13 MB) that downloads the runtime during setup.',
@@ -114,6 +125,11 @@ NexusPagesI18n.init('_relTitle');
       ]
     },
     zh: {
+      v2113: [
+        '<b>修复</b>：轻量版安装器同时检查 64 位与 32 位 .NET 目录，只要任一侧存在 8.x 就判定为已安装。当机器上只有 <b>32 位</b> .NET 8 时会被误判 —— Nexus 是 64 位进程，加载不了 32 位运行时，于是建表、建度量值等模型写入全部失败。',
+        '现在只检查 64 位运行时，安装后还会复核结果；仍未装上时会明确提示，而不是静默降级。',
+        'Nexus 对「只找到 32 位运行时」给出专门提示，不再笼统显示未安装。'
+      ],
       v2112: [
         '<b>严重修复</b>：从 v2.1.9 起，所有按钮（侧边栏、窗口控制、主题切换）点了没反应 —— 新 CSP 让 Tauri 注入脚本哈希，按规范这会使 <code>unsafe-inline</code> 失效，从而静默拒绝所有内联事件处理器。',
         '<b>双安装包</b>：完整版内置 .NET 8 运行时、可离线安装；轻量版约 13 MB，安装时联网获取运行时。',

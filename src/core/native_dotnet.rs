@@ -81,8 +81,17 @@ fn native_env() -> Result<Vec<PathBuf>, String> {
     let assets = paths::assets_dir();
     let bridge_dir = bridge_dir();
     let lib_dir = assets.join("lib");
-    let runtime_dir = latest_runtime_dir()
-        .ok_or_else(|| "未找到 .NET 8 运行时（Microsoft.NETCore.App 8.0.x）".to_string())?;
+    let runtime_dir = latest_runtime_dir().ok_or_else(|| {
+        // 常见误装：机器上只有 32 位 .NET 8（C:\Program Files (x86)\dotnet），
+        // x64 目录仍是 .NET 6 或为空。Nexus 是 x64 进程，加载不了 32 位运行时，
+        // 提示里必须点明要装 x64 版本，否则用户会以为已经装过了。
+        if x86_runtime_has_net8() {
+            "只找到 32 位 .NET 8 运行时，Nexus 需要 64 位版本：请安装 .NET 8 Desktop Runtime (x64)"
+                .to_string()
+        } else {
+            "未找到 .NET 8 运行时（Microsoft.NETCore.App 8.0.x x64）".to_string()
+        }
+    })?;
 
     // Component dependency resolution probes the DLL's directory, so the bridge
     // assembly ships next to the bundled TOM/ADOMD assemblies in assets/lib.
@@ -182,6 +191,23 @@ fn dotnet_root() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
     program_files.join("dotnet")
+}
+
+/// 32 位 dotnet 根目录（ProgramFiles(x86)\dotnet）里是否有 .NET 8。
+/// 只用于生成更准确的诊断信息：x64 进程加载不了它们。
+fn x86_runtime_has_net8() -> bool {
+    let program_files_x86 = std::env::var_os("ProgramFiles(x86)")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
+    let root = program_files_x86
+        .join("dotnet")
+        .join("shared")
+        .join("Microsoft.NETCore.App");
+    std::fs::read_dir(&root)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .any(|e| e.file_name().to_string_lossy().starts_with("8."))
 }
 
 fn hostfxr_path() -> Result<PathBuf, String> {
@@ -361,6 +387,8 @@ pub fn dotnet_status() -> Value {
         "runtime_config": bridge_dir().join("NexusBridge.runtimeconfig.json").to_string_lossy(),
         "message": if available {
             "已检测到 .NET 8 运行时和 Nexus 托管桥接。"
+        } else if x86_runtime_has_net8() {
+            "只检测到 32 位 .NET 8 运行时，Nexus 需要 64 位版本。请安装 .NET 8 Desktop Runtime (x64) 后重启 Nexus。"
         } else {
             "未检测到可用的 .NET 8 运行时。请安装 .NET 8 Desktop Runtime (x64) 后重启 Nexus。"
         },

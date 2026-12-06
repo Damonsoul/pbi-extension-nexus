@@ -152,6 +152,7 @@
   pair('rel.head.t', 'Release notes', '发布说明');
   pair('rel.head.d', 'What changed in each version — new features, fixes and improvements.', '每个版本改了什么 —— 新功能、修复与改进。');
   pair('rel.latest', 'LATEST', '最新');
+  pair('rel.v2113.t', 'Fixed lite installer wrongly treating 32-bit .NET 8 as ready', '修复轻量版误判 .NET 8 已安装导致模型写入不可用');
   pair('rel.v2112.t', 'Fixed unresponsive buttons, added full and lite installers', '修复按钮点击无响应，新增完整版/轻量版双安装包');
   pair('rel.v2110.t', 'Fixed v2.1.9 startup crash and external tool icon white background', '修复 v2.1.9 启动崩溃与外部工具图标白底');
   pair('rel.v2110.1', '<b>Startup crash fixed</b>: v2.1.9 could fail to launch because the window icon was an ICO file while the build only supported PNG images. The window now uses the PNG icon.', '<b>启动崩溃修复</b>：v2.1.9 窗口图标使用 ICO，而构建未启用 ICO 解码，导致部分机器双击后无法启动。现已改用 PNG 图标。');
