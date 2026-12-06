@@ -142,13 +142,17 @@
   pair('dl.t', 'Get started for free', '免费开始使用');
   pair('dl.d', 'PolyForm Noncommercial — free for personal, educational and other non-commercial use.', 'PolyForm Noncommercial 许可 —— 个人、教育与非商业用途免费。');
   pair('dl.btn', 'Windows installer', 'Windows 安装包');
+  pair('dl.btn.full', 'Full version (includes .NET 8)', '完整版（内置 .NET 8）');
+  pair('dl.btn.lite', 'Lite version (~13 MB)', '轻量版（约 13 MB）');
   pair('dl.repo', 'GitHub repository', 'GitHub 仓库');
   pair('dl.note', 'Registers as a Power BI Desktop external tool on install · Windows 10/11 x64', '安装后自动注册为 Power BI Desktop 外部工具 · 支持 Windows 10/11 x64');
+  pair('dl.variant.note', 'The full version works offline. The lite version is smaller and fetches the .NET 8 runtime during installation.', '完整版离线可用；轻量版体积小，安装时联网自动获取 .NET 8 运行时。');
 
   // 发布说明
   pair('rel.head.t', 'Release notes', '发布说明');
   pair('rel.head.d', 'What changed in each version — new features, fixes and improvements.', '每个版本改了什么 —— 新功能、修复与改进。');
   pair('rel.latest', 'LATEST', '最新');
+  pair('rel.v2112.t', 'Fixed unresponsive buttons, added full and lite installers', '修复按钮点击无响应，新增完整版/轻量版双安装包');
   pair('rel.v2110.t', 'Fixed v2.1.9 startup crash and external tool icon white background', '修复 v2.1.9 启动崩溃与外部工具图标白底');
   pair('rel.v2110.1', '<b>Startup crash fixed</b>: v2.1.9 could fail to launch because the window icon was an ICO file while the build only supported PNG images. The window now uses the PNG icon.', '<b>启动崩溃修复</b>：v2.1.9 窗口图标使用 ICO，而构建未启用 ICO 解码，导致部分机器双击后无法启动。现已改用 PNG 图标。');
   pair('rel.v2110.2', '<b>External tool icon</b> is transparent again, so it no longer shows a white square in Power BI dark mode.', '<b>外部工具图标</b>改回透明底，Power BI 夜间模式下不再出现白色方块。');

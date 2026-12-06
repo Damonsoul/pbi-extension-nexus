@@ -36,8 +36,9 @@
   StrCmp $3 "" dotnet_missing dotnet_ok
 
   dotnet_missing:
-    IfFileExists "$INSTDIR\installer\dotnet-runtime-8-installer.exe" 0 dotnet_done
-      DetailPrint "Installing .NET 8 runtime..."
+    ; 完整版：安装包内嵌运行时安装器，本地静默安装。
+    IfFileExists "$INSTDIR\installer\dotnet-runtime-8-installer.exe" 0 dotnet_online
+      DetailPrint "Installing bundled .NET 8 runtime..."
       nsExec::Exec '"$INSTDIR\installer\dotnet-runtime-8-installer.exe" /install /quiet /norestart'
       Pop $0
       ; 0 = 成功；1602/1603/1641/3010 是常见成功变体（含需重启）。
@@ -45,8 +46,37 @@
       Delete "$INSTDIR\installer\dotnet-runtime-8-installer.exe"
       Goto dotnet_done
 
+    ; 轻量版：无内嵌安装器，联网下载后安装。下载失败不阻断 Nexus 安装，
+    ; 应用会以兼容模式运行（连接/查询正常，模型写入降级 PowerShell）。
+  dotnet_online:
+    DetailPrint "Downloading .NET 8 runtime..."
+    ; 写成临时 .ps1 再执行：NSIS 字符串里嵌套 PowerShell 的引号与 $ 极易转义出错，
+    ; 用 FileWrite 逐行生成脚本最可靠（$$ 表示字面 $，$TEMP 由 NSIS 展开）。
+    FileOpen $9 "$TEMP\nexus-download-dotnet8.ps1" w
+    StrCmp $9 "0" dotnet_download_failed
+    FileWrite $9 "$$ProgressPreference = 'SilentlyContinue'$\r$\n"
+    FileWrite $9 "try {$\r$\n"
+    FileWrite $9 "  Invoke-WebRequest -Uri 'https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe' -OutFile '$TEMP\nexus-dotnet8.exe' -UseBasicParsing -TimeoutSec 600$\r$\n"
+    FileWrite $9 "  exit 0$\r$\n"
+    FileWrite $9 "} catch { exit 1 }$\r$\n"
+    FileClose $9
+    nsExec::ExecToStack 'powershell -NoProfile -ExecutionPolicy Bypass -File "$TEMP\nexus-download-dotnet8.ps1"'
+    Pop $0
+    Delete "$TEMP\nexus-download-dotnet8.ps1"
+    StrCmp $0 "0" 0 dotnet_download_failed
+      DetailPrint "Installing downloaded .NET 8 runtime..."
+      nsExec::Exec '"$TEMP\nexus-dotnet8.exe" /install /quiet /norestart'
+      Pop $0
+      DetailPrint ".NET 8 runtime install exit code: $0"
+      Delete "$TEMP\nexus-dotnet8.exe"
+      Goto dotnet_done
+    dotnet_download_failed:
+      DetailPrint "Could not download the .NET 8 runtime; Nexus will run in compatibility mode."
+      MessageBox MB_ICONINFORMATION|MB_OK "Could not download the .NET 8 runtime.$\r$\nNexus is installed and will run in compatibility mode (model writes use PowerShell).$\r$\n$\r$\nYou can install it later from https://aka.ms/dotnet/8.0/runtime"
+      Goto dotnet_done
+
   dotnet_ok:
-    ; 已安装运行时：删除随包安装器，节省磁盘。
+    ; 已安装运行时：删除随包安装器（轻量版没有该文件，Delete 对不存在文件无害）。
     Delete "$INSTDIR\installer\dotnet-runtime-8-installer.exe"
 
   dotnet_done:

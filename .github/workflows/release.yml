@@ -60,18 +60,45 @@ jobs:
           Write-Host "Downloaded .NET 8 runtime installer: $size bytes"
           if ($size -lt 40000000) { throw "下载的 .NET 运行时安装包异常（$size 字节）" }
 
-      - name: Build installer
-        shell: pwsh
-        run: cargo tauri build
-
-      - name: Collect artifacts
+      - name: Build full installer (bundled .NET 8)
         shell: pwsh
         run: |
+          $ver = "${{ github.ref_name }}".TrimStart('v')
+          cargo tauri build
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Copy-Item target/release/bundle/nsis/*.exe dist/ -ErrorAction SilentlyContinue
-          Copy-Item target/release/bundle/msi/*.msi dist/ -ErrorAction SilentlyContinue
+          Copy-Item target/release/bundle/nsis/*.exe "dist/Nexus_${ver}_x64-setup-full.exe"
+          Copy-Item target/release/bundle/msi/*.msi "dist/Nexus_${ver}_x64-full.msi"
           Copy-Item target/release/nexus-mcp.exe dist/ -ErrorAction SilentlyContinue
-          if (-not (Get-ChildItem dist)) { throw "No release artifacts found" }
+
+      - name: Build lite installer (online .NET)
+        shell: pwsh
+        run: |
+          # 轻量版：移除内嵌运行时后按 lite 配置构建（bundle.resources 不含它）。
+          $runtime = "installer/dotnet-runtime-8-installer.exe"
+          $backup = "installer/dotnet-runtime-8-installer.exe.bak"
+          if (Test-Path $runtime) { Move-Item $runtime $backup -Force }
+          try {
+            cargo tauri build --config tauri.lite.conf.json
+            $ver = "${{ github.ref_name }}".TrimStart('v')
+            Copy-Item target/release/bundle/nsis/*.exe "dist/Nexus_${ver}_x64-setup-lite.exe"
+            Copy-Item target/release/bundle/msi/*.msi "dist/Nexus_${ver}_x64-lite.msi"
+          } finally {
+            # 轻量版构建时 build.rs 可能生成了占位文件，先删再还原真品。
+            if (Test-Path $runtime) { Remove-Item $runtime -Force }
+            if (Test-Path $backup) { Move-Item $backup $runtime -Force }
+          }
+
+      - name: Verify artifacts
+        shell: pwsh
+        run: |
+          # 完整版与轻量版必须都存在，且体积差异明显（完整版约 70 MB，轻量版约 13 MB）。
+          $full = Get-Item "dist/Nexus_*-setup-full.exe" -ErrorAction SilentlyContinue
+          $lite = Get-Item "dist/Nexus_*-setup-lite.exe" -ErrorAction SilentlyContinue
+          if (-not $full) { throw "缺少完整版安装包" }
+          if (-not $lite) { throw "缺少轻量版安装包" }
+          Write-Host "full: $($full.Length) bytes / lite: $($lite.Length) bytes"
+          if ($full.Length -lt 60000000) { throw "完整版过小（$($full.Length)），可能未内嵌 .NET 运行时" }
+          if ($lite.Length -gt 30000000) { throw "轻量版过大（$($lite.Length)），可能误含 .NET 运行时" }
 
       - name: Publish SHA-256 checksums
         shell: pwsh
@@ -81,16 +108,17 @@ jobs:
             "$h  $($_.Name)"
           } | Set-Content dist/SHA256SUMS.txt
 
-      - name: Create stable-name copy for Pages download
+      - name: Create stable-name copies for Pages download
         shell: pwsh
         run: |
-          # 额外产出固定名安装包，供 Pages 站点下载按钮直链（versionless）。
-          # 随 release 资产上传，由 pages.yml 部署时从 latest release 拉取。
-          $nsis = (Get-ChildItem dist -Filter *.exe | Where-Object Name -like 'Nexus_*setup.exe' | Select-Object -First 1).FullName
-          if (-not $nsis) { throw "未找到 NSIS 安装包" }
-          Copy-Item $nsis dist/nexus-installer-latest.exe -Force
-          $h = (Get-FileHash $nsis -Algorithm SHA256).Hash.ToLower()
-          Set-Content dist/nexus-installer-latest.sha256.txt "$h  nexus-installer-latest.exe"
+          # 固定名（版本无关），供 Pages 下载按钮直链；由 pages.yml 从最新 release 拉取。
+          $full = (Get-Item "dist/Nexus_*-setup-full.exe").FullName
+          $lite = (Get-Item "dist/Nexus_*-setup-lite.exe").FullName
+          Copy-Item $full dist/nexus-installer-latest.exe -Force
+          Copy-Item $lite dist/nexus-installer-lite-latest.exe -Force
+          $hf = (Get-FileHash $full -Algorithm SHA256).Hash.ToLower()
+          $hl = (Get-FileHash $lite -Algorithm SHA256).Hash.ToLower()
+          Set-Content dist/nexus-installer-latest.sha256.txt "$hf  nexus-installer-latest.exe`n$hl  nexus-installer-lite-latest.exe"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

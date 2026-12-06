@@ -154,10 +154,16 @@
       <h2 data-i18n="dl.t">免费开始使用</h2>
       <p style="color:var(--sub);margin-top:12px" data-i18n="dl.d">PolyForm Noncommercial 许可 —— 个人、教育与非商业用途免费。</p>
       <div class="dl-btns">
-        <a class="btn btn-primary" href="nexus-installer-latest.exe" download><span data-i18n="dl.btn">Windows 安装包</span></a>
+        <a class="btn btn-primary" href="nexus-installer-latest.exe" download>
+          <span data-i18n="dl.btn.full">完整版（内置 .NET 8）</span>
+        </a>
+        <a class="btn btn-ghost" href="nexus-installer-lite-latest.exe" download>
+          <span data-i18n="dl.btn.lite">轻量版（约 13 MB）</span>
+        </a>
         <a class="btn btn-ghost" href="https://github.com/damonsoul/pbi-extension-nexus"><span data-i18n="dl.repo">GitHub 仓库</span></a>
       </div>
       <p class="dl-note" data-i18n="dl.note">安装后自动注册为 Power BI Desktop 外部工具 · 支持 Windows 10/11 x64</p>
+      <p class="dl-note" style="margin-top:8px" data-i18n="dl.variant.note">完整版离线可用；轻量版体积小，安装时联网自动获取 .NET 8 运行时。</p>
     </div>
   </div>
 </section>

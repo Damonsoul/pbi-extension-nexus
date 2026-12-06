@@ -131,7 +131,7 @@ pub fn register() -> Result<bool, String> {
             }
         }
         Ok(true)
-    } else if let Some(e) = failures.first() {
+    } else if !failures.is_empty() {
         Err(format!("全部目录注册失败: {}", failures.join("; ")))
     } else {
         Ok(false)

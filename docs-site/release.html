@@ -35,8 +35,14 @@
   <div class="wrap">
     <div class="release">
 
-      <article class="release-item latest rv" id="v2-1-10">
-        <h2>v2.1.10 <span class="release-date">2026-12-06</span> <span class="badge-new" data-i18n="rel.latest">最新</span></h2>
+      <article class="release-item latest rv" id="v2-1-12">
+        <h2>v2.1.12 <span class="release-date">2026-12-06</span> <span class="badge-new" data-i18n="rel.latest">最新</span></h2>
+        <p class="lead" data-i18n="rel.v2112.t">修复按钮点击无响应，新增完整版/轻量版双安装包</p>
+        <ul class="rich-list" data-rich="v2112"></ul>
+      </article>
+
+      <article class="release-item rv" id="v2-1-10">
+        <h2>v2.1.10 <span class="release-date">2026-12-06</span></h2>
         <p class="lead" data-i18n="rel.v2110.t">修复 v2.1.9 启动崩溃与外部工具图标白底</p>
         <ul class="rich-list" data-rich="v2110"></ul>
       </article>
@@ -81,6 +87,12 @@ NexusPagesI18n.init('_relTitle');
 (function () {
   var RICH = {
     en: {
+      v2112: [
+        '<b>Critical fix</b>: v2.1.9 onwards, all buttons (sidebar, window controls, theme switch) stopped responding because the new CSP caused Tauri to inject script hashes, which per spec disables <code>unsafe-inline</code> and silently blocked every inline handler.',
+        '<b>Two installers</b>: a full build with the .NET 8 runtime bundled for offline installs, and a lite build (~13 MB) that downloads the runtime during setup.',
+        '<b>Installer languages</b>: ten languages with a selector, English first.',
+        '<b>Docs site</b>: auto-detects Chinese/English from the browser, and the mobile navigation is visible again.'
+      ],
       v2110: [
         '<b>Startup crash fixed</b>: v2.1.9 could fail to launch because the window icon was an ICO file while the build only supported PNG images. The window now uses the PNG icon.',
         '<b>External tool icon</b> is transparent again, so it no longer shows a white square in Power BI dark mode.'
@@ -102,6 +114,12 @@ NexusPagesI18n.init('_relTitle');
       ]
     },
     zh: {
+      v2112: [
+        '<b>严重修复</b>：从 v2.1.9 起，所有按钮（侧边栏、窗口控制、主题切换）点了没反应 —— 新 CSP 让 Tauri 注入脚本哈希，按规范这会使 <code>unsafe-inline</code> 失效，从而静默拒绝所有内联事件处理器。',
+        '<b>双安装包</b>：完整版内置 .NET 8 运行时、可离线安装；轻量版约 13 MB，安装时联网获取运行时。',
+        '<b>安装器多语言</b>：支持 10 种语言并提供语言选择器，English 优先。',
+        '<b>文档站</b>：按浏览器语言自动切换中英文；手机端导航恢复可见。'
+      ],
       v2110: [
         '<b>启动崩溃修复</b>：v2.1.9 窗口图标使用 ICO，而构建未启用 ICO 解码，导致部分机器双击后无法启动。现已改用 PNG 图标。',
         '<b>外部工具图标</b>改回透明底，Power BI 夜间模式下不再出现白色方块。'

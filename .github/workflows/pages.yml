@@ -29,18 +29,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch latest installer for direct download
+      - name: Fetch latest installers for direct download
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # 从最新正式 release 拉取固定名安装包放进站点，下载按钮即可直链。
+          # 从最新正式 release 拉取完整版与轻量版固定名安装包放进站点。
           # 用 gh 而非 curl 拼接 URL，避免不可信输入进入 shell。
           mkdir -p docs-site
-          if gh release download --repo "${{ github.repository }}" --pattern 'nexus-installer-latest.exe' --dir docs-site --clobber; then
-            echo "已获取最新安装包"
-          else
-            echo "::warning::尚无 nexus-installer-latest.exe 资产，下载按钮暂时不可用"
-          fi
+          for f in nexus-installer-latest.exe nexus-installer-lite-latest.exe; do
+            if gh release download --repo "${{ github.repository }}" --pattern "$f" --dir docs-site --clobber; then
+              echo "已获取 $f"
+            else
+              echo "::warning::尚无 $f 资产，对应下载按钮暂时不可用"
+            fi
+          done
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
