@@ -6,6 +6,9 @@ on:
     paths:
       - 'docs-site/**'
       - '.github/workflows/pages.yml'
+  # 新版本发布后重新部署站点，让下载按钮拿到最新安装包。
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +28,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Fetch latest installer for direct download
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # 从最新正式 release 拉取固定名安装包放进站点，下载按钮即可直链。
+          # 用 gh 而非 curl 拼接 URL，避免不可信输入进入 shell。
+          mkdir -p docs-site
+          if gh release download --repo "${{ github.repository }}" --pattern 'nexus-installer-latest.exe' --dir docs-site --clobber; then
+            echo "已获取最新安装包"
+          else
+            echo "::warning::尚无 nexus-installer-latest.exe 资产，下载按钮暂时不可用"
+          fi
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
