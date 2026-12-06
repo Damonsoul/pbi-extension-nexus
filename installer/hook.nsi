@@ -1,4 +1,5 @@
-; Nexus NSIS installer hook — register the app as a Power BI external tool.
+; Nexus NSIS installer hook — register the app as a Power BI external tool,
+; and install the .NET 8 runtime when it is missing.
 ;
 ; Tauri 的 NSIS 模板会在安装完成后执行 NSIS_HOOK_POSTINSTALL。这里用
 ; nsis_tauri_utils::StrReplace 把 Windows 路径里的反斜杠转义为 JSON 的 \\，
@@ -10,7 +11,47 @@
 ; 卸载时 NSIS_HOOK_POSTUNINSTALL 删除注册文件，Power BI 外部工具列表
 ; 随之消失；应用数据目录不动。
 
+; ---------- .NET 8 运行时 ----------
+; Nexus 的进程内 TOM/CLR 桥接需要 Microsoft.NETCore.App 8.0.x（hostfxr）。
+; 安装包内嵌官方运行时安装器（installer/dotnet-runtime-8-installer.exe，随
+; bundle.resources 解到 $INSTDIR），检测到未安装时静默安装，装完删除安装器。
+;
+; 检测方式：查 %ProgramFiles%\dotnet\shared\Microsoft.NETCore.App\8.*。
+; 安装参数 /install /quiet /norestart 是微软官方推荐的无提示安装方式。
 !macro NSIS_HOOK_POSTINSTALL
+  ; ---- .NET 8 运行时检测与安装 ----
+  ; 用 cmd 列出 Microsoft.NETCore.App 下的版本目录（IfFileExists 不支持通配符）。
+  ; 与应用 src/core/native_dotnet.rs 一致：存在 8.* 目录即可用。
+  ; 同时检查 64 位与 32 位的 dotnet 根目录。
+  StrCpy $3 ""
+  nsExec::ExecToStack 'cmd /c dir /b "$PROGRAMFILES64\dotnet\shared\Microsoft.NETCore.App" 2>nul | findstr /b /c:"8."'
+  Pop $0    ; 退出码
+  Pop $1    ; stdout
+  StrCpy $3 $1
+  StrCmp $3 "" 0 dotnet_ok
+  nsExec::ExecToStack 'cmd /c dir /b "$PROGRAMFILES\dotnet\shared\Microsoft.NETCore.App" 2>nul | findstr /b /c:"8."'
+  Pop $0
+  Pop $1
+  StrCpy $3 $1
+  StrCmp $3 "" dotnet_missing dotnet_ok
+
+  dotnet_missing:
+    IfFileExists "$INSTDIR\installer\dotnet-runtime-8-installer.exe" 0 dotnet_done
+      DetailPrint "Installing .NET 8 runtime..."
+      nsExec::Exec '"$INSTDIR\installer\dotnet-runtime-8-installer.exe" /install /quiet /norestart'
+      Pop $0
+      ; 0 = 成功；1602/1603/1641/3010 是常见成功变体（含需重启）。
+      DetailPrint ".NET 8 runtime install exit code: $0"
+      Delete "$INSTDIR\installer\dotnet-runtime-8-installer.exe"
+      Goto dotnet_done
+
+  dotnet_ok:
+    ; 已安装运行时：删除随包安装器，节省磁盘。
+    Delete "$INSTDIR\installer\dotnet-runtime-8-installer.exe"
+
+  dotnet_done:
+
+  ; ---- Power BI 外部工具注册 ----
   ; 目标目录：优先 32 位 Common Files（Power BI Desktop 实际读取的位置），
   ; 不存在时回退到当前架构的 $COMMONFILES。
   StrCpy $1 "$COMMONFILES32\Microsoft Shared\Power BI Desktop\External Tools"

@@ -7,3 +7,6 @@
 /.tmp_vocab.txt
 /.tmp_descs.txt
 /dist/
+
+# .NET 8 runtime bundled with the installer (downloaded by CI, not committed)
+installer/dotnet-runtime-8-installer.exe

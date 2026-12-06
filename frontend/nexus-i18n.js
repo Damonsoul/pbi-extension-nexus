@@ -1664,6 +1664,7 @@
         'Selected package description': '选中包描述',
         'Wrap selected measures from the model view as local library functions': '把模型视图里选中的度量值封装成本地库函数',
         'Import a package from a .daxlib file': '从 .daxlib 文件导入本地库包',
+        'Model write features run in compatibility mode. Install the .NET 8 runtime for best performance.': '模型写入功能正在兼容模式下运行；安装 .NET 8 运行时可获得最佳性能。',
         'Check for updates automatically on startup': '启动时自动检查更新',
         'When enabled, Nexus checks GitHub Releases once at startup and marks the top-right button if a newer version is available.': '开启后，Nexus 在启动时检查 GitHub Releases；若有新版本，右上角按钮会亮起提示。',
         'Update available': '有可用更新',

@@ -48,6 +48,18 @@ jobs:
           Invoke-WebRequest -Uri "https://go.microsoft.com/fwlink/p/?LinkId=2124703" -OutFile webview2.exe
           Start-Process -FilePath webview2.exe -ArgumentList "/silent /install" -Wait
 
+      - name: Download .NET 8 runtime installer
+        shell: pwsh
+        run: |
+          # 随安装包分发，安装时检测缺失才静默安装（见 installer/hook.nsi）。
+          # 用 aka.ms 的稳定别名，避免版本号硬编码过期。
+          New-Item -ItemType Directory -Force -Path installer | Out-Null
+          Invoke-WebRequest -Uri "https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe" `
+            -OutFile "installer/dotnet-runtime-8-installer.exe"
+          $size = (Get-Item "installer/dotnet-runtime-8-installer.exe").Length
+          Write-Host "Downloaded .NET 8 runtime installer: $size bytes"
+          if ($size -lt 40000000) { throw "下载的 .NET 运行时安装包异常（$size 字节）" }
+
       - name: Build installer
         shell: pwsh
         run: cargo tauri build

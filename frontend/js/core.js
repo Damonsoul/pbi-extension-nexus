@@ -40,7 +40,10 @@ window.addEventListener('appBridgeready', async function() {
     try {
         const runtime = await appBridge.api.dotnet_status();
         if (runtime && runtime.available === false && typeof showNexusToast === 'function') {
-            showNexusToast(runtime.message || 'Please install .NET 8 Desktop Runtime (x64).');
+            // 安装器已自动安装运行时；仍缺失时提示功能降级（连接/查询正常，模型写入走降级路径）。
+            var msg = (window.nexusT && window.nexusT('Model write features run in compatibility mode. Install the .NET 8 runtime for best performance.'))
+                || 'Model write features run in compatibility mode. Install the .NET 8 runtime for best performance.';
+            showNexusToast(msg);
         }
     } catch (e) { /* 自检失败不阻断启动 */ }
     await scanPorts(true);

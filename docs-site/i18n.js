@@ -239,9 +239,35 @@
   pair('doc.shot.keys', 'Keyboard shortcuts for editing and chat', '编辑与对话的快捷键');
   pair('doc.report.t', 'HTML reports', 'HTML 报告');
   pair('doc.report.d', 'AI chat can generate HTML reports and save them locally. Chat history keeps a clickable link that opens the report in the system browser without reloading the app.', '智能对话可以生成 HTML 报告并保存到本地文件夹。聊天记录里保留可点击链接，点击后用系统默认浏览器打开，不会重载应用窗口。');
+  /** 首次访问按浏览器语言/时区猜测语言；之后永远尊重用户的手动选择。 */
+  function detectLang() {
+    try {
+      var langs = navigator.languages && navigator.languages.length
+        ? navigator.languages
+        : [navigator.language || ''];
+      for (var i = 0; i < langs.length; i++) {
+        var tag = String(langs[i] || '').toLowerCase();
+        if (tag.indexOf('zh') === 0) return 'zh';
+        // 第一个有效语言就定调，避免 en-US 之后误判
+        if (tag) return 'en';
+      }
+    } catch (e) { /* 忽略 */ }
+    try {
+      // 浏览器语言缺失时，用中文区时区兜底（只认明确的中文时区，其余一律英文）。
+      var tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+      if (/^Asia\/(Shanghai|Chongqing|Harbin|Urumqi|Taipei|Hong_Kong|Macau|Singapore)$/.test(tz)) return 'zh';
+    } catch (e2) { /* 忽略 */ }
+    return 'en';
+  }
+
   function currentLang() {
-    try { return localStorage.getItem(KEY) === 'en' ? 'en' : 'zh'; }
-    catch (e) { return 'zh'; }
+    var saved = null;
+    try { saved = localStorage.getItem(KEY); } catch (e) { /* 忽略 */ }
+    if (saved === 'en' || saved === 'zh') return saved;
+    // 首次访问：按浏览器语言自动判断，并记为用户的当前选择。
+    var guessed = detectLang();
+    try { localStorage.setItem(KEY, guessed); } catch (e2) { /* 忽略 */ }
+    return guessed;
   }
 
   function apply(lang) {
