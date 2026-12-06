@@ -69,6 +69,29 @@ jobs:
             "$h  $($_.Name)"
           } | Set-Content dist/SHA256SUMS.txt
 
+      - name: Publish installer to Pages
+        shell: pwsh
+        run: |
+          # 把 NSIS 安装包固定名复制到 docs-site，供 Pages 站点下载按钮直链。
+          # 固定名保证「下载按钮始终拿到最新版」，不随版本号变化而失效。
+          $nsis = (Get-ChildItem dist -Filter *.exe | Where-Object Name -like 'Nexus_*setup.exe' | Select-Object -First 1).FullName
+          if (-not $nsis) { throw "未找到 NSIS 安装包" }
+          Copy-Item $nsis docs-site/nexus-installer-latest.exe -Force
+          # 同步一份校验和（固定名）
+          $h = (Get-FileHash $nsis -Algorithm SHA256).Hash.ToLower()
+          Set-Content docs-site/nexus-installer-latest.sha256.txt "$h  nexus-installer-latest.exe"
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs-site
+
+      - name: Deploy Pages
+        uses: actions/deploy-pages@v4
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:

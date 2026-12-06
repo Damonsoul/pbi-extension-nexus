@@ -40,13 +40,52 @@
             .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
             .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
     }
+    /**
+     * 对 marked 输出的 HTML 做最小化净化：GitHub Release body 是用户可控内容，
+     * 直接 innerHTML 有 XSS 风险。去除脚本、事件属性、危险 URL。
+     */
+    function sanitizeHtml(html) {
+        var tmp = document.createElement("div");
+        tmp.innerHTML = html;
+        // 移除危险标签及其内容
+        var dangerTags = tmp.querySelectorAll("script, style, iframe, object, embed, link, meta, base");
+        dangerTags.forEach(function (node) { node.remove(); });
+        // 移除所有 on* 事件属性与 javascript: 协议
+        var all = tmp.querySelectorAll("*");
+        all.forEach(function (node) {
+            var attrs = Array.prototype.slice.call(node.attributes || []);
+            attrs.forEach(function (attr) {
+                var name = attr.name.toLowerCase();
+                if (name.indexOf("on") === 0) { node.removeAttribute(attr.name); return; }
+                if (name === "href" || name === "src" || name === "xlink:href") {
+                    var val = (attr.value || "").trim().toLowerCase();
+                    if (val.indexOf("javascript:") === 0) { node.removeAttribute(attr.name); return; }
+                    // 仅 src 拦截 data:（防止内联脚本）；href 的 data: 链接常见且无害。
+                    if (name === "src" && val.indexOf("data:") === 0) { node.removeAttribute(attr.name); }
+                }
+            });
+        });
+        return tmp.innerHTML;
+    }
+    /** 用 Markdown 渲染更新说明，无 marked 或净化失败时降级为纯文本。 */
+    function renderNotes(notes) {
+        var fallback = notes || t("No release notes were provided.");
+        if (typeof window.marked !== "undefined" && typeof window.marked.parse === "function") {
+            try {
+                return sanitizeHtml(window.marked.parse(fallback));
+            } catch (_) {
+                return escapeHtml(fallback);
+            }
+        }
+        return escapeHtml(fallback);
+    }
     function showModal() {
         var node = el("nexusUpdateModal");
         if (!node) return;
-        var text = el("nexus-update-modal-notes");
-        if (text && _latest) {
+        var notesNode = el("nexus-update-modal-notes");
+        if (notesNode && _latest) {
             var notes = String(_latest.release_notes || "").trim();
-            text.value = notes || t("No release notes were provided.");
+            notesNode.innerHTML = renderNotes(notes);
         }
         var summary = el("nexus-update-modal-summary");
         if (summary && _latest) {

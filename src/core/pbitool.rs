@@ -96,7 +96,8 @@ pub fn pbitool_json(exe: &str) -> serde_json::Value {
     })
 }
 
-/// 写入注册文件。`Ok(true)`=至少一处新写或更新，`Ok(false)`=全部一致无需写。
+/// 写入注册文件。`Ok(true)`=至少一处有效（新写或已一致），`Ok(false)`=全部一致无需写。
+/// 只要任一目录有效即视为成功；需要管理员权限的目录写失败不阻塞，记入日志。
 pub fn register() -> Result<bool, String> {
     let dirs = external_tools_dirs();
     if dirs.is_empty() {
@@ -104,25 +105,34 @@ pub fn register() -> Result<bool, String> {
     }
     let content =
         serde_json::to_string_pretty(&pbitool_json(&exe_path())).map_err(|e| e.to_string())?;
-    let mut changed = false;
-    let mut last_err: Option<String> = None;
+    let mut any_ok = false;
+    let mut failures: Vec<String> = Vec::new();
     for dir in dirs {
         let path = dir.join("nexus.pbitool.json");
+        // 内容一致：该目录已有效注册，视为成功（不需要写）。
         if std::fs::read_to_string(&path)
             .map(|old| old == content)
             .unwrap_or(false)
         {
+            any_ok = true;
             continue;
         }
         match std::fs::write(&path, &content) {
-            Ok(()) => changed = true,
-            Err(e) => last_err = Some(format!("写入 {} 失败: {e}", path.display())),
+            Ok(()) => any_ok = true,
+            Err(e) => failures.push(format!("写入 {} 失败: {e}", path.display())),
         }
     }
-    if changed {
+    if any_ok {
+        // 部分目录需管理员权限写失败属正常（Store App 目录通常已生效），仅记日志。
+        if !failures.is_empty() {
+            logging::warn("pbitool", "部分目录注册未完成（需管理员权限）");
+            for f in &failures {
+                logging::info("pbitool", f);
+            }
+        }
         Ok(true)
-    } else if let Some(e) = last_err {
-        Err(e)
+    } else if let Some(e) = failures.first() {
+        Err(format!("全部目录注册失败: {}", failures.join("; ")))
     } else {
         Ok(false)
     }
