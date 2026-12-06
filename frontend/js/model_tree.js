@@ -711,8 +711,28 @@ async function pasteMeasures() {
 }
 
 async function deleteSelectedMeasures() {
-    const measureSel = treeSelection.filter(s => s.type === 'measure');
-    const folderSel = treeSelection.filter(s => s.type === 'folder');
+    // 勾选框维护 checkedMeasures，点击/Ctrl/Shift 维护 treeSelection。
+    // 两条状态都可能代表“已选度量值”，必须合并；只取其中一个会导致
+    // “勾选后点删除，弹窗有数字但请求为空/删错目标”。
+    const selected = (typeof treeSelection !== 'undefined' && Array.isArray(treeSelection))
+        ? treeSelection.slice()
+        : [];
+    (typeof checkedMeasures !== 'undefined' && Array.isArray(checkedMeasures)
+        ? checkedMeasures
+        : []
+    ).forEach(m => {
+        if (m && (m.type === 'measure' || m.name)) {
+            selected.push({
+                table: m.table,
+                name: m.name,
+                type: 'measure',
+                displayFolder: m.displayFolder || '',
+            });
+        }
+    });
+
+    const measureSel = selected.filter(s => s.type === 'measure');
+    const folderSel = selected.filter(s => s.type === 'folder');
     // 文件夹展开为度量值，合并去重
     let measures = measureSel.map(s => ({ table: s.table, name: s.name }));
     folderSel.forEach(f => { measures = measures.concat(expandFolderMeasures(f.table, f.displayFolder)); });
@@ -745,19 +765,38 @@ async function deleteSelectedMeasures() {
     let ok = 0, fail = 0;
     try {
         const res = await appBridge.api.batch_delete_measures(measures);
-        if (res && res.success) {
-            ok = res.deleted != null ? res.deleted : measures.length;
-            fail = res.failed != null ? res.failed : 0;
+        const backendDeleted = res && res.deleted != null
+            ? Number(res.deleted)
+            : (res && res.applied != null ? Number(res.applied) : null);
+        if (res && res.success && backendDeleted != null && backendDeleted >= measures.length) {
+            ok = backendDeleted;
+            fail = 0;
         } else {
+            ok = 0;
             fail = measures.length;
-            if (res && res.msg) console.warn('Batch delete reported failures:', res.msg);
+            const why = res && (res.msg || res.message)
+                ? res.msg || res.message
+                : (res && res.success ? `backend confirmed ${backendDeleted} of ${measures.length}` : 'no response');
+            console.warn('Batch delete did not delete all measures:', why);
+            if (window.appBridge && window.appBridge.api && typeof window.appBridge.api.log_js_diagnostic === 'function') {
+                await window.appBridge.api.log_js_diagnostic('batch delete verification failed', {
+                    requested: measures.length,
+                    reported: backendDeleted == null ? 'missing' : backendDeleted,
+                    reason: String(why),
+                }, 'warn');
+            }
+            if (res && res.msg) alert(`Delete failed: ${res.msg}`);
         }
     } catch (e) {
         fail = measures.length;
         console.error('Batch delete call failed', e);
     }
     treeSelection = [];
+    checkedMeasures = [];
+    checkedColumns = [];
     lastSelectedIndex = -1;
+    document.querySelectorAll('.measure-cb:checked, .column-cb:checked').forEach(cb => { cb.checked = false; });
+    if (typeof updateCheckedList === 'function') updateCheckedList();
     if (ok) { await initModelView(); renderOverview(null); }
     toast(`Deleted ${ok} measure(s)${fail ? `, ${fail} skipped/failed` : ''}`);
 }

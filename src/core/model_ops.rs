@@ -702,6 +702,7 @@ async fn apply_tmsl_batch(
         return Ok(json!({
             "success": true,
             "applied": 0,
+            "deleted": 0,
             "message": format!("{}：未发生任何更改。", action),
             "msg": format!("{}：未发生任何更改。", action)
         }));
@@ -722,6 +723,7 @@ async fn apply_tmsl_batch(
         return Ok(json!({
             "success": true,
             "applied": arr.len(),
+            "deleted": arr.len(),
             "transport": "dotnet-native",
             "message": msg,
             "msg": msg
@@ -739,6 +741,7 @@ async fn apply_tmsl_batch(
     Ok(json!({
         "success": true,
         "applied": arr.len(),
+        "deleted": arr.len(),
         "message": msg,
         "msg": msg
     }))
@@ -997,12 +1000,32 @@ pub async fn batch_delete_apply(
     catalog: &str,
     measures: &[Value],
 ) -> Result<Value, String> {
+    let requested: Vec<(String, String)> = measures
+        .iter()
+        .map(|m| (s(m.get("table")), s(m.get("name"))))
+        .filter(|(table, name)| !table.is_empty() && !name.is_empty())
+        .collect();
+    if requested.is_empty() {
+        return Ok(
+            json!({"success": true, "applied": 0, "deleted": 0, "message": "批量删除度量值：未发生任何更改。", "msg": "批量删除度量值：未发生任何更改。"}),
+        );
+    }
+
     let ops = batch_delete_tmsl(catalog, measures)?;
     let http_result = apply_tmsl_batch(port, catalog, "批量删除度量值", &ops)
         .await
         .unwrap_or_else(|e| json!({"success": false, "msg": e}));
     if http_result.get("success").and_then(Value::as_bool) == Some(true) {
-        return Ok(http_result);
+        // TMSL 的 delete 操作逐个提交，只有全部成功才返回 success:true。
+        // 显式补回 deleted 字段，避免前端拿到成功却不知道确认了多少个。
+        return Ok(json!({
+            "success": true,
+            "applied": requested.len(),
+            "deleted": requested.len(),
+            "transport": http_result.get("transport").cloned().unwrap_or_else(|| json!("dotnet-native")),
+            "message": format!("批量删除度量值：已删除 {} 个度量值。", requested.len()),
+            "msg": format!("批量删除度量值：已删除 {} 个度量值。", requested.len()),
+        }));
     }
 
     // 本地 PBI Desktop 只有 MSOLAP TCP，HTTP XMLA 通常不可用。此时走进程内
@@ -1062,6 +1085,20 @@ pub async fn batch_delete_apply(
             }
         }
     }
+    // 严格核验：桥接返回 0（表/名称不匹配、SaveChanges 未生效等）时不能再报成功，
+    // 否则界面会弹“Deleted N”但模型没有任何变化。
+    if deleted != requested.len() {
+        return Ok(json!({
+            "success": false,
+            "applied": deleted,
+            "deleted": deleted,
+            "failed": requested.len().saturating_sub(deleted),
+            "msg": format!("批量删除度量值失败：请求删除 {} 个，实际删除 {} 个；XMLA：{}",
+                requested.len(), deleted,
+                http_result.get("msg").and_then(Value::as_str).unwrap_or("不可用"))
+        }));
+    }
+
     Ok(json!({
         "success": true,
         "applied": deleted,
