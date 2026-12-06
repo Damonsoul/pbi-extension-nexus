@@ -149,6 +149,9 @@
   pair('rel.head.t', 'Release notes', '发布说明');
   pair('rel.head.d', 'What changed in each version — new features, fixes and improvements.', '每个版本改了什么 —— 新功能、修复与改进。');
   pair('rel.latest', 'LATEST', '最新');
+  pair('rel.v2110.t', 'Fixed v2.1.9 startup crash and external tool icon white background', '修复 v2.1.9 启动崩溃与外部工具图标白底');
+  pair('rel.v2110.1', '<b>Startup crash fixed</b>: v2.1.9 could fail to launch because the window icon was an ICO file while the build only supported PNG images. The window now uses the PNG icon.', '<b>启动崩溃修复</b>：v2.1.9 窗口图标使用 ICO，而构建未启用 ICO 解码，导致部分机器双击后无法启动。现已改用 PNG 图标。');
+  pair('rel.v2110.2', '<b>External tool icon</b> is transparent again, so it no longer shows a white square in Power BI dark mode.', '<b>外部工具图标</b>改回透明底，Power BI 夜间模式下不再出现白色方块。');
   pair('rel.v211.t', 'Smoother drag & drop, reliable confirmations, smarter Agnes probe', '拖拽更顺、确认可靠、Agnes 探针更聪明');
   pair('rel.v211.1', '<b>Model tree drag & drop</b> now works — a Tauri native-drag conflict is resolved. Drag measures into folders or into the DAX editor and query builder.', '<b>模型树拖拽</b>修复：解决 Tauri 原生拖放冲突，现在可以把度量值拖进文件夹、DAX 编辑器与查询构建器。');
   pair('rel.v211.2', '<b>Move measures to folder</b> falls back to TOM/CLR when local XMLA is unavailable, preserving DAX expressions and formatting.', '<b>度量值移文件夹</b>在本地 XMLA 不可用时自动降级 TOM/CLR，不改动原有表达式与格式。');

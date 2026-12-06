@@ -35,8 +35,14 @@
   <div class="wrap">
     <div class="release">
 
-      <article class="release-item latest rv" id="v2-1-1">
-        <h2>v2.1.1 <span class="release-date">2026-11-30</span> <span class="badge-new" data-i18n="rel.latest">最新</span></h2>
+      <article class="release-item latest rv" id="v2-1-10">
+        <h2>v2.1.10 <span class="release-date">2026-12-06</span> <span class="badge-new" data-i18n="rel.latest">最新</span></h2>
+        <p class="lead" data-i18n="rel.v2110.t">修复 v2.1.9 启动崩溃与外部工具图标白底</p>
+        <ul class="rich-list" data-rich="v2110"></ul>
+      </article>
+
+      <article class="release-item rv" id="v2-1-1">
+        <h2>v2.1.1 <span class="release-date">2026-11-30</span></h2>
         <p class="lead" data-i18n="rel.v211.t">拖拽更顺、确认可靠、Agnes 探针更聪明</p>
         <ul class="rich-list" data-rich="v211"></ul>
       </article>
@@ -75,6 +81,10 @@ NexusPagesI18n.init('_relTitle');
 (function () {
   var RICH = {
     en: {
+      v2110: [
+        '<b>Startup crash fixed</b>: v2.1.9 could fail to launch because the window icon was an ICO file while the build only supported PNG images. The window now uses the PNG icon.',
+        '<b>External tool icon</b> is transparent again, so it no longer shows a white square in Power BI dark mode.'
+      ],
       v211: [
         '<b>Model tree drag &amp; drop</b> now works — a Tauri native-drag conflict is resolved. Drag measures into folders or into the DAX editor and query builder.',
         '<b>Move measures to folder</b> falls back to TOM/CLR when local XMLA is unavailable, preserving DAX expressions and formatting.',
@@ -92,6 +102,10 @@ NexusPagesI18n.init('_relTitle');
       ]
     },
     zh: {
+      v2110: [
+        '<b>启动崩溃修复</b>：v2.1.9 窗口图标使用 ICO，而构建未启用 ICO 解码，导致部分机器双击后无法启动。现已改用 PNG 图标。',
+        '<b>外部工具图标</b>改回透明底，Power BI 夜间模式下不再出现白色方块。'
+      ],
       v211: [
         '<b>模型树拖拽</b>修复：解决 Tauri 原生拖放冲突，现在可以把度量值拖进文件夹、DAX 编辑器与查询构建器。',
         '<b>度量值移文件夹</b>在本地 XMLA 不可用时自动降级 TOM/CLR，不改动原有表达式与格式。',

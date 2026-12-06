@@ -4,8 +4,8 @@
 //! 规则（与 bravo/daxstudio 等第三方工具一致）：
 //! - 文件名固定 `nexus.pbitool.json`；`name` 用产品名 Nexus。
 //! - `path` 指向当前 exe 的绝对路径；升级换目录后重写即可。
-//! - `iconData` 使用**专用工具栏图标** `icons/toolbar.png`：白底不透明，
-//!   避免浅色功能区上透明 PNG 看起来「没图标」；尺寸严格 128x128。
+//! - `iconData` 使用**透明背景**的桌面图标 `icons/128x128.png`，使浅色和
+//!   深色 Power BI 功能区都能自然显示，不会出现突兀的白色方块；尺寸严格 128x128。
 //! - 同时写入所有存在的候选目录（Microsoft Store 版 / 传统安装包 / 32 位），
 //!   任一目录写入成功即视为成功；失败不阻塞启动。
 
@@ -14,13 +14,13 @@ use std::path::PathBuf;
 
 use super::logging;
 
-/// 外链图标严格 128x128 PNG，白底不透明，PBI 功能区任何主题下都可见。
+/// 外链图标严格 128x128 PNG，透明背景，适配 Power BI 浅色/深色功能区。
 fn icon_data_uri() -> String {
     format!(
         "image/png;base64,{}",
         base64::Engine::encode(
             &base64::engine::general_purpose::STANDARD,
-            include_bytes!("../../icons/toolbar.png")
+            include_bytes!("../../icons/128x128.png")
         )
     )
 }
@@ -167,8 +167,10 @@ mod tests {
             &icon["image/png;base64,".len()..],
         )
         .unwrap();
-        assert_eq!(raw, include_bytes!("../../icons/toolbar.png"));
+        assert_eq!(raw, include_bytes!("../../icons/128x128.png"));
         assert_eq!(raw[..4], [0x89, b'P', b'N', b'G']);
+        // IHDR color type 6 = RGBA（透明通道）；toolbar.png 为无 alpha 的 RGB 白底。
+        assert_eq!(raw[25], 6);
         // 严格 128x128：PBI 对尺寸异常的 PNG 会静默不显示。
         assert_eq!(&raw[16..24], &[0, 0, 0, 128, 0, 0, 0, 128]);
     }

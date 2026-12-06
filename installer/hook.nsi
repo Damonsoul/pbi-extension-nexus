@@ -5,7 +5,7 @@
 ; 并先创建 External Tools 目录（新机器上可能不存在）。
 ;
 ; iconData 由首次启动 src/core/pbitool.rs 的 register() 重写为桌面图标 icons/128x128.png 的 base64，
-; 保证外部工具图标与桌面/开始菜单一致。
+; 该图标带透明通道，夜间模式下不会出现白色方块。
 ;
 ; 卸载时 NSIS_HOOK_POSTUNINSTALL 删除注册文件，Power BI 外部工具列表
 ; 随之消失；应用数据目录不动。
