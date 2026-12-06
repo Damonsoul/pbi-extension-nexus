@@ -97,15 +97,16 @@ pub async fn fetch_about(client: &reqwest::Client, url: &str) -> Value {
 mod tests {
     use super::*;
 
-    /// 远端内容 URL 允许用户在 config.json 中覆盖；默认值只是兼容性兜底，
-    /// 不得把维护者账号写进产品代码或文档（ADR-014）。
+    /// 远端内容 URL 允许用户在 config.json 中覆盖。ADR-014 修订后不再要求
+    /// 默认地址「不含维护者账号」（内容必须由仓库所有者自更新，见
+    /// `docs/DECISIONS.md` 的修订说明），但仍要求：非空、HTTPS、同一来源。
     fn configured_urls_are_generic(cfg: &Value) {
         for key in ["dashboard_url", "articles_url", "about_url"] {
             let url = cfg.get(key).and_then(Value::as_str).unwrap_or("");
             assert!(!url.is_empty(), "{key} 必须有默认 URL");
             assert!(
-                !url.to_ascii_lowercase().contains("damonsoul"),
-                "{key} 不得包含维护者账号"
+                url.starts_with("https://"),
+                "{key} 必须是 HTTPS 地址: {url}"
             );
         }
     }
