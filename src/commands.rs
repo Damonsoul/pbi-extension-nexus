@@ -941,120 +941,123 @@ async fn chat_stream_with_tools(
                     "block": request_block,
                 }),
             );
-                let gate_outcome = if safe_powershell::requires_approval(&name) {
-                    let request_id = format!("{}-{}", id, uuid::Uuid::new_v4());
-                    let args_json = serde_json::to_string(&args_map).unwrap_or_else(|_| "{}".into());
-                    let key = safe_powershell::ApprovalKey::new(name.clone(), args_json)
-                        .with_target(agent_tools::approval_target(&state));
-                    let b64_args = base64::Engine::encode(
-                        &base64::engine::general_purpose::STANDARD,
-                        serde_json::to_string_pretty(&args_map).unwrap_or_else(|_| "{}".into()).as_bytes(),
-                    );
-                    let emit_result = app.emit(
-                        "chat-tool-approval-required",
-                        json!({
-                            "request_id": request_id,
-                            "conv_id": conv_id,
-                            "tool_name": name,
-                            "args_b64": b64_args,
-                            "args_preview": serde_json::to_string_pretty(&args_map)
-                                .unwrap_or_else(|_| "{}".into())
-                                .chars().take(4000).collect::<String>(),
-                        }),
-                    );
-                    if emit_result.is_err() {
-                        // Fail closed: without a UI there is nobody to approve.
-                        safe_powershell::ApprovalOutcome::Block("approval UI unavailable")
-                    } else {
-                        // The gate blocks a thread on a condvar until the UI
-                        // answers or the timeout expires. Run it off the async
-                        // worker so a pending modal cannot stall the runtime.
-                        let gate = state.tool_approval.clone();
-                        match tokio::task::spawn_blocking(move || gate.request(&key, request_id)).await {
-                            Ok(outcome) => outcome,
-                            Err(_) => safe_powershell::ApprovalOutcome::Block("approval worker failed"),
-                        }
-                    }
-                } else {
-                    safe_powershell::ApprovalOutcome::Allow
-                };
-                let gate_block = match &gate_outcome {
-                    safe_powershell::ApprovalOutcome::Block(r) => Some(*r),
-                    safe_powershell::ApprovalOutcome::Allow => None,
-                };
-                // A stop can land while the modal is open; never run a write
-                // after the generation was aborted, even if approval arrived.
-                let aborted = state
-                    .abort_generation
-                    .load(std::sync::atomic::Ordering::SeqCst)
-                    >= generation;
-                let denied = gate_block.is_some() || aborted;
-                let (content, tool_failed) = if denied {
-                    let reason = gate_block.unwrap_or("generation was stopped");
-                    let error_block = json!({
-                        "type": "tool_result",
-                        "version": 1,
-                        "request_id": id,
+            let gate_outcome = if safe_powershell::requires_approval(&name) {
+                let request_id = format!("{}-{}", id, uuid::Uuid::new_v4());
+                let args_json = serde_json::to_string(&args_map).unwrap_or_else(|_| "{}".into());
+                let key = safe_powershell::ApprovalKey::new(name.clone(), args_json)
+                    .with_target(agent_tools::approval_target(&state));
+                let b64_args = base64::Engine::encode(
+                    &base64::engine::general_purpose::STANDARD,
+                    serde_json::to_string_pretty(&args_map)
+                        .unwrap_or_else(|_| "{}".into())
+                        .as_bytes(),
+                );
+                let emit_result = app.emit(
+                    "chat-tool-approval-required",
+                    json!({
+                        "request_id": request_id,
+                        "conv_id": conv_id,
                         "tool_name": name,
-                        "status": "error",
-                        "value": format!("工具执行被审批门阻止：{reason}"),
-                        "value_type": "text",
-                        "title": name,
-                        "icon": null,
-                        "label": name,
-                        "value_preview": String::new(),
-                        "show_request": true,
-                        "request_call": tool_display::tool_request_call(&name, &json!(args_map)),
-                    });
-                    segments.push(json!({"content_type":"tool_result",
-                        "content": serde_json::to_string(&error_block).unwrap_or_default()}));
-                    let _ = app.emit(
-                        "chat-tool-block",
-                        json!({"conv_id": conv_id, "generation": generation, "block": error_block}),
-                    );
-                    (format!("{{\"error\":{}}}", json!(reason)), true)
+                        "args_b64": b64_args,
+                        "args_preview": serde_json::to_string_pretty(&args_map)
+                            .unwrap_or_else(|_| "{}".into())
+                            .chars().take(4000).collect::<String>(),
+                    }),
+                );
+                if emit_result.is_err() {
+                    // Fail closed: without a UI there is nobody to approve.
+                    safe_powershell::ApprovalOutcome::Block("approval UI unavailable")
                 } else {
-                    match agent_tools::run(&state, &cfg, &name, &args_map).await {
-                        Ok(s) => {
-                            let failed = serde_json::from_str::<Value>(&s)
-                                .ok()
-                                .map(|v| {
-                                    v.get("success").and_then(Value::as_bool) == Some(false)
-                                        || v.get("error").is_some()
-                                })
-                                .unwrap_or(false);
-                            (s, failed)
-                        }
-                        Err(e) => {
-                            let error_block = json!({
-                                "type": "tool_result",
-                                "version": 1,
-                                "request_id": id,
-                                "tool_name": name,
-                                "status": "error",
-                                "value": e,
-                                "value_type": "text",
-                                "title": name,
-                                "icon": null,
-                                "label": name,
-                                "value_preview": String::new(),
-                                "show_request": true,
-                                "request_call": tool_display::tool_request_call(&name, &json!(args_map)),
-                            });
-                            segments.push(json!({"content_type":"tool_result",
-                                "content": serde_json::to_string(&error_block).unwrap_or_default()}));
-                            let _ = app.emit(
-                                "chat-tool-block",
-                                json!({
-                                    "conv_id": conv_id,
-                                    "generation": generation,
-                                    "block": error_block,
-                                }),
-                            );
-                            (format!("{{\"error\":{}}}", json!(e)), true)
-                        }
+                    // The gate blocks a thread on a condvar until the UI
+                    // answers or the timeout expires. Run it off the async
+                    // worker so a pending modal cannot stall the runtime.
+                    let gate = state.tool_approval.clone();
+                    match tokio::task::spawn_blocking(move || gate.request(&key, request_id)).await
+                    {
+                        Ok(outcome) => outcome,
+                        Err(_) => safe_powershell::ApprovalOutcome::Block("approval worker failed"),
                     }
-                };
+                }
+            } else {
+                safe_powershell::ApprovalOutcome::Allow
+            };
+            let gate_block = match &gate_outcome {
+                safe_powershell::ApprovalOutcome::Block(r) => Some(*r),
+                safe_powershell::ApprovalOutcome::Allow => None,
+            };
+            // A stop can land while the modal is open; never run a write
+            // after the generation was aborted, even if approval arrived.
+            let aborted = state
+                .abort_generation
+                .load(std::sync::atomic::Ordering::SeqCst)
+                >= generation;
+            let denied = gate_block.is_some() || aborted;
+            let (content, tool_failed) = if denied {
+                let reason = gate_block.unwrap_or("generation was stopped");
+                let error_block = json!({
+                    "type": "tool_result",
+                    "version": 1,
+                    "request_id": id,
+                    "tool_name": name,
+                    "status": "error",
+                    "value": format!("工具执行被审批门阻止：{reason}"),
+                    "value_type": "text",
+                    "title": name,
+                    "icon": null,
+                    "label": name,
+                    "value_preview": String::new(),
+                    "show_request": true,
+                    "request_call": tool_display::tool_request_call(&name, &json!(args_map)),
+                });
+                segments.push(json!({"content_type":"tool_result",
+                        "content": serde_json::to_string(&error_block).unwrap_or_default()}));
+                let _ = app.emit(
+                    "chat-tool-block",
+                    json!({"conv_id": conv_id, "generation": generation, "block": error_block}),
+                );
+                (format!("{{\"error\":{}}}", json!(reason)), true)
+            } else {
+                match agent_tools::run(&state, &cfg, &name, &args_map).await {
+                    Ok(s) => {
+                        let failed = serde_json::from_str::<Value>(&s)
+                            .ok()
+                            .map(|v| {
+                                v.get("success").and_then(Value::as_bool) == Some(false)
+                                    || v.get("error").is_some()
+                            })
+                            .unwrap_or(false);
+                        (s, failed)
+                    }
+                    Err(e) => {
+                        let error_block = json!({
+                            "type": "tool_result",
+                            "version": 1,
+                            "request_id": id,
+                            "tool_name": name,
+                            "status": "error",
+                            "value": e,
+                            "value_type": "text",
+                            "title": name,
+                            "icon": null,
+                            "label": name,
+                            "value_preview": String::new(),
+                            "show_request": true,
+                            "request_call": tool_display::tool_request_call(&name, &json!(args_map)),
+                        });
+                        segments.push(json!({"content_type":"tool_result",
+                                "content": serde_json::to_string(&error_block).unwrap_or_default()}));
+                        let _ = app.emit(
+                            "chat-tool-block",
+                            json!({
+                                "conv_id": conv_id,
+                                "generation": generation,
+                                "block": error_block,
+                            }),
+                        );
+                        (format!("{{\"error\":{}}}", json!(e)), true)
+                    }
+                }
+            };
             if tool_failed {
                 messages.push(json!({"role":"tool","tool_call_id":id,"content":content}));
                 continue;
@@ -1178,10 +1181,14 @@ pub fn util_save_text(path: String, content: String) -> Result<Value, String> {
 }
 
 /// 应用信息（关于页展示版本号与技术栈）。
+///
+/// 版本号来自 `core::version_meta`，是全局唯一来源：关于页、状态弹窗、
+/// 更新检查都读它，不再各自写死。
 #[tauri::command]
 pub fn app_info() -> Result<Value, String> {
     Ok(json!({
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": crate::core::version_meta::VERSION,
+        "version_label": crate::core::version_meta::label(),
         "name": "Nexus",
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
@@ -3273,7 +3280,11 @@ fn checksum_for_asset(text: &str, asset_name: &str) -> Option<String> {
         if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             continue;
         }
-        let normalized = name.rsplit('/').next().unwrap_or(name).trim_start_matches('*');
+        let normalized = name
+            .rsplit('/')
+            .next()
+            .unwrap_or(name)
+            .trim_start_matches('*');
         if normalized == asset_name {
             return Some(hash.to_ascii_lowercase());
         }
@@ -3345,7 +3356,7 @@ fn preferred_asset(release: &GitHubRelease) -> Option<&GitHubAsset> {
 
 #[tauri::command]
 pub async fn updater_check() -> Result<serde_json::Value, String> {
-    let current = env!("CARGO_PKG_VERSION").to_string();
+    let current = crate::core::version_meta::VERSION.to_string();
     let repo = updater_repo();
     if repo.is_empty() {
         return Ok(serde_json::json!({
@@ -3382,12 +3393,29 @@ pub async fn updater_check() -> Result<serde_json::Value, String> {
     }))
 }
 
+/// 向前端推一条更新进度事件；没有窗口（如单元测试直接调用）时静默忽略。
+fn emit_update_progress(app: &tauri::AppHandle, stage: &str, downloaded: u64, total: Option<u64>) {
+    use tauri::Emitter;
+    let _ = app.emit(
+        "updater:progress",
+        serde_json::json!({
+            "stage": stage,
+            "downloaded": downloaded,
+            "total": total.unwrap_or(0),
+        }),
+    );
+}
+
 #[tauri::command]
-pub async fn updater_install(asset_name: Option<String>) -> Result<serde_json::Value, String> {
+pub async fn updater_install(
+    app: tauri::AppHandle,
+    asset_name: Option<String>,
+) -> Result<serde_json::Value, String> {
     let repo = updater_repo();
     if repo.is_empty() {
         return Err("未配置更新仓库（updater_repo）".to_string());
     }
+    emit_update_progress(&app, "resolving", 0, None);
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let client = crate::state::http_client_checked(30).map_err(|e| e.to_string())?;
     let response = client
@@ -3407,17 +3435,36 @@ pub async fn updater_install(asset_name: Option<String>) -> Result<serde_json::V
     } else {
         preferred_asset(&release).ok_or_else(|| "该版本没有可安装的 Windows 安装包".to_string())?
     };
-    let bytes = client
+    // 流式下载：分块读取并推送进度，替代一次性 bytes()（后者会让界面在几十秒里毫无反馈）。
+    let response = client
         .get(&asset.browser_download_url)
         .header("User-Agent", "Nexus-Updater")
         .send()
         .await
-        .map_err(|e| e.to_string())?
-        .error_for_status()
         .map_err(|e| format!("下载安装包失败：{e}"))?
-        .bytes()
+        .error_for_status()
+        .map_err(|e| format!("下载安装包失败：{e}"))?;
+    let total = response.content_length();
+    let mut downloaded: u64 = 0;
+    // 进度按 256 KB 节流，避免每收到一小块就跨进程推一次事件。
+    const PROGRESS_STEP: u64 = 256 * 1024;
+    let mut next_report = PROGRESS_STEP;
+    let mut bytes: Vec<u8> = Vec::with_capacity(total.unwrap_or(0) as usize);
+    let mut stream = response;
+    while let Some(chunk) = stream
+        .chunk()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("下载安装包失败：{e}"))?
+    {
+        bytes.extend_from_slice(&chunk);
+        downloaded += chunk.len() as u64;
+        if downloaded >= next_report || total == Some(downloaded) {
+            emit_update_progress(&app, "downloading", downloaded, total);
+            next_report = downloaded + PROGRESS_STEP;
+        }
+    }
+    emit_update_progress(&app, "downloading", downloaded, total.or(Some(downloaded)));
+    emit_update_progress(&app, "verifying", downloaded, total);
     // SEC-004: 先下载校验清单，再校验安装包哈希；任何一步失败都不提权启动。
     let sums_url = client
         .get(&asset.browser_download_url)
@@ -3456,19 +3503,64 @@ pub async fn updater_install(asset_name: Option<String>) -> Result<serde_json::V
         .ok_or_else(|| "安装包文件名无效".to_string())?;
     let path = dir.join(safe_name);
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
-    let ps = format!(
-        "Start-Process -FilePath '{}' -ArgumentList '/S' -Verb RunAs",
-        path.to_string_lossy().replace('\'', "''")
-    );
-    crate::core::pbi_diag::quiet_command("powershell")
-        .arg("-NoProfile")
-        .arg("-Command")
-        .arg(&ps)
-        .spawn()
-        .map_err(|e| format!("启动安装程序失败：{e}"))?;
+    emit_update_progress(&app, "installing", downloaded, total);
+    launch_installer_elevated(&path)?;
     Ok(
         serde_json::json!({"success": true, "path": path.to_string_lossy(), "message": "安装程序已启动"}),
     )
+}
+
+/// 以管理员权限启动已校验的安装包。
+///
+/// 旧实现 spawn `powershell -Command Start-Process -Verb RunAs`：控制台程序即使用
+/// CREATE_NO_WINDOW 启动，UAC 提权也会另起一个控制台，用户会看到黑框。改用
+/// ShellExecuteW 的 `runas` 谓词，由 Windows 直接弹出 UAC，不再经过任何控制台进程。
+#[cfg(windows)]
+fn launch_installer_elevated(path: &std::path::Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    fn wide(s: &std::ffi::OsStr) -> Vec<u16> {
+        s.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    let file = wide(path.as_os_str());
+    let verb = wide(std::ffi::OsStr::new("runas"));
+    let args = wide(std::ffi::OsStr::new("/S"));
+    // SAFETY: 所有指针都指向以 NUL 结尾的 UTF-16 缓冲区，且在整个调用期间存活。
+    let ret = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            args.as_ptr(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // ShellExecuteW 返回值 <= 32 表示失败（32 及以上才是成功句柄）。
+    if ret as isize <= 32 {
+        return Err(format!(
+            "启动安装程序失败（ShellExecute 返回 {}），请手动运行下载的安装包",
+            ret as isize
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn launch_installer_elevated(path: &std::path::Path) -> Result<(), String> {
+    std::process::Command::new(path)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("启动安装程序失败：{e}"))
+}
+
+/// 更新完成后退出应用，让安装器替换正在运行的文件。
+#[tauri::command]
+pub fn app_exit(app: tauri::AppHandle) {
+    app.exit(0);
 }
 
 #[cfg(test)]
@@ -3481,13 +3573,18 @@ mod tests {
 abc123  other.exe
 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  NexusSetup.exe
 ";
-        assert_eq!(checksum_for_asset(text, "NexusSetup.exe").unwrap(),
-            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        assert_eq!(
+            checksum_for_asset(text, "NexusSetup.exe").unwrap(),
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        );
         assert!(checksum_for_asset(text, "missing.exe").is_none());
     }
 
     #[test]
     fn sha256_hex_matches_known_vector() {
-        assert_eq!(sha256_hex(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 }

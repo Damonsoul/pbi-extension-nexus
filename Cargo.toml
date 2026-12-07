@@ -46,6 +46,17 @@ encoding_rs = "0.8"
 # 在进程内加载 hostfxr / .NET 托管桥接程序集（不依赖 PowerShell）。
 libloading = "0.8"
 
+# 仅 Windows：进程内读注册表代理、解析快捷方式，避免 spawn reg/PowerShell 时闪黑框。
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Registry",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+] }
+
 
 
 

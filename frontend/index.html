@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-page-node-id="jMvm4EN3OVQuGNLAsdRsmm" data-version="2.1.8">
+<html lang="zh-CN" data-page-node-id="jMvm4EN3OVQuGNLAsdRsmm">
 
 <head data-page-node-id="DorAxaBcjXFTmjuOtGGoT2">
     <meta charset="UTF-8" data-page-node-id="qmYgrklHYuHu2m95kygVaB">
@@ -2547,7 +2547,7 @@
                                             <span class="badge text-bg-light border" data-i18n="PolyForm Noncommercial · free for non-commercial use">PolyForm Noncommercial · free for non-commercial use</span>
                                         </div>
                                         <div class="row g-2 small">
-                                            <div class="col-4 text-muted" data-i18n="Version">Version</div><div class="col-8 fw-semibold">2.1.1</div>
+                                            <div class="col-4 text-muted" data-i18n="Version">Version</div><div class="col-8 fw-semibold" data-app-version>—</div>
                                             <div class="col-4 text-muted" data-i18n="Updates">Updates</div><div class="col-8"><span id="nexus-update-status" class="text-muted" data-i18n="Ready to check">Ready to check</span><span id="nexus-update-version" class="text-muted"></span></div>
                                         </div>
                                         <div class="nexus-update-box d-flex align-items-center gap-2 mt-3">
@@ -2634,6 +2634,17 @@
                 </div>
                 <div class="modal-body">
                     <div id="nexus-update-modal-summary" class="mb-3"></div>
+                    <!-- 下载/校验/安装进度：只在点击「Update now」后出现 -->
+                    <div id="nexus-update-progress" class="mb-3 d-none">
+                        <div class="d-flex justify-content-between small mb-1">
+                            <span id="nexus-update-progress-label" data-i18n="Preparing download...">Preparing download...</span>
+                            <span id="nexus-update-progress-pct" class="text-muted"></span>
+                        </div>
+                        <div class="progress" style="height:10px" role="progressbar" aria-valuemin="0" aria-valuemax="100">
+                            <div id="nexus-update-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated" style="width:0%"></div>
+                        </div>
+                        <div id="nexus-update-progress-detail" class="small text-muted mt-1"></div>
+                    </div>
                     <div class="mb-3">
                         <label class="form-label fw-bold" data-i18n="Release notes">Release notes</label>
                         <div id="nexus-update-modal-notes" class="markdown-content small" style="max-height:320px;overflow-y:auto"></div>

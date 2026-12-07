@@ -38,6 +38,7 @@ pub mod token_usage;
 pub mod tom_write;
 pub mod tool_display;
 pub mod tool_registry;
+pub mod version_meta;
 pub mod web_search;
 pub mod wintext;
 pub mod xmla;

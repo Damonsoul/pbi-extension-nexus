@@ -104,24 +104,14 @@ pub fn http_client_checked(timeout_secs: u64) -> Result<reqwest::Client, String>
 
 #[cfg(windows)]
 fn windows_system_proxy() -> Option<String> {
-    // WinINET 的 InternetGetProxyInfoW 在部分 Windows SDK 里导出名不稳定，
-    // 统一从注册表读取当前用户的代理设置（与浏览器「Internet 选项」一致）。
-    use std::process::Command;
-
-    let output = Command::new("reg")
-        .args([
-            "query",
-            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
-            "/v",
-            "ProxyServer",
-        ])
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let value = text.split_whitespace().last()?.trim().to_string();
+    // 直接读当前用户的注册表值（与浏览器「Internet 选项」一致）。
+    // 旧实现 spawn `reg query`：GUI 进程拉起控制台程序会闪一下黑框，
+    // 而每次检查/下载更新都会走到这里，用户反复看到黑框。改为进程内查询。
+    let value = reg_read_string(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings",
+        "ProxyServer",
+    )?;
+    let value = value.trim().to_string();
     if value.is_empty() || value == "ProxyServer" {
         return None;
     }
@@ -130,6 +120,74 @@ fn windows_system_proxy() -> Option<String> {
     } else {
         Some(format!("http://{value}"))
     }
+}
+
+/// 读 `HKCU` 下某个字符串值；缺失或类型不对返回 None。
+#[cfg(windows)]
+fn reg_read_string(subkey: &str, name: &str) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, REG_SZ,
+    };
+
+    fn wide(s: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    let subkey_w = wide(subkey);
+    let name_w = wide(name);
+    let mut key: HKEY = std::ptr::null_mut();
+    // SAFETY: 两个字符串均为以 NUL 结尾的 UTF-16 缓冲区；key 只在成功时写入并被关闭。
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, subkey_w.as_ptr(), 0, KEY_READ, &mut key)
+            != ERROR_SUCCESS
+        {
+            return None;
+        }
+    }
+    let mut value_type: u32 = 0;
+    let mut size: u32 = 0;
+    // SAFETY: 传空缓冲区只查询长度，符合 RegQueryValueExW 的约定。
+    unsafe {
+        if RegQueryValueExW(
+            key,
+            name_w.as_ptr(),
+            std::ptr::null(),
+            &mut value_type,
+            std::ptr::null_mut(),
+            &mut size,
+        ) != ERROR_SUCCESS
+            || value_type != REG_SZ
+            || size < 2
+        {
+            RegCloseKey(key);
+            return None;
+        }
+    }
+    // 按 u16 分配（wchar_t 宽度），保证缓冲区对 W 系列 API 正确对齐。
+    let units_count = (size as usize).div_ceil(2);
+    let mut buf = vec![0u16; units_count];
+    // SAFETY: buf 长度来自上一步查询得到的 size，足以容纳数据。
+    unsafe {
+        let ok = RegQueryValueExW(
+            key,
+            name_w.as_ptr(),
+            std::ptr::null(),
+            &mut value_type,
+            buf.as_mut_ptr().cast(),
+            &mut size,
+        ) == ERROR_SUCCESS;
+        RegCloseKey(key);
+        if !ok {
+            return None;
+        }
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16(&buf[..end]).ok()
 }
 
 #[cfg(not(windows))]

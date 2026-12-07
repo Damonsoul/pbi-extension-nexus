@@ -117,7 +117,9 @@ pub fn run() {
                 &app.config().app.windows[0],
             )?
             .data_directory(data_dir)
-            .icon(tauri::image::Image::from_bytes(include_bytes!("../icons/128x128.png"))?)?
+            .icon(tauri::image::Image::from_bytes(include_bytes!(
+                "../icons/128x128.png"
+            ))?)?
             .build()?;
             let _ = window;
 
@@ -256,6 +258,7 @@ pub fn run() {
             commands::pbitool_unregister,
             commands::updater_check,
             commands::updater_install,
+            commands::app_exit,
             commands::util_self_check,
             // 日志与诊断（错误弹窗）
             commands::log_tail,

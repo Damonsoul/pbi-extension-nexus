@@ -12,6 +12,10 @@
 
     var _latest = null;
     var _checking = false;
+    var _installing = false;
+    // 版本号的唯一来源是后端 app_info（Cargo.toml 编译期注入）。页面里
+    // 任何展示版本号的位置都读这里，不要写死数字。
+    var _appVersion = "";
 
     function api() {
         return (window.appBridge && window.appBridge.api) || null;
@@ -34,6 +38,112 @@
     function showInstall(show) {
         var btn = el("nexus-update-install");
         if (btn) btn.classList.toggle("d-none", !show);
+    }
+    /** 把后端注入的版本号写进所有占位位置（关于页、状态弹窗）。 */
+    function applyVersion(version, label) {
+        _appVersion = String(version || "");
+        if (!_appVersion) return;
+        var text = label || ("v" + _appVersion);
+        var node = document.querySelector("[data-app-version]");
+        if (node) node.textContent = text;
+        // 关于页「Updates」行在未检查前也显示当前版本，避免空白。
+        var status = el("nexus-update-status");
+        var vNode = el("nexus-update-version");
+        if (status && vNode && !vNode.textContent && !_latest) {
+            vNode.textContent = " " + text;
+        }
+    }
+    async function loadVersion() {
+        var a = api();
+        if (!a || !a.app_info) return;
+        try {
+            var r = await a.app_info();
+            if (r) applyVersion(r.version, r.version_label);
+        } catch (_) { /* 版本显示失败不影响其他功能 */ }
+    }
+    window.nexusAppVersion = function () { return _appVersion; };
+
+    /** 进度条：stage = resolving / downloading / verifying / installing / restarting */
+    function updateProgress(stage, downloaded, total) {
+        var box = el("nexus-update-progress");
+        if (!box) return;
+        box.classList.remove("d-none");
+        var bar = el("nexus-update-progress-bar");
+        var pctNode = el("nexus-update-progress-pct");
+        var labelNode = el("nexus-update-progress-label");
+        var detailNode = el("nexus-update-progress-detail");
+
+        var percent = 0;
+        var label = "Preparing download...";
+        if (stage === "downloading") {
+            label = "Downloading update...";
+            percent = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : 0;
+        } else if (stage === "verifying") {
+            label = "Verifying installer...";
+            percent = 100;
+        } else if (stage === "installing") {
+            label = "Launching installer...";
+            percent = 100;
+        } else if (stage === "restarting") {
+            label = "Restarting Nexus...";
+            percent = 100;
+        }
+        if (labelNode) {
+            // 固定英文源文案，交给 nexus-i18n.js 换语言。
+            labelNode.setAttribute("data-i18n", label);
+            labelNode.textContent = t(label);
+        }
+        if (bar) {
+            bar.style.width = percent + "%";
+            bar.setAttribute("aria-valuenow", String(percent));
+            // 校验/安装阶段不再显示「滚动」动画，避免看起来仍在下载。
+            if (stage === "verifying" || stage === "installing" || stage === "restarting") {
+                bar.classList.remove("progress-bar-animated", "progress-bar-striped");
+            }
+        }
+        if (pctNode) pctNode.textContent = percent > 0 ? percent + "%" : "";
+        if (detailNode) {
+            detailNode.textContent = (stage === "downloading" && total > 0)
+                ? formatBytes(downloaded) + " / " + formatBytes(total)
+                : "";
+        }
+    }
+    function formatBytes(n) {
+        var v = Number(n) || 0;
+        if (v >= 1024 * 1024) return (v / (1024 * 1024)).toFixed(1) + " MB";
+        if (v >= 1024) return Math.round(v / 1024) + " KB";
+        return v + " B";
+    }
+    function resetProgress() {
+        var box = el("nexus-update-progress");
+        if (box) box.classList.add("d-none");
+        var bar = el("nexus-update-progress-bar");
+        if (bar) {
+            bar.style.width = "0%";
+            bar.classList.add("progress-bar-striped", "progress-bar-animated");
+        }
+        var pct = el("nexus-update-progress-pct");
+        if (pct) pct.textContent = "";
+        var detail = el("nexus-update-progress-detail");
+        if (detail) detail.textContent = "";
+    }
+    /** 安装器已启动：提示用户重启以完成替换（安装进程会占用应用目录）。 */
+    function promptRestart() {
+        var message = t("The installer has started. Nexus will close now and reopen when installation finishes.");
+        var title = t("Update ready");
+        if (typeof window.nexusConfirm === "function") {
+            window.nexusConfirm(message, title).then(function (ok) {
+                if (ok) exitForUpdate();
+            }).catch(function () { exitForUpdate(); });
+        } else if (window.confirm(message)) {
+            exitForUpdate();
+        }
+    }
+    async function exitForUpdate() {
+        var a = api();
+        try {
+            if (a && a.app_exit) await a.app_exit();
+        } catch (_) { /* 后端退出失败时保持窗口，用户可手动关闭 */ }
     }
     function escapeHtml(value) {
         return String(value === null || value === undefined ? "" : value)
@@ -212,21 +322,38 @@
     window.nexusInstallUpdate = async function () {
         var a = api();
         if (!a || !a.updater_install) { setStatus("Updates are unavailable in this environment"); return; }
+        if (_installing) return;
+        _installing = true;
         var target = _latest && _latest.asset_name;
         showInstall(false);
         setStatus("Downloading update...");
-        hideModal();
+        resetProgress();
+        updateProgress("resolving", 0, 0);
+        // 下载期间保持弹窗打开，把进度直接画在弹窗里；不再关闭弹窗让用户看不到反馈。
+        var confirmBtn = el("nexus-update-modal-confirm");
+        var cancelBtn = el("nexus-update-modal-cancel");
+        if (confirmBtn) confirmBtn.disabled = true;
+        if (cancelBtn) cancelBtn.disabled = true;
         try {
             var r = await a.updater_install(target || undefined);
             if (!r || r.success === false) {
                 setStatus("Update failed", (r && (r.msg || r.error)) || "Unknown error");
                 showInstall(true);
+                if (typeof window.nexusAlert === "function") {
+                    window.nexusAlert((r && (r.msg || r.error)) || t("Update failed"), t("Check for updates"));
+                }
                 return;
             }
             setStatus("Installer launched");
+            updateProgress("installing", 0, 0);
+            promptRestart();
         } catch (e) {
             setStatus("Update failed", String((e && e.message) || e));
             showInstall(true);
+        } finally {
+            _installing = false;
+            if (confirmBtn) confirmBtn.disabled = false;
+            if (cancelBtn) cancelBtn.disabled = false;
         }
     };
 
@@ -298,7 +425,23 @@
         } catch (_) { /* 静默：不打扰用户 */ }
     }
 
+    /** 监听后端流式下载的进度事件 updater:progress。 */
+    function listenProgress() {
+        var ev = (window.__TAURI__ && window.__TAURI__.event) || null;
+        if (!ev || typeof ev.listen !== "function") return;
+        ev.listen("updater:progress", function (e) {
+            var p = (e && e.payload) || {};
+            updateProgress(String(p.stage || ""), Number(p.downloaded) || 0, Number(p.total) || 0);
+        });
+    }
+    // 测试钩子：jsdom 环境没有 Tauri event API，测试通过它直接驱动进度条 UI。
+    window.nexusUpdateProgressTestHook = function (payload) {
+        updateProgress(String((payload && payload.stage) || ""), Number(payload && payload.downloaded) || 0, Number(payload && payload.total) || 0);
+    };
+
     function start() {
+        loadVersion();
+        listenProgress();
         initAutoCheckSwitch();
         autoCheckOnStartup();
         maybeStarReminder();

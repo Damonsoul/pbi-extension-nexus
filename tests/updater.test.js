@@ -24,6 +24,8 @@ function harness(options = {}) {
         checked: false,
         title: '',
         className: '',
+        style: {},
+        disabled: false,
         attrs: {},
         children: [],
         appendChild(c) { this.children.push(c); this.textContent += c.textContent; },
@@ -40,7 +42,7 @@ function harness(options = {}) {
     }
     return elements[id];
   }
-  const calls = { check: [], install: [], config: [], set: [], alerts: [] };
+  const calls = { check: [], install: [], config: [], set: [], alerts: [], exits: [], confirms: [] };
   const modal = {
     shown: 0,
     hidden: 0,
@@ -52,9 +54,11 @@ function harness(options = {}) {
       calls.check.push(true);
       return options.checkResult || { success: true, update_available: false, current_version: '2.1.1' };
     },
-    updater_install: async (target) => { calls.install.push(target); return { success: true }; },
+    updater_install: async (target) => { calls.install.push(target); return options.installResult || { success: true }; },
     get_config: async () => { calls.config.push(true); return options.config || { auto_check_update: false }; },
     save_config: async (k, v) => { calls.set.push([k, v]); return { success: true }; },
+    app_info: async () => { return options.appInfo || { version: '2.1.1', version_label: 'v2.1.1' }; },
+    app_exit: async () => { calls.exits.push(true); return { success: true }; },
   };
   const w = {
     appBridge: { api },
@@ -62,6 +66,8 @@ function harness(options = {}) {
     marked: { parse: (s) => '<p>' + String(s).replace(/\n/g, '<br>') + '</p>' },
     nexusT: (s) => options.zh ? ({ 'Check for updates': '检查更新', 'Update available': '有可用更新', 'Up to date': '已是最新版本' }[s] || s) : s,
     nexusAlert: (message, title) => calls.alerts.push([message, title]),
+    // nexusConfirm 可由测试注入答案；默认同意（模拟用户点「确定」）。
+    nexusConfirm: async (message, title) => { calls.confirms.push([message, title]); return options.confirmAnswer !== undefined ? options.confirmAnswer : true; },
     bootstrap: { Modal: { getOrCreateInstance: () => modal } },
     setTimeout: (fn) => {},
   };
@@ -70,6 +76,8 @@ function harness(options = {}) {
     documentElement: { lang: options.zh ? 'zh' : 'en' },
     addEventListener() {},
     getElementById: (id) => elements[id] || null,
+    // 版本占位节点：关于页 [data-app-version]。
+    querySelector: (sel) => (sel === '[data-app-version]' ? (elements['app-version-node'] || null) : null),
     body: { appendChild(c) { if (!elements[c.id]) elements[c.id] = c; } },
     createElement: () => {
       const node = {
@@ -171,13 +179,14 @@ test('设置开关保存 auto_check_update 配置', async () => {
   assert.strictEqual(h.elements['auto-check-update-msg'].textContent, 'Saved');
 });
 
-test('下载安装按钮把 asset_name 传给后端', async () => {
+test('下载安装按钮把 asset_name 传给后端，进度在弹窗内展示', async () => {
   const h = harness({ checkResult: { success: true, update_available: true, latest_version: '2.2.0', asset_name: 'NexusSetup.exe' } });
   h.mk('tb-update'); h.mk('tb-update-dot'); h.mk('nexus-update-status'); h.mk('nexus-update-install');
   await h.w.nexusCheckUpdate(true);
   await h.w.nexusInstallUpdate();
   assert.deepStrictEqual(h.calls.install, ['NexusSetup.exe']);
-  assert.strictEqual(h.modal.hidden, 1);
+  // 下载期间弹窗保持打开（进度条画在弹窗里），不再 hideModal 让界面无反馈。
+  assert.strictEqual(h.modal.hidden, 0);
 });
 
 test('更新弹窗的取消按钮只关闭弹窗，不触发安装', () => {
@@ -195,4 +204,113 @@ test('更新检查失败时给出具体原因而不是笼统提示', async () =>
   await h.w.nexusCheckUpdate(true);
   assert.strictEqual(h.calls.alerts.length, 1);
   assert.match(h.calls.alerts[0][0], /network|网络/);
+});
+
+/* ===== 版本单一来源 ===== */
+
+test('启动时从 app_info 读取版本号并写入关于页占位节点', async () => {
+  const h = harness({ appInfo: { version: '9.9.9', version_label: 'v9.9.9' } });
+  const node = h.mk('app-version-node');
+  node.textContent = '—';
+  await new Promise((r) => setImmediate(r));
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(node.textContent, 'v9.9.9');
+  assert.strictEqual(h.w.nexusAppVersion(), '9.9.9');
+});
+
+test('index.html 不再硬编码版本号，占位节点存在', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
+  assert.match(html, /data-app-version/, '关于页应有 data-app-version 占位节点');
+  // 关于页版本行不允许出现写死的版本数字（占位符由 JS 填充）。
+  const row = html.match(/<div class="col-4 text-muted" data-i18n="Version">[\s\S]{0,200}/);
+  assert.ok(row, '版本行应存在');
+  assert.doesNotMatch(row[0], /2\.\d+\.\d+/, '版本行不得写死版本号');
+  assert.doesNotMatch(html, /data-version="\d/, 'html 根节点不得写死 data-version');
+});
+
+/* ===== 下载进度 ===== */
+
+test('updater:progress 事件驱动进度条（下载中显示百分比与体积）', () => {
+  const h = harness();
+  h.mk('nexus-update-progress'); h.mk('nexus-update-progress-bar');
+  h.mk('nexus-update-progress-label'); h.mk('nexus-update-progress-pct'); h.mk('nexus-update-progress-detail');
+  // 模拟 progress 监听回调
+  let handler = null;
+  h.w.__TAURI__ = { event: { listen: async (name, fn) => { handler = fn; } } };
+  // 手动触发 loadVersion/listenProgress 不可行（start 只在 DOMContentLoaded 里跑），
+  // 直接调用内部导出的行为等价物：nexusInstallUpdate 里的 updateProgress 经事件进入。
+  // 这里通过 vm 上下文暴露的 nexusUpdateProgressTestHook 验证 UI 更新。
+  assert.ok(h.w.nexusUpdateProgressTestHook, '应有测试钩子');
+  h.w.nexusUpdateProgressTestHook({ stage: 'downloading', downloaded: 5 * 1024 * 1024, total: 10 * 1024 * 1024 });
+  const bar = h.elements['nexus-update-progress-bar'];
+  assert.strictEqual(bar.style.width, '50%');
+  assert.match(h.elements['nexus-update-progress-pct'].textContent, /50%/);
+  assert.match(h.elements['nexus-update-progress-detail'].textContent, /5\.0 MB/);
+  assert.match(h.elements['nexus-update-progress-detail'].textContent, /10\.0 MB/);
+  assert.ok(!h.elements['nexus-update-progress'].classList.contains('d-none'), '进度条应可见');
+  // 校验阶段：进度到 100%，动画停止
+  h.w.nexusUpdateProgressTestHook({ stage: 'verifying', downloaded: 10 * 1024 * 1024, total: 10 * 1024 * 1024 });
+  assert.strictEqual(bar.style.width, '100%');
+  assert.ok(!bar.classList.contains('progress-bar-animated'), '校验阶段应停止动画');
+});
+
+test('index.html 更新弹窗包含进度条结构', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
+  assert.match(html, /id="nexus-update-progress"/, '应有进度条容器');
+  assert.match(html, /id="nexus-update-progress-bar"/, '应有进度条');
+  assert.match(html, /id="nexus-update-progress-detail"/, '应有下载体积明细');
+});
+
+/* ===== 安装后重启提示 ===== */
+
+test('安装成功后弹确认框提示重启，同意时调用 app_exit', async () => {
+  const h = harness({ checkResult: { success: true, update_available: true, latest_version: '2.2.0', asset_name: 'setup.exe' } });
+  h.mk('tb-update'); h.mk('tb-update-dot'); h.mk('nexus-update-status'); h.mk('nexus-update-install');
+  h.mk('nexus-update-progress'); h.mk('nexus-update-progress-bar');
+  h.mk('nexus-update-progress-label'); h.mk('nexus-update-progress-pct'); h.mk('nexus-update-progress-detail');
+  await h.w.nexusCheckUpdate(true);
+  await h.w.nexusInstallUpdate();
+  assert.strictEqual(h.calls.confirms.length, 1, '应弹重启确认框');
+  assert.match(h.calls.confirms[0][0], /installer|install/i);
+  assert.strictEqual(h.calls.exits.length, 1, '用户同意后应退出应用');
+  assert.strictEqual(h.calls.install.length, 1);
+});
+
+test('重启确认框选「取消」时不退出应用', async () => {
+  const h = harness({ confirmAnswer: false, checkResult: { success: true, update_available: true, latest_version: '2.2.0', asset_name: 'setup.exe' } });
+  h.mk('tb-update'); h.mk('tb-update-dot'); h.mk('nexus-update-status'); h.mk('nexus-update-install');
+  h.mk('nexus-update-progress'); h.mk('nexus-update-progress-bar');
+  h.mk('nexus-update-progress-label'); h.mk('nexus-update-progress-pct'); h.mk('nexus-update-progress-detail');
+  await h.w.nexusCheckUpdate(true);
+  await h.w.nexusInstallUpdate();
+  assert.strictEqual(h.calls.confirms.length, 1);
+  assert.strictEqual(h.calls.exits.length, 0, '用户取消时不应退出');
+});
+
+test('下载失败时不弹重启框，恢复安装按钮', async () => {
+  const h = harness({ installResult: { success: false, msg: 'download failed' } });
+  h.mk('tb-update'); h.mk('tb-update-dot'); h.mk('nexus-update-status'); h.mk('nexus-update-install');
+  h.mk('nexus-update-progress'); h.mk('nexus-update-progress-bar');
+  h.mk('nexus-update-progress-label'); h.mk('nexus-update-progress-pct'); h.mk('nexus-update-progress-detail');
+  await h.w.nexusCheckUpdate(true);
+  await h.w.nexusInstallUpdate();
+  assert.strictEqual(h.calls.confirms.length, 0, '失败时不应提示重启');
+  assert.strictEqual(h.calls.exits.length, 0);
+  assert.ok(!h.elements['nexus-update-install'].classList.contains('d-none'), '失败后应恢复安装按钮');
+});
+
+test('防重复点击：安装进行中再次触发不发起第二次请求', async () => {
+  const h = harness();
+  let resolveInstall = () => {};
+  h.api.updater_install = (target) => { h.calls.install.push(target); return new Promise((resolve) => { resolveInstall = () => resolve({ success: true }); }); };
+  h.mk('tb-update'); h.mk('tb-update-dot'); h.mk('nexus-update-status'); h.mk('nexus-update-install');
+  h.mk('nexus-update-progress'); h.mk('nexus-update-progress-bar');
+  h.mk('nexus-update-progress-label'); h.mk('nexus-update-progress-pct'); h.mk('nexus-update-progress-detail');
+  await h.w.nexusCheckUpdate(true);
+  const first = h.w.nexusInstallUpdate();
+  const second = h.w.nexusInstallUpdate();
+  resolveInstall();
+  await first;
+  await second;
+  assert.strictEqual(h.calls.install.length, 1, '并发第二次调用应被忽略');
 });

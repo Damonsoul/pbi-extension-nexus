@@ -310,8 +310,17 @@ window.nexusShowStatus = async function () {
             }
         }
     } catch (e) { mcp = 'unavailable'; }
+    // 版本号唯一来源是后端 app_info（Cargo.toml 编译期注入），页面不写死。
+    let appVersion = '';
+    try {
+        if (typeof nexusAppVersion === 'function') appVersion = nexusAppVersion() || '';
+        if (!appVersion && appBridge.api && appBridge.api.app_info) {
+            const info = await appBridge.api.app_info();
+            appVersion = (info && info.version) || '';
+        }
+    } catch (e) { appVersion = ''; }
     const msg = [
-        'Nexus ' + (document.documentElement.getAttribute('data-version') || ''),
+        'Nexus ' + (appVersion || ''),
         '',
         'Power BI: ' + model,
         'MCP: ' + mcp,

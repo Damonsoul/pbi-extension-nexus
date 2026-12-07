@@ -1772,6 +1772,14 @@ async function browse_folder() {
         try { return await ti("updater_install", { asset_name: asset_name || "" }); }
         catch (e) { return { success: false, msg: asFail(e).msg }; }
     }
+    async function app_info() {
+        try { return await ti("app_info"); }
+        catch (e) { return { success: false, msg: asFail(e).msg }; }
+    }
+    async function app_exit() {
+        try { return await ti("app_exit"); }
+        catch (e) { return { success: false, msg: asFail(e).msg }; }
+    }
 
     // ============================================================
     // 18. 组装 window.appBridge
@@ -1837,7 +1845,7 @@ async function browse_folder() {
         list_field_parameters, get_field_parameter, get_field_parameter_candidates,
         create_field_parameter, update_field_parameter, delete_field_parameter,
         // updater
-        updater_check, updater_install,
+        updater_check, updater_install, app_info, app_exit,
         // misc
         log_js_error, log_js_diagnostic, get_static_resource, mcp_exe_path,
     };
