@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write   # 发布后手动触发 Pages 工作流（GITHUB_TOKEN 创建的 release 不会触发下游 workflow）
 
 jobs:
   release:
@@ -127,3 +128,31 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
+
+      - name: Trigger Pages redeploy
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        shell: pwsh
+        run: |
+          # GITHUB_TOKEN 创建的 release 不会触发其他 workflow 的 release 事件，
+          # 所以显式触发 Pages 的 workflow_dispatch，并等待结果再结束本工作流。
+          # 记录触发前最新的 run ID；先等新 run 出现，再等它完成，避免误读旧 run 的结论。
+          $before = gh run list --repo $env:REPO --workflow Pages --limit 1 --json databaseId | ConvertFrom-Json | Select-Object -First 1
+          gh workflow run Pages --repo $env:REPO --ref main
+          $deadline = (Get-Date).AddMinutes(10)
+          do {
+            Start-Sleep -Seconds 10
+            $run = gh run list --repo $env:REPO --workflow Pages --limit 1 --json databaseId,status,conclusion | ConvertFrom-Json | Select-Object -First 1
+          } while (($null -eq $run -or $run.databaseId -eq $before.databaseId) -and (Get-Date) -lt $deadline)
+          if ($null -eq $run -or $run.databaseId -eq $before.databaseId) {
+            throw "未检测到新的 Pages 部署 run，请手动检查 Pages 工作流"
+          }
+          while ($run.status -in @('queued', 'in_progress') -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 10
+            $run = gh run list --repo $env:REPO --workflow Pages --limit 1 --json databaseId,status,conclusion | ConvertFrom-Json | Select-Object -First 1
+          }
+          if (-not $run -or $run.status -ne 'completed' -or $run.conclusion -ne 'success') {
+            throw "Pages 部署未成功（状态：$($run.status)，结论：$($run.conclusion)），请手动检查 Pages 工作流"
+          }
+          Write-Host "Pages redeploy succeeded: $($run.databaseId)"
