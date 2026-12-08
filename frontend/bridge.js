@@ -538,6 +538,22 @@
         } catch (e) { return asFail(e); }
     }
 
+    async function get_column_lineage(table, column, include_columns) {
+        try {
+            const { port, catalog } = await connArgs();
+            if (!port) return { success: false, msg: "Not connected" };
+            return await ti("model_column_lineage", { port, catalog, table, column, include_columns: !!include_columns });
+        } catch (e) { return asFail(e); }
+    }
+
+    async function get_table_lineage(table, include_columns) {
+        try {
+            const { port, catalog } = await connArgs();
+            if (!port) return { success: false, msg: "Not connected" };
+            return await ti("model_table_lineage", { port, catalog, table, include_columns: !!include_columns });
+        } catch (e) { return asFail(e); }
+    }
+
     const get_all_measures_lineage = soft(async function (include_columns) {
         const { port, catalog } = await connArgs();
         if (!port) return { success: false, msg: "Not connected" };
@@ -1811,6 +1827,7 @@ async function browse_folder() {
         update_model_item, add_measure, delete_measure, batch_delete_measures,
         set_measures_folder, batch_replace,
         get_measure_lineage, get_all_measures_lineage, get_measures_lineage, get_measure_dependents,
+        get_column_lineage, get_table_lineage,
         add_last_refresh, execute_dax_query, get_column_values,
         format_dax_code, batch_format, update_holidays, create_date_table, generate_time_intelligence,
         // store / lib

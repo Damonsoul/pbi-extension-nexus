@@ -4383,9 +4383,13 @@ function showLineageTooltip(g, details) {
     const table = _daxEscapeHtml(details.table || '');
     const desc = (details.description && String(details.description).trim()) ? _daxEscapeHtml(details.description) : '';
     const expr = details.expression ? _daxEscapeHtml(details.expression) : '';
+    // 表节点的 name 就是表名，不重复显示；列/表都标注类型，方便区分。
+    const isTable = details.type === 'table';
+    const isColumn = details.type === 'column';
+    const kind = isTable ? 'Table' : (isColumn ? 'Column' : 'Measure');
     tip.innerHTML =
         `<div class="lt-head"><i class="bi bi-diagram-3 me-1"></i>${name}</div>`
-        + (table ? `<div class="lt-sub">${table}</div>` : '')
+        + `<div class="lt-sub">${kind}${(table && !isTable) ? ' · ' + table : ''}</div>`
         + (desc ? `<div class="lt-sec"><span class="lt-label">Description</span><div class="lt-desc">${desc}</div></div>` : '')
         + (expr ? `<div class="lt-sec"><span class="lt-label">DAX</span><pre class="lt-code">${expr}</pre></div>` : '');
     tip.classList.remove('d-none');
@@ -4643,24 +4647,32 @@ async function handleLineageTab() {
     // 判定展示范围（优先级从高到低）：
     //  1. 显式开启 lineageShowAll（工具栏「全部度量值」按钮）
     //  2. 选中了 >=2 个度量值 → 多选血缘（多个度量值子图并集）
-    //  3. 选中了 1 个度量值（treeSelection/勾选框）或当前 activeNode 是度量值 → 单度量值
-    //  4. 其它 → 全部度量值
+    //  3. 当前 activeNode 是列/表 → 以该列/表为中心（点模型树的列、表时立即切换中心）
+    //  4. 选中了 1 个度量值（treeSelection/勾选框）或当前 activeNode 是度量值 → 单度量值
+    //  5. 其它 → 全部度量值
     const selected = getLineageSelectedMeasures();
     const multi = selected.length >= 2;
     const singleFromSel = selected.length === 1 ? selected[0] : null;
+    const activeType = activeNode && activeNode.type;
     let mode, node = null;
     if (lineageShowAll) {
         mode = 'all';
     } else if (multi) {
         mode = 'multi';
+    } else if (activeType === 'column' || activeType === 'table') {
+        // 列/表为中心优先于树选择：点击列或表就是要看它的上下游。
+        node = activeNode;
+        mode = activeType === 'column' ? 'column' : 'table';
     } else {
-        node = singleFromSel || (activeNode && activeNode.type === 'measure' ? activeNode : null);
+        node = singleFromSel || (activeType === 'measure' ? activeNode : null);
         mode = node ? 'single' : 'all';
     }
 
     if (status) {
         status.innerText = mode === 'all' ? 'All measures'
             : mode === 'multi' ? `Selected ${selected.length} measures`
+            : mode === 'column' ? `[${node.table}].[${node.name}]`
+            : mode === 'table' ? `${node.name} (table)`
             : `[${node.name}]`;
     }
 
@@ -4683,12 +4695,16 @@ async function handleLineageTab() {
         let res;
         if (mode === 'all') res = await appBridge.api.get_all_measures_lineage(includeCols);
         else if (mode === 'multi') res = await appBridge.api.get_measures_lineage(targetsArg(), includeCols);
+        else if (mode === 'column') res = await appBridge.api.get_column_lineage(node.table, node.name, includeCols);
+        else if (mode === 'table') res = await appBridge.api.get_table_lineage(node.name, includeCols);
         else res = await appBridge.api.get_measure_lineage(node.table, node.name, includeCols);
 
         // 渲染失败时的回退闭包：去掉列节点重新获取（避免全量/多选 + 列导致图过大渲染失败）
         const getNoColsRes = async () => {
             if (mode === 'all') return await appBridge.api.get_all_measures_lineage(false);
             if (mode === 'multi') return await appBridge.api.get_measures_lineage(targetsArg(), false);
+            if (mode === 'column') return await appBridge.api.get_column_lineage(node.table, node.name, false);
+            if (mode === 'table') return await appBridge.api.get_table_lineage(node.name, false);
             return await appBridge.api.get_measure_lineage(node.table, node.name, false);
         };
 
@@ -4867,13 +4883,20 @@ async function renderLineageResult(res, container, opts = {}) {
                     gNodes.forEach(g => {
                         if (g.id === nodeId || g.id.includes('-' + nodeId + '-') || g.id.endsWith('-' + nodeId)) {
 
-                            // 列节点仅展示信息（悬浮工具提示），不绑定跳转/编辑（列非血缘分析目标）
-                            if (details.type !== 'column') {
-                                g.onclick = () => {
+                            // 点击图上的节点：度量值/列/表都切换血缘中心
+                            //（列和表此前不可点，现在它们本身也是有效的分析起点）
+                            g.onclick = () => {
+                                if (details.type === 'column') {
+                                    window.switchLineageCenterNative({ type: 'column', table: details.table, name: details.name });
+                                } else if (details.type === 'table') {
+                                    window.switchLineageCenterNative({ type: 'table', table: details.table, name: details.name });
+                                } else {
                                     window.switchLineageTargetNative(details.table, details.name);
-                                };
+                                }
+                            };
 
-                                // 右键菜单：跳转到该度量值的编辑页面 / 设为血缘目标
+                            // 右键菜单：跳转到该度量值的编辑页面 / 设为血缘目标（列/表无编辑页，仅度量值）
+                            if (details.type !== 'column' && details.type !== 'table') {
                                 g.oncontextmenu = (ev) => {
                                     ev.preventDefault();
                                     ev.stopPropagation();
@@ -5762,6 +5785,54 @@ window.switchLineageTargetNative = function (tableName, measureName) {
         renderOverview(activeNode);
     }
 
+    handleLineageTab();
+};
+
+/**
+ * 把血缘中心切到列或表（点击血缘图上的列/表节点时调用）。
+ * 与 switchLineageTargetNative 的区别：不要求节点是度量值，也不需要打开编辑页。
+ */
+window.switchLineageCenterNative = function (target) {
+    if (!target || !target.name) return;
+    const type = target.type === 'table' ? 'table' : 'column';
+    const tableName = target.table || target.name;
+    if (activeNode && activeNode.type === type
+        && activeNode.table === tableName && activeNode.name === target.name) {
+        return;
+    }
+    // 明确的单点血缘：退出「全部」与批量勾选，避免 mode 判定被覆盖。
+    lineageShowAll = false;
+    document.querySelectorAll('.measure-cb:checked, .column-cb:checked').forEach(cb => { cb.checked = false; });
+    if (typeof updateCheckedList === 'function') updateCheckedList();
+
+    activeNode = type === 'table'
+        ? { type: 'table', name: target.name, table: target.name }
+        : { type: 'column', name: target.name, table: tableName };
+
+    // 在模型树里定位并高亮对应节点（表用表头，列用列项）。
+    document.querySelectorAll('.tree-item, .tree-toggler').forEach(el => {
+        el.classList.remove('active');
+        el.style.backgroundColor = '';
+        el.style.color = '';
+    });
+    const sel = type === 'table'
+        ? `.tree-toggler[data-table="${tableName}"]`
+        : `.tree-item[data-table="${tableName}"][data-name="${target.name}"]`;
+    let targetEl = null;
+    try { targetEl = document.querySelector(sel); } catch (_) { targetEl = null; }
+    if (targetEl) {
+        const childrenContainer = targetEl.closest('.tree-children');
+        if (childrenContainer && childrenContainer.classList.contains('d-none')) {
+            childrenContainer.classList.remove('d-none');
+            const header = childrenContainer.previousElementSibling;
+            const icon = header && header.querySelector('.bi-caret-down-fill');
+            if (icon) icon.style.transform = 'rotate(0deg)';
+        }
+        targetEl.classList.add('active');
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    if (typeof renderOverview === 'function') renderOverview(activeNode);
     handleLineageTab();
 };
 

@@ -112,6 +112,8 @@ pub struct DepGraph {
     columns: BTreeMap<(String, String), String>,
     /// col_lower → ["col::Table::Column", ...]
     col_by_name: BTreeMap<String, Vec<String>>,
+    /// table_lower → 表原始名（用于「以表为中心」的血缘）
+    tables: BTreeMap<String, String>,
 }
 
 struct MeasureInfo {
@@ -132,6 +134,7 @@ impl DepGraph {
             col_desc: BTreeMap::new(),
             columns: BTreeMap::new(),
             col_by_name: BTreeMap::new(),
+            tables: BTreeMap::new(),
         };
         let tables = model
             .get("tables")
@@ -144,6 +147,11 @@ impl DepGraph {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
+            if tname.is_empty() {
+                continue;
+            }
+            // 表本身也是一级节点：点击模型树的表时，以该表为中心展开血缘。
+            g.tables.insert(tname.to_lowercase(), tname.clone());
             if let Some(cols) = t.get("columns").and_then(Value::as_array) {
                 for c in cols {
                     let cname = match c {
@@ -314,6 +322,80 @@ impl DepGraph {
         }
     }
 
+    /// 以列为中心：收集直接引用该列的全部度量值，并沿上下游展开。
+    ///
+    /// 列没有"下游"（列不依赖度量值），所以只做两跳：先找用到它的度量值，
+    /// 再对这些度量值分别 collect_down / collect_up，得到完整的影响范围。
+    pub fn subgraph_from_column(
+        &self,
+        table: &str,
+        column: &str,
+    ) -> (HashSet<String>, HashSet<(String, String)>) {
+        let mut nodes: HashSet<String> = HashSet::new();
+        let mut edges: HashSet<(String, String)> = HashSet::new();
+        let col_key = format!("col::{}::{}", table, column);
+        // 规范化：模型树里的表名列名大小写可能与表达式引用不同
+        let canon_col = self
+            .columns
+            .get(&(table.to_lowercase(), column.to_lowercase()))
+            .cloned()
+            .unwrap_or(col_key);
+        nodes.insert(canon_col.clone());
+        for (mkey, info) in &self.measures {
+            if info.col_refs.contains(&canon_col) {
+                edges.insert((mkey.clone(), canon_col.clone()));
+                nodes.insert(mkey.clone());
+                let mut dn: HashSet<String> = HashSet::new();
+                let mut de: HashSet<(String, String)> = HashSet::new();
+                self.collect_down(mkey, &mut dn, &mut de);
+                self.collect_up(mkey, &mut dn, &mut de);
+                nodes.extend(dn);
+                edges.extend(de);
+            }
+        }
+        (nodes, edges)
+    }
+
+    /// 以表为中心：该表所有列与度量值作为起点，合并各自子图。
+    pub fn subgraph_from_table(&self, table: &str) -> (HashSet<String>, HashSet<(String, String)>) {
+        let table_lower = table.to_lowercase();
+        let mut nodes: HashSet<String> = HashSet::new();
+        let mut edges: HashSet<(String, String)> = HashSet::new();
+        let mut any = false;
+        for (mkey, info) in &self.measures {
+            if info.table.to_lowercase() != table_lower {
+                continue;
+            }
+            any = true;
+            nodes.insert(mkey.clone());
+            let mut dn: HashSet<String> = HashSet::new();
+            let mut de: HashSet<(String, String)> = HashSet::new();
+            self.collect_down(mkey, &mut dn, &mut de);
+            self.collect_up(mkey, &mut dn, &mut de);
+            nodes.extend(dn);
+            edges.extend(de);
+        }
+        // 该表被其他表度量值引用的列：把引用方也纳入（表作为数据源的上游）
+        for ((tbl_lower, _col_lower), ckey) in &self.columns {
+            if *tbl_lower != table_lower {
+                continue;
+            }
+            nodes.insert(ckey.clone());
+            for (mkey, info) in &self.measures {
+                if info.col_refs.contains(ckey) {
+                    any = true;
+                    edges.insert((mkey.clone(), ckey.clone()));
+                    nodes.insert(mkey.clone());
+                }
+            }
+        }
+        if !any {
+            // 空表（既无度量值也无被引用列）也给出一个占位节点，避免渲染空图。
+            nodes.insert(format!("tbl::{}", table));
+        }
+        (nodes, edges)
+    }
+
     /// 上游 BFS（谁引用了当前度量值）
     fn used_by_map(&self) -> BTreeMap<String, Vec<String>> {
         let mut m: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -371,6 +453,7 @@ fn render_lineage_mermaid(
         "classDef target fill:#e7f1ff,stroke:#0d6efd,stroke-width:3px,color:#0d6efd,font-weight:bold,rx:6px,ry:6px;".to_string(),
         "classDef normal fill:#ffffff,stroke:#6c757d,stroke-width:1.5px,color:#212529,rx:6px,ry:6px;".to_string(),
         "classDef columnnode fill:#fef9e7,stroke:#caa300,stroke-width:1.5px,color:#7a5c00,rx:6px,ry:6px;".to_string(),
+        "classDef tablenode fill:#eef7f1,stroke:#2f9e6b,stroke-width:2px,color:#1d6b47,font-weight:bold,rx:6px,ry:6px;".to_string(),
     ];
     let mut node_ids: BTreeMap<String, String> = BTreeMap::new();
     let mut node_details: Map<String, Value> = Map::new();
@@ -390,9 +473,14 @@ fn render_lineage_mermaid(
     let mut folder_groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut ungrouped: Vec<String> = Vec::new();
     let mut col_nodes: Vec<String> = Vec::new();
+    let mut tbl_nodes: Vec<String> = Vec::new();
     for k in relevant {
         if k.starts_with("col::") {
             col_nodes.push(k.clone());
+            continue;
+        }
+        if k.starts_with("tbl::") {
+            tbl_nodes.push(k.clone());
             continue;
         }
         if let Some(info) = g.measures.get(k) {
@@ -411,7 +499,19 @@ fn render_lineage_mermaid(
          node_details: &mut Map<String, Value>,
          next_id: &mut usize|
          -> String {
-            if let Some(rest) = k.strip_prefix("col::") {
+            if let Some(tbl) = k.strip_prefix("tbl::") {
+                let tbl_s = safe_mermaid_text(tbl);
+                let label_full = format!("{}\\n[表]", tbl_s);
+                let nid = get_id(k, node_ids, next_id);
+                node_details.insert(
+                    nid.clone(),
+                    json!({
+                        "type": "table", "table": tbl, "name": tbl,
+                        "expression": "", "description": "",
+                    }),
+                );
+                format!("{}[\"{}\"]:::tablenode", nid, label_full)
+            } else if let Some(rest) = k.strip_prefix("col::") {
                 let parts: Vec<&str> = rest.splitn(3, "::").collect();
                 let (tbl, col) = (
                     parts.first().copied().unwrap_or(""),
@@ -485,6 +585,17 @@ fn render_lineage_mermaid(
                 ));
             }
             lines.push("end".to_string());
+        }
+        // 表节点放在最前，作为整张图的锚点。
+        let mut ts = tbl_nodes.clone();
+        ts.sort();
+        for k in ts {
+            lines.push(node_line(
+                &k,
+                &mut node_ids,
+                &mut node_details,
+                &mut next_id,
+            ));
         }
         let mut cs = col_nodes.clone();
         cs.sort();
@@ -599,6 +710,67 @@ pub async fn model_measure_lineage(
     g.collect_down(&canon, &mut nodes, &mut edges);
     g.collect_up(&canon, &mut nodes, &mut edges);
     Ok(render_lineage_mermaid(&nodes, &edges, &g, Some(&canon)))
+}
+
+/// 以**列**为中心的血缘：展示用到该列的全部度量值及其上下游。
+/// 点击模型树里的列时调用（无 expression 的普通数据列；关系列仍走自身逻辑）。
+#[tauri::command]
+pub async fn model_column_lineage(
+    _state: State<'_, Arc<AppState>>,
+    port: u16,
+    catalog: String,
+    table: String,
+    column: String,
+    include_columns: Option<bool>,
+) -> Result<Value, String> {
+    if port == 0 {
+        return Ok(json!({"success": false, "msg": "未连接"}));
+    }
+    let model = live_model_tree(port, &catalog).await?;
+    let g = DepGraph::build(&model, include_columns.unwrap_or(true));
+    let key = format!("col::{}::{}", table, column);
+    if !g.columns.values().any(|k| k.eq_ignore_ascii_case(&key)) {
+        return Ok(json!({"success": false, "msg": format!("未找到列：[{}].[{}]", table, column)}));
+    }
+    let (nodes, edges) = g.subgraph_from_column(&table, &column);
+    Ok(render_lineage_mermaid(&nodes, &edges, &g, Some(&key)))
+}
+
+/// 以**表**为中心的血缘：该表所有度量值与列作为起点，展示它们与其它表的引用关系。
+#[tauri::command]
+pub async fn model_table_lineage(
+    _state: State<'_, Arc<AppState>>,
+    port: u16,
+    catalog: String,
+    table: String,
+    include_columns: Option<bool>,
+) -> Result<Value, String> {
+    if port == 0 {
+        return Ok(json!({"success": false, "msg": "未连接"}));
+    }
+    let model = live_model_tree(port, &catalog).await?;
+    if !g_has_table(&model, &table) {
+        return Ok(json!({"success": false, "msg": format!("未找到表：{}", table)}));
+    }
+    let g = DepGraph::build(&model, include_columns.unwrap_or(true));
+    let (nodes, edges) = g.subgraph_from_table(&table);
+    Ok(render_lineage_mermaid(&nodes, &edges, &g, None))
+}
+
+/// 模型树里是否存在该表（大小写不敏感）。
+fn g_has_table(model: &Value, table: &str) -> bool {
+    model
+        .get("tables")
+        .and_then(Value::as_array)
+        .map(|ts| {
+            ts.iter().any(|t| {
+                t.get("name")
+                    .and_then(Value::as_str)
+                    .map(|n| n.eq_ignore_ascii_case(table))
+                    .unwrap_or(false)
+            })
+        })
+        .unwrap_or(false)
 }
 
 #[tauri::command]
@@ -1035,5 +1207,92 @@ mod tests {
         let m = v["mermaid"].as_str().unwrap();
         assert!(m.contains("[Total]"));
         assert!(m.contains("[TotalV2]"));
+    }
+
+    /* ===== 以列 / 表为中心的血缘（点模型树的列、表） ===== */
+
+    #[test]
+    fn table_registry_records_tables() {
+        let g = DepGraph::build(&sample_model(), true);
+        assert!(g.tables.contains_key("sales"));
+        assert!(g.tables.contains_key("other"));
+        assert_eq!(g.tables.get("sales").unwrap(), "Sales");
+    }
+
+    #[test]
+    fn column_center_includes_measures_using_it_and_their_upstream() {
+        let model = sample_model();
+        let g = DepGraph::build(&model, true);
+        let (nodes, edges) = g.subgraph_from_column("Sales", "Qty");
+        // Qty 被 [Total] 使用；[TotalV2] 引用 [Total]，[Ref] 又引用 [Total] → 都应出现
+        assert!(nodes.contains("col::Sales::Qty"));
+        assert!(nodes.contains("[Total]"));
+        assert!(nodes.contains("[TotalV2]"));
+        assert!(nodes.contains("[Ref]"));
+        // 边：Total → Qty 列，TotalV2 → Total
+        assert!(edges.contains(&("[Total]".to_string(), "col::Sales::Qty".to_string())));
+        assert!(edges.contains(&("[TotalV2]".to_string(), "[Total]".to_string())));
+
+        let v = render_lineage_mermaid(&nodes, &edges, &g, Some("col::Sales::Qty"));
+        let m = v["mermaid"].as_str().unwrap();
+        assert!(m.contains("columnnode"));
+        assert!(m.contains("-->"));
+        let details = v["node_details"].as_object().unwrap();
+        assert!(details
+            .values()
+            .any(|d| d["type"] == "column" && d["name"] == "Qty"));
+    }
+
+    #[test]
+    fn column_center_column_case_insensitive() {
+        let g = DepGraph::build(&sample_model(), true);
+        // 小写表名/列名也应能定位（模型树与表达式大小写可能不同）
+        let (nodes, _) = g.subgraph_from_column("sales", "qty");
+        assert!(nodes.contains("col::Sales::Qty"));
+        assert!(nodes.contains("[Total]"));
+    }
+
+    #[test]
+    fn column_center_unrelated_column_yields_only_itself() {
+        // Other[Qty] 没有任何表达式引用它（同表无度量值引用），不应把 Sales 的度量值拉进来
+        let g = DepGraph::build(&sample_model(), true);
+        let (nodes, edges) = g.subgraph_from_column("Other", "Qty");
+        assert_eq!(nodes.len(), 1);
+        assert!(nodes.contains("col::Other::Qty"));
+        assert!(edges.is_empty());
+    }
+
+    #[test]
+    fn table_center_includes_its_measures_and_external_dependents() {
+        let model = sample_model();
+        let g = DepGraph::build(&model, true);
+        let (nodes, edges) = g.subgraph_from_table("Sales");
+        // Sales 自己的度量值
+        assert!(nodes.contains("[Total]"));
+        assert!(nodes.contains("[TotalV2]"));
+        // 其它表引用 Sales[Total] 的度量值 → 作为上游出现
+        assert!(nodes.contains("[Ref]"));
+        // Sales 的列作为数据源出现
+        assert!(nodes.contains("col::Sales::Qty"));
+        assert!(nodes.contains("col::Sales::Price"));
+        assert!(edges.contains(&("[Ref]".to_string(), "[Total]".to_string())));
+
+        let v = render_lineage_mermaid(&nodes, &edges, &g, None);
+        assert!(v["success"].as_bool().unwrap());
+        assert!(v["mermaid"].as_str().unwrap().contains("Sales"));
+    }
+
+    #[test]
+    fn table_center_empty_table_gets_placeholder() {
+        let model = json!({"tables": [
+            {"name": "Empty", "columns": [], "measures": []}
+        ]});
+        let g = DepGraph::build(&model, true);
+        let (nodes, _) = g.subgraph_from_table("Empty");
+        assert!(nodes.contains("tbl::Empty"), "空表应生成占位表节点");
+        let v = render_lineage_mermaid(&nodes, &HashSet::new(), &g, None);
+        let m = v["mermaid"].as_str().unwrap();
+        assert!(m.contains("tablenode"));
+        assert!(m.contains("Empty"));
     }
 }

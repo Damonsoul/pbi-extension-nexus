@@ -421,6 +421,8 @@ pub fn run() {
             compat::model_all_measures_lineage,
             compat::model_measure_lineage,
             compat::model_measures_lineage,
+            compat::model_column_lineage,
+            compat::model_table_lineage,
             compat::model_measure_dependents_compat,
             compat::remote_article_status,
             compat::remote_article_mark,

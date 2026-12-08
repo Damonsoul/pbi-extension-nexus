@@ -175,6 +175,8 @@ function renderModelTree(data, container) {
 
         const header = document.createElement('div');
         header.className = 'tree-toggler';
+        // 血缘面板「以表为中心」时按 data-table 定位并高亮表头。
+        header.dataset.table = table.name;
         // 字段参数表（列上带 ParameterMetadata kind=2）：换图标 + 标记，
         // 悬停提示里列出它引用的度量值 / 列，避免被当成普通计算表。
         let fpBadge = '';
@@ -370,7 +372,8 @@ function renderModelTree(data, container) {
         renderFolder(rootFolder, childrenContainer, 1);
 
         header.onclick = (e) => {
-            handleItemClick(e, header, table, table.name);
+            // 表本身没有 type 字段，补上让血缘面板能识别「以表为中心」。
+            handleItemClick(e, header, Object.assign({ type: 'table' }, table), table.name);
             const isHidden = childrenContainer.classList.contains('d-none');
             const icon = header.querySelector('.bi-caret-down-fill');
             if (isHidden) {
@@ -392,7 +395,7 @@ function renderModelTree(data, container) {
         header.addEventListener('drop', (e) => onTreeFolderDrop(e, table.name, '', header));
 
         header.ondblclick = (e) => {
-            handleItemClick(e, header, table, table.name);
+            handleItemClick(e, header, Object.assign({ type: 'table' }, table), table.name);
             triggerEditMode();
         };
 
@@ -455,18 +458,18 @@ function handleItemClick(event, element, itemData, tableName) {
     // 新增度量值模式下不渲染概览，保持新增表单打开（可继续浏览列/拖拽引用）。
     if (!addingNew && typeof renderOverview === 'function') renderOverview(activeNode);
 
-    // 只要血缘关系面板当前可见，且点击的是度量值，就立即重新分析。
+    // 只要血缘关系面板当前可见，点击度量值/列/表都立即以该节点为中心重新分析。
     // 用实际可见性（display）判定，避免 Bootstrap 与自定义 syncPageTabs 对
     // active class 的管理差异导致漏触发（show-cols 复选框是直接调用，所以一直能触发）。
-    // 注：新增表单打开时点击度量值也照常刷新血缘（仅不切概览），与正常模式一致；
-    // 点击表用于浏览列，不把血缘目标改成表（否则会清空血缘视图）。
+    // 注：新增表单打开时点击也照常刷新血缘（仅不切概览），与正常模式一致。
     const lineagePane = document.getElementById('tab-lineage');
     let lineageVisible = false;
     try {
         lineageVisible = !!lineagePane && window.getComputedStyle(lineagePane).display !== 'none';
     } catch (_) { lineageVisible = false; }
-    if (lineageVisible && itemData.type === 'measure') {
-        // 选中具体度量值后退出「展示全部」模式，恢复单度量值血缘视图
+    const lineageTargetTypes = ['measure', 'column', 'table'];
+    if (lineageVisible && lineageTargetTypes.indexOf(itemData.type) >= 0) {
+        // 选中具体节点后退出「展示全部」模式，恢复以该节点为中心的血缘视图
         if (typeof lineageShowAll !== 'undefined') lineageShowAll = false;
         if (typeof handleLineageTab === 'function') handleLineageTab();
     }
