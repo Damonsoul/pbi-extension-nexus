@@ -29,6 +29,46 @@ fn marked_error(raw: &str) -> String {
     error_hints::mark_error_message(code, msg)
 }
 
+/// 单次回复内模型可连续执行工具的最大轮数（每轮可批量调用多个工具）。
+/// 达到上限后不再静默退出，而是输出收尾说明并把已执行工具摘要并入轮次内容，
+/// 用户发送「继续」即可接续（2026-12-11 修复：此前 6 轮耗尽时循环自然退出、
+/// 照常落盘并发 chat-done，表现为「执行完工具就断了」且无任何提示）。
+const MAX_TOOL_ROUNDS: usize = 20;
+
+/// 从 SSE 事件里提取上游/网关下发的带内错误（HTTP 200 但事件体是
+/// `{"error": ...}`）。兼容字符串与对象（取 message）两种形状；其余一律
+/// 视为非错误，避免 `{"error": null}` / `{}` 之类的字段误报。
+fn sse_inband_error(v: &Value) -> Option<String> {
+    let err = v.get("error")?;
+    if let Some(s) = err.as_str() {
+        return if s.is_empty() {
+            None
+        } else {
+            Some(s.to_string())
+        };
+    }
+    let msg = err
+        .get("message")
+        .and_then(|m| m.as_str())
+        .unwrap_or_default();
+    if msg.is_empty() {
+        None
+    } else {
+        Some(msg.to_string())
+    }
+}
+
+/// 在 SSE 缓冲里定位下一个事件分隔符：兼容 "\n\n" 与 "\r\n\r\n"
+/// （部分网关用 CRLF）。返回 (分隔符起点, 分隔符字节长度)。
+fn find_sse_separator(buffer: &str) -> Option<(usize, usize)> {
+    let lf = buffer.find("\n\n").map(|p| (p, 2usize));
+    let crlf = buffer.find("\r\n\r\n").map(|p| (p, 4usize));
+    match (lf, crlf) {
+        (Some(a), Some(b)) => Some(if a.0 <= b.0 { a } else { b }),
+        (a, b) => a.or(b),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 配置
 // ---------------------------------------------------------------------------
@@ -618,6 +658,8 @@ pub async fn chat_stream(
     let mut segments: Vec<Value> = Vec::new();
     let mut usage_in: i64 = -1;
     let mut usage_out: i64 = -1;
+    let mut finish_reason: Option<String> = None;
+    let mut sse_error: Option<String> = None;
     while let Some(chunk) = stream.next().await {
         // 用户点「停止」后提前结束：丢弃新到 token，保留已生成内容。
         if state
@@ -627,17 +669,30 @@ pub async fn chat_stream(
         {
             break;
         }
-        let chunk = chunk.map_err(|e| e.to_string())?;
+        // 带内错误后终止整个读取：不再消费后续事件。
+        if sse_error.is_some() {
+            break;
+        }
+        let chunk = chunk.map_err(|e| {
+            marked_error(&format!("连接模型失败: 流式响应中断 ({e})"))
+        })?;
         buffer.push_str(&String::from_utf8_lossy(&chunk));
-        while let Some(pos) = buffer.find("\n\n") {
+        // SSE 事件分隔符同时兼容 "\n\n" 与 "\r\n\r\n"（部分网关用 CRLF）。
+        while let Some((pos, sep_len)) = find_sse_separator(&buffer) {
             let block = buffer[..pos].to_string();
-            buffer = buffer[pos + 2..].to_string();
+            buffer = buffer[pos + sep_len..].to_string();
             for line in block.lines() {
                 let line = line.strip_prefix("data:").unwrap_or(line).trim();
                 if line.is_empty() || line == "[DONE]" {
                     continue;
                 }
                 if let Ok(v) = serde_json::from_str::<Value>(line) {
+                    // HTTP 200 也可能收到带内错误（网关把上游 5xx 包进事件流）：
+                    // 此前只读 choices/usage，错误被静默丢弃，表现为「聊着聊着断了」。
+                    if let Some(err) = sse_inband_error(&v) {
+                        sse_error = Some(err);
+                        break;
+                    }
                     if let Some(u) = v.get("usage") {
                         if let Some(n) = u.get("prompt_tokens").and_then(|n| n.as_i64()) {
                             usage_in = n;
@@ -645,6 +700,14 @@ pub async fn chat_stream(
                         if let Some(n) = u.get("completion_tokens").and_then(|n| n.as_i64()) {
                             usage_out = n;
                         }
+                    }
+                    if finish_reason.is_none() {
+                        finish_reason = v
+                            .get("choices")
+                            .and_then(|c| c.get(0))
+                            .and_then(|c| c.get("finish_reason"))
+                            .and_then(|f| f.as_str())
+                            .map(|s| s.to_string());
                     }
                     let delta = v
                         .get("choices")
@@ -655,12 +718,27 @@ pub async fn chat_stream(
                         .unwrap_or("");
                     if !delta.is_empty() {
                         full.push_str(delta);
-                        segments.push(json!({"content_type":"markdown","content":delta}));
+                        // emit_chat_text 内部会推 segments（含 thinking 拆分），
+                        // 此处不再重复裸推，否则历史里每个 delta 存两份。
                         emit_chat_text(&app, &conv_id, generation, delta, &mut segments);
                     }
                 }
             }
+            if sse_error.is_some() {
+                break;
+            }
         }
+    }
+    // 带内错误：走统一错误文案（marked_error 分类给前端提示）。
+    // 此前这类失败被当成「正常结束」，用户只看到半截回复。
+    if let Some(err) = sse_error {
+        return Err(marked_error(&format!("模型返回错误: {err}")));
+    }
+    // 输出长度截断：明确提示而非让答案戛然而止。
+    if finish_reason.as_deref() == Some("length") && !full.is_empty() {
+        let note = "\n\n> ⚠️ 回复因达到输出长度上限被截断。可发送「继续」接着输出。";
+        full.push_str(note);
+        emit_chat_text(&app, &conv_id, generation, note, &mut segments);
     }
     // 记录 token 用量：优先用服务端 usage；缺失时按文本估算。
     let in_tokens = if usage_in < 0 {
@@ -715,8 +793,11 @@ async fn chat_stream_with_tools(
     let mut usage_out: i64 = 0;
     let mut full = String::new();
     let mut segments: Vec<Value> = Vec::new();
+    // 已执行工具的简短台账（名称 + 结果状态）：轮数耗尽时并入收尾说明，
+    // 也用于「模型轮空响应」的错误上下文。
+    let mut executed_tools: Vec<String> = Vec::new();
 
-    for _ in 0..6 {
+    for round in 0..MAX_TOOL_ROUNDS {
         if state
             .abort_generation
             .load(std::sync::atomic::Ordering::SeqCst)
@@ -745,14 +826,14 @@ async fn chat_stream_with_tools(
             .json(&body)
             .send()
             .await
-            .map_err(|e| format!("连接模型失败: {e}"))?;
+            .map_err(|e| marked_error(&format!("连接模型失败: {e}")))?;
         if !resp.status().is_success() {
             let status = resp.status();
             let t = resp.text().await.unwrap_or_default();
-            return Err(format!(
+            return Err(marked_error(&format!(
                 "模型返回 {status}: {}",
                 t.chars().take(300).collect::<String>()
-            ));
+            )));
         }
         // 与 Python chatlas 一致：每轮用 SSE 流式接收，逐 delta 推送文本与思考，
         // 并把 tool_calls 增量片段按 index 拼回完整调用。
@@ -764,6 +845,8 @@ async fn chat_stream_with_tools(
         let mut tool_frags: Vec<Value> = Vec::new();
         let mut usage_in_round: i64 = -1;
         let mut usage_out_round: i64 = -1;
+        let mut round_finish_reason: Option<String> = None;
+        let mut sse_error: Option<String> = None;
         while let Some(chunk) = stream.next().await {
             if state
                 .abort_generation
@@ -772,15 +855,18 @@ async fn chat_stream_with_tools(
             {
                 break;
             }
-            let chunk = chunk.map_err(|e| e.to_string())?;
+            // 带内错误后终止整个读取：不再消费后续事件。
+            if sse_error.is_some() {
+                break;
+            }
+            let chunk = chunk.map_err(|e| {
+                marked_error(&format!("连接模型失败: 流式响应中断 ({e})"))
+            })?;
             buffer.push_str(&String::from_utf8_lossy(&chunk));
-            while let Some(pos) = buffer.find(
-                "
-
-",
-            ) {
+            // SSE 事件分隔符同时兼容 "\n\n" 与 "\r\n\r\n"（部分网关用 CRLF）。
+            while let Some((pos, sep_len)) = find_sse_separator(&buffer) {
                 let block = buffer[..pos].to_string();
-                buffer = buffer[pos + 2..].to_string();
+                buffer = buffer[pos + sep_len..].to_string();
                 for line in block.lines() {
                     let line = line.strip_prefix("data:").unwrap_or(line).trim();
                     if line.is_empty() || line == "[DONE]" {
@@ -789,6 +875,13 @@ async fn chat_stream_with_tools(
                     let Ok(v) = serde_json::from_str::<Value>(line) else {
                         continue;
                     };
+                    // HTTP 200 也可能收到带内错误（网关把上游 5xx 包进事件流）：
+                    // 此前只读 choices/usage，错误被静默丢弃，本轮被当成
+                    // 「没有工具调用的正常结束」，表现为「执行完工具就断了」。
+                    if let Some(err) = sse_inband_error(&v) {
+                        sse_error = Some(err);
+                        break;
+                    }
                     if let Some(u) = v.get("usage") {
                         if let Some(n) = u.get("prompt_tokens").and_then(|n| n.as_i64()) {
                             usage_in_round = n;
@@ -801,6 +894,12 @@ async fn chat_stream_with_tools(
                         Some(c) => c,
                         None => continue,
                     };
+                    if round_finish_reason.is_none() {
+                        round_finish_reason = choice
+                            .get("finish_reason")
+                            .and_then(|f| f.as_str())
+                            .map(|s| s.to_string());
+                    }
                     let delta = choice.get("delta").cloned().unwrap_or(json!({}));
                     // 推理内容（DeepSeek 风格 reasoning_content）：作为 thinking 段推送
                     if let Some(r) = delta.get("reasoning_content").and_then(|r| r.as_str()) {
@@ -857,7 +956,22 @@ async fn chat_stream_with_tools(
                         }
                     }
                 }
+                if sse_error.is_some() {
+                    break;
+                }
             }
+        }
+        // 带内错误：中止整个工具循环并把错误交给前端（此前被吞掉）。
+        if let Some(err) = sse_error {
+            let raw = format!("模型返回错误: {err}");
+            if !executed_tools.is_empty() {
+                logging::error_with(
+                    "chat",
+                    "工具循环中收到模型带内错误",
+                    &[("tools", executed_tools.join(",")), ("err", raw.clone())],
+                );
+            }
+            return Err(marked_error(&raw));
         }
         if usage_in_round >= 0 {
             usage_in += usage_in_round;
@@ -886,6 +1000,12 @@ async fn chat_stream_with_tools(
             msg["tool_calls"] = json!(calls);
         }
         if calls.is_empty() {
+            // 输出长度截断且无工具调用：明确提示而非让答案戛然而止。
+            if round_finish_reason.as_deref() == Some("length") && !round_text.is_empty() {
+                let note = "\n\n> ⚠️ 回复因达到输出长度上限被截断。可发送「继续」接着输出。";
+                full.push_str(note);
+                emit_chat_segment(&app, &conv_id, generation, note, "markdown", &mut segments);
+            }
             break;
         }
         messages.push(msg);
@@ -994,6 +1114,7 @@ async fn chat_stream_with_tools(
             let denied = gate_block.is_some() || aborted;
             let (content, tool_failed) = if denied {
                 let reason = gate_block.unwrap_or("generation was stopped");
+                executed_tools.push(format!("{name}(被阻止)"));
                 let error_block = json!({
                     "type": "tool_result",
                     "version": 1,
@@ -1026,9 +1147,15 @@ async fn chat_stream_with_tools(
                                     || v.get("error").is_some()
                             })
                             .unwrap_or(false);
+                        executed_tools.push(if failed {
+                            format!("{name}(失败)")
+                        } else {
+                            name.clone()
+                        });
                         (s, failed)
                     }
                     Err(e) => {
+                        executed_tools.push(format!("{name}(失败)"));
                         let error_block = json!({
                             "type": "tool_result",
                             "version": 1,
@@ -1094,6 +1221,75 @@ async fn chat_stream_with_tools(
             );
             messages.push(json!({"role":"tool","tool_call_id":id,"content":content}));
         }
+
+        // 轮数耗尽：不再静默退出。向用户输出收尾说明（带已执行工具摘要），
+        // 并把模型这一轮的文本并入轮次内容——用户发「继续」即可接着干。
+        // 此前的表现：循环自然结束、照常落盘 + chat-done，用户只看到
+        // 「执行完工具就断了」且没有任何提示（2026-12-11 修复）。
+        // 用户已点停止时不输出该说明（中断由停止逻辑自己收尾）。
+        let aborted_now = state
+            .abort_generation
+            .load(std::sync::atomic::Ordering::SeqCst)
+            >= generation;
+        if round + 1 == MAX_TOOL_ROUNDS && !aborted_now {
+            let summary = if executed_tools.is_empty() {
+                String::new()
+            } else {
+                executed_tools.join("、")
+            };
+            let note = if summary.is_empty() {
+                "⚠️ 本次回复内已连续执行工具达到上限（20 轮），过程在此暂停。发送「继续」我会接着处理。".to_string()
+            } else {
+                format!(
+                    "⚠️ 本次回复内已连续执行工具达到上限（20 轮），过程在此暂停。\n\n本轮已执行：{summary}。\n\n发送「继续」我会接着处理。"
+                )
+            };
+            full.push_str(&note);
+            emit_chat_segment(&app, &conv_id, generation, &note, "markdown", &mut segments);
+            logging::error_with(
+                "chat",
+                "工具循环轮数耗尽，已输出收尾说明",
+                &[("rounds", MAX_TOOL_ROUNDS.to_string()), ("tools", summary)],
+            );
+            break;
+        }
+    }
+
+    // 工具循环跑完但全程没有任何输出段：上游网关多半已死亡（例如把上游
+    // 连接重置包成 HTTP 200 的空流）。此前被当成「正常成功」返回，前端
+    // 只看到空白轮次；现在显式报错让用户可重试。用户主动停止不算失败。
+    if segments.is_empty()
+        && state.abort_generation.load(std::sync::atomic::Ordering::SeqCst) < generation
+    {
+        return Err(marked_error(
+            "模型返回了空响应（连接可能被中断）。请重试，或检查模型网关状态。",
+        ));
+    }
+    // 模型在工具执行完后的某一轮空响应（无文本也无工具调用）：轮次以
+    // tool_result 戛然而止，用户看到「执行完工具就断了」。补一条收尾说明，
+    // 让「继续」能基于已执行的工具结果接续，而不是无声无息。
+    let ends_with_tool_result = segments
+        .last()
+        .and_then(|s| s.get("content_type").and_then(|t| t.as_str()))
+        == Some("tool_result");
+    if ends_with_tool_result
+        && state.abort_generation.load(std::sync::atomic::Ordering::SeqCst) < generation
+    {
+        let summary = executed_tools.join("、");
+        let note = if summary.is_empty() {
+            "⚠️ 模型在工具执行后没有继续回复（连接可能中断）。发送「继续」我会接着处理。".to_string()
+        } else {
+            format!(
+                "⚠️ 模型在工具执行后没有继续回复（连接可能中断）。\n\n已执行：{summary}。\n\n发送「继续」我会基于以上结果接着处理。"
+            )
+        };
+        full.push_str(&note);
+        emit_chat_segment(&app, &conv_id, generation, &note, "markdown", &mut segments);
+        logging::error_with(
+            "chat",
+            "模型在工具结果后空响应，已输出收尾说明",
+            &[("tools", summary)],
+        );
     }
 
     let in_tokens = if usage_in == 0 {
@@ -3586,5 +3782,46 @@ abc123  other.exe
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+    }
+
+    #[test]
+    fn sse_inband_error_reads_string_and_object_shapes() {
+        assert_eq!(
+            sse_inband_error(&json!({"error": "upstream boom"})),
+            Some("upstream boom".to_string())
+        );
+        assert_eq!(
+            sse_inband_error(&json!({"error": {"message": "502 from gateway"}})),
+            Some("502 from gateway".to_string())
+        );
+        // 非错误 / 空错误不误报
+        assert_eq!(sse_inband_error(&json!({"choices": []})), None);
+        assert_eq!(sse_inband_error(&json!({"error": null})), None);
+        assert_eq!(sse_inband_error(&json!({"error": ""})), None);
+        assert_eq!(sse_inband_error(&json!({"error": {}})), None);
+    }
+
+    #[test]
+    fn sse_separator_supports_lf_and_crlf() {
+        // LF 分隔（"data: 1" 是 7 字节）
+        assert_eq!(find_sse_separator("data: 1\n\ndata: 2"), Some((7, 2)));
+        // CRLF 分隔
+        assert_eq!(find_sse_separator("data: 1\r\n\r\ndata: 2"), Some((7, 4)));
+        // 混合时取最先出现的
+        assert_eq!(find_sse_separator("a\r\n\r\nb\n\nc"), Some((1, 4)));
+        // 无分隔符
+        assert_eq!(find_sse_separator("data: x"), None);
+        assert_eq!(find_sse_separator(""), None);
+        // 纯 CRLF 流（旧实现 find("\n\n") 会漏掉整个流）
+        assert_eq!(
+            find_sse_separator("data: {\"a\":1}\r\n\r\n"),
+            Some((13, 4))
+        );
+    }
+
+    #[test]
+    fn tool_round_cap_is_raise_above_six() {
+        // 修复点：6 轮上限曾把长工具链会话截断在 tool_result 处
+        assert!(MAX_TOOL_ROUNDS > 6);
     }
 }
