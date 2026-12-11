@@ -108,8 +108,10 @@ select:focus-visible,
 *::-webkit-scrollbar-track { background: transparent; }
 
 /* ---------- 4. 组件微调（不改结构，只改观感） ---------- */
-/* 按钮：圆角 7px + 主色实底 */
-.btn { border-radius: 7px; }
+/* 按钮：圆角 7px；默认走「幽灵」风格——无背景、细边框、次级文字色，
+   hover 时浅底色。主操作（btn-primary）保留实底蓝，危险操作（btn-danger /
+   btn-outline-danger）用文字红而非红框，减少视觉噪音。 */
+.btn { border-radius: 7px; font-weight: 500; }
 .btn-primary {
     --bs-btn-bg: #3B82F6;
     --bs-btn-border-color: #3B82F6;
@@ -121,18 +123,96 @@ select:focus-visible,
     --bs-btn-disabled-border-color: #3B82F6;
 }
 .btn-outline-primary {
-    --bs-btn-color: #3B82F6;
-    --bs-btn-border-color: #3B82F6;
-    --bs-btn-hover-bg: #3B82F6;
-    --bs-btn-hover-border-color: #3B82F6;
-    --bs-btn-active-bg: #2563EB;
-    --bs-btn-active-border-color: #2563EB;
+    --bs-btn-color: var(--bs-secondary-color);
+    --bs-btn-border-color: var(--bs-border-color);
+    --bs-btn-hover-bg: var(--bs-tertiary-bg);
+    --bs-btn-hover-border-color: var(--bs-border-color);
+    --bs-btn-hover-color: var(--bs-body-color);
+    --bs-btn-active-bg: var(--bs-tertiary-bg);
+    --bs-btn-active-border-color: var(--bs-border-color);
+    --bs-btn-active-color: var(--bs-body-color);
+}
+.btn-outline-secondary {
+    --bs-btn-color: var(--bs-secondary-color);
+    --bs-btn-border-color: var(--bs-border-color);
+    --bs-btn-hover-bg: var(--bs-tertiary-bg);
+    --bs-btn-hover-border-color: var(--bs-border-color);
+    --bs-btn-hover-color: var(--bs-body-color);
+    --bs-btn-active-bg: var(--bs-tertiary-bg);
+    --bs-btn-active-border-color: var(--bs-border-color);
+    --bs-btn-active-color: var(--bs-body-color);
+}
+.btn-outline-danger {
+    --bs-btn-color: var(--bs-danger);
+    --bs-btn-border-color: var(--bs-border-color);
+    --bs-btn-hover-bg: var(--bs-danger);
+    --bs-btn-hover-border-color: var(--bs-danger);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-active-bg: var(--bs-danger);
+    --bs-btn-active-border-color: var(--bs-danger);
+    --bs-btn-active-color: #fff;
+}
+.btn-outline-success {
+    --bs-btn-color: var(--bs-success);
+    --bs-btn-border-color: var(--bs-border-color);
+    --bs-btn-hover-bg: var(--bs-success);
+    --bs-btn-hover-border-color: var(--bs-success);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-active-bg: var(--bs-success);
+    --bs-btn-active-border-color: var(--bs-success);
+    --bs-btn-active-color: #fff;
+}
+.btn-outline-info {
+    --bs-btn-color: var(--bs-info);
+    --bs-btn-border-color: var(--bs-border-color);
+    --bs-btn-hover-bg: var(--bs-info);
+    --bs-btn-hover-border-color: var(--bs-info);
+    --bs-btn-hover-color: #fff;
+    --bs-btn-active-bg: var(--bs-info);
+    --bs-btn-active-border-color: var(--bs-info);
+    --bs-btn-active-color: #fff;
 }
 .btn-success {
     --bs-btn-bg: #22C55E;
     --bs-btn-border-color: #22C55E;
     --bs-btn-hover-bg: #1eb455;
     --bs-btn-hover-border-color: #1eb455;
+}
+/* 深色主题下幽灵按钮的边框与 hover 底色 */
+html[data-bs-theme="dark"] .btn-outline-primary,
+html[data-bs-theme="dark"] .btn-outline-secondary,
+html[data-bs-theme="dark"] .btn-outline-danger,
+html[data-bs-theme="dark"] .btn-outline-success,
+html[data-bs-theme="dark"] .btn-outline-info {
+    --bs-btn-border-color: var(--nx-border);
+    --bs-btn-hover-bg: var(--nx-surface-3);
+    --bs-btn-hover-border-color: var(--nx-border-strong);
+    --bs-btn-active-bg: var(--nx-surface-3);
+    --bs-btn-active-border-color: var(--nx-border-strong);
+}
+html[data-bs-theme="dark"] .btn-outline-primary,
+html[data-bs-theme="dark"] .btn-outline-secondary {
+    --bs-btn-color: var(--nx-text-2);
+    --bs-btn-hover-color: var(--nx-text);
+    --bs-btn-active-color: var(--nx-text);
+}
+html[data-bs-theme="dark"] .btn-outline-danger {
+    --bs-btn-color: var(--nx-danger);
+    --bs-btn-hover-bg: var(--nx-danger);
+    --bs-btn-hover-border-color: var(--nx-danger);
+    --bs-btn-hover-color: #fff;
+}
+html[data-bs-theme="dark"] .btn-outline-success {
+    --bs-btn-color: var(--nx-success);
+    --bs-btn-hover-bg: var(--nx-success);
+    --bs-btn-hover-border-color: var(--nx-success);
+    --bs-btn-hover-color: #fff;
+}
+html[data-bs-theme="dark"] .btn-outline-info {
+    --bs-btn-color: var(--bs-info);
+    --bs-btn-hover-bg: var(--bs-info);
+    --bs-btn-hover-border-color: var(--bs-info);
+    --bs-btn-hover-color: #fff;
 }
 /* 勾选框 / 开关用 Rust 蓝（Bootstrap 默认会读 --bs-primary，这里兜底） */
 .form-check-input:checked {
