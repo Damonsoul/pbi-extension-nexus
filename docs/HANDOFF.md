@@ -242,7 +242,7 @@ test result: ok. 4 passed
 - PBIP 报表操作：`src/core/pbip.rs`（扫描/解析、TMDL 读写、视觉对象枚举、Iris 主题、离线度量增删改/移动/血缘扫描）；`src/core/html_charts.rs` 主题基础设施 + `src/core/html_charts_full.rs` 完整图表模板（19 图表类型、21 CSS 组件块、5 配方、`build_chart_dax` 统一分发器、15 单类型 builder），14 测试，经 `hc_*` 命令接线（新增 `hc_build_chart_dax`/`hc_chart_block_names`/`hc_guide_items_for_recipe`/`hc_component_css`/`hc_full_style_html`）。
 - 本地函数库与技能包：`src/core/local_lib.rs` + `src/core/skills.rs` 已移植；`src/core/daxlib_meta.rs` 完成 `repository.py` 全量元数据校验（manifest 解析、版本规则、市场索引解析、包目录与 zip 校验、DAXLIB 函数解析与签名哈希，17 API / 21 测试），经既有 `lib_meta_*` 命令接线。
 - 联网搜索与 Agnes：`src/core/web_search.rs`（Tavily/Serper/Bing/火山引擎聚合搜索）与 `src/core/agnes.rs`（文本/图片对话、中文提示词自动翻译）已移植并接入前端。
-- Agent 工具调度：`src/core/agent_tools.rs` 暴露 6 个 OpenAI function-calling 工具，`chat_stream` 多轮循环（最多 6 轮）；仍不是 `agent.py` 全量工具集。
+- Agent 工具调度：`src/core/agent_tools.rs` 暴露 6 个 OpenAI function-calling 工具，`chat_stream` 多轮循环（最多 20 轮，耗尽时输出收尾说明并支持「继续」接续）；仍不是 `agent.py` 全量工具集。SSE 带内错误（HTTP 200 事件体 `{"error":...}`）与「工具执行后模型空响应」不再静默吞掉，统一走 marked_error 分类提示（2026-12-11 修复：此前 6 轮耗尽/带内错误均表现为「执行完工具就断了」且无提示）。
 - 仪表盘 / 文章 / 关于远程 JSON：`src/core/remote.rs` 已移植，前端「资讯」页面已接入。
 - 多设备同步：`src/core/sync.rs` 已实现 folder / WebDAV / GitHub / **S3**（手写 SigV4 + 条件写 ETag）/ **Gist**（1MB 上限、写前 GET 比对版本）五种通道，含条件写、三方合并、状态与 displaced 留档；11 测试，S3/Gist 专用字段经 `sync_configure_fields` 命令接线；`src/scheduler.rs` 按 `auto_enabled`/`auto_minutes` 自动同步。
 - 令牌统计与计价：`src/core/token_usage.rs` + `core/pricing.rs`（`token_info`/`token_reset`/`token_add_call` + 工具调用台账）已实现。
