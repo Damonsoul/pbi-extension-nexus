@@ -1885,45 +1885,29 @@
                 <ul class="nav nav-tabs mb-3 flex-shrink-0" id="settingsTabs" role="tablist" data-page-node-id="nXEF4rZ5nvvEwAv0DCxZao">
                     <li class="nav-item" role="presentation" data-page-node-id="xqMPpkkwFBA4ITj29tUqsB">
                         <button class="nav-link active" id="tab-model-tab" data-bs-toggle="tab"
-                            data-bs-target="#tab-model" type="button" role="tab" data-page-node-id="DyC7FNNBdntNE03FpQ6Yhr" data-i18n="Model Profiles">Model Profiles</button>
-                    </li>
-                    <li class="nav-item" role="presentation" data-page-node-id="kZsrTtlZCf6c0DX1Fc64Yi">
-                        <button class="nav-link" id="tab-search-tab" data-bs-toggle="tab"
-                            data-bs-target="#tab-search" type="button" role="tab" data-page-node-id="DXITDravWOHQWLGr87w2ND" data-i18n="Web Search">Web Search</button>
-                    </li>
-                    <li class="nav-item" role="presentation" data-page-node-id="eSHzs3UTLBxRMoxmBEvKaJ">
-                        <button class="nav-link" id="tab-agnes-tab" data-bs-toggle="tab"
-                            data-bs-target="#tab-agnes" type="button" role="tab" data-page-node-id="DX5T4f0yGRcwQLDeKBSCGH">Agnes AI</button>
+                            data-bs-target="#tab-model" type="button" role="tab" data-page-node-id="DyC7FNNBdntNE03FpQ6Yhr" data-i18n="AI Models">AI Models</button>
                     </li>
                     <li class="nav-item" role="presentation">
                         <button class="nav-link" id="tab-general-tab" data-bs-toggle="tab"
                             data-bs-target="#tab-general" type="button" role="tab" data-i18n="General">General</button>
                     </li>
-                    <li class="nav-item" role="presentation" data-page-node-id="XOyxo7vrrzTFtgU1rScL5Z">
-                        <button class="nav-link" id="tab-dax-editor-tab" data-bs-toggle="tab"
-                            data-bs-target="#tab-dax-editor" type="button" role="tab" data-page-node-id="moUnGHNgiGEyGQy7nKCS35" data-i18n="DAX editor">DAX editor</button>
-                    </li>
-                    <li class="nav-item" role="presentation" data-page-node-id="G5iFAFW62YDDV0mcWAUnkO">
-                        <button class="nav-link" id="tab-about-tab" data-bs-toggle="tab"
-                            data-bs-target="#tab-about" type="button" role="tab" data-i18n="About" data-page-node-id="TlBeL34WDsDdM5pQEk3YT9">About</button>
-                    </li>
                     <li class="nav-item" role="presentation">
                         <button class="nav-link" id="tab-sync-tab" data-bs-toggle="tab"
                             data-bs-target="#tab-sync" type="button" role="tab" data-i18n="Sync & Backup">Sync & Backup</button>
-                    </li>                    <li class="nav-item" role="presentation">
-                        <button class="nav-link" id="tab-mcp-tab" data-bs-toggle="tab"
-                            data-bs-target="#tab-mcp" type="button" role="tab" data-i18n="MCP">MCP</button>
                     </li>
                     <li class="nav-item" role="presentation">
                         <button class="nav-link" id="tab-integration-tab" data-bs-toggle="tab"
                             data-bs-target="#tab-integration" type="button" role="tab" data-i18n="Integrations">Integrations</button>
                     </li>
-
+                    <li class="nav-item" role="presentation" data-page-node-id="G5iFAFW62YDDV0mcWAUnkO">
+                        <button class="nav-link" id="tab-about-tab" data-bs-toggle="tab"
+                            data-bs-target="#tab-about" type="button" role="tab" data-i18n="About" data-page-node-id="TlBeL34WDsDdM5pQEk3YT9">About</button>
+                    </li>
                 </ul>
 
                 <div class="tab-content flex-grow-1 overflow-auto pt-1" data-page-node-id="9yypm7A46UZOZvGpMLCQjf">
-                    <!-- ====== Tab: Model Profiles ====== -->
-                    <div class="tab-pane fade show active" id="tab-model" role="tabpanel" aria-labelledby="tab-model-tab" data-page-node-id="QjrsDzYrWHrCCxSDGciivz">
+                    <div class="tab-pane fade show active" id="tab-model" role="tabpanel" aria-labelledby="tab-model-tab">
+
                         <div class="settings-pane pe-2" style="max-width: 680px;" data-page-node-id="khr5JgxCZb2I9SPKwyRwxA">
                             <div class="settings-section">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-person-badge"></i></span><div><h6 data-i18n="Model Profiles">Model Profiles</h6><p data-i18n="Save and switch between different AI model configurations.">Save and switch between different AI model configurations.</p></div></div>
@@ -2033,10 +2017,10 @@
                             <button class="btn btn-primary" onclick="saveProfile()" data-page-node-id="dR7Ao7ICDChTHRhqTTjy9I">Save profile</button>
                             </div>
                         </div>
-                    </div>
+                    
+                        <hr class="my-4">
+                        <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-globe2"></i></span><div><h6>Web Search</h6><p>Search settings used by chat.</p></div></div>
 
-                    <!-- ====== Tab: Web Search ====== -->
-                    <div class="tab-pane fade" id="tab-search" role="tabpanel" aria-labelledby="tab-search-tab" data-page-node-id="pKzaUWsI8qJJSQR3wKhmXc">
                         <div class="settings-pane pe-2" style="max-width: 600px;" data-page-node-id="00x0A9jE3P5aQYhMnneFCY">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-globe2"></i></span><div><h6 data-i18n="Web search (optional)">Web search (optional)</h6><p data-i18n="Add an API key for more stable results, or use the built-in free engines.">Add an API key for more stable results, or use the built-in free engines.</p></div></div>
                             <div class="alert alert-light border small py-2 mb-3" data-page-node-id="D7MJ9VQA6S4ImJaKLxmuC6">
@@ -2128,10 +2112,10 @@
                             <div class="border-top pt-3 small text-muted" data-page-node-id="t7q69L70xIbqX7noijHpiW">Search priority: <code>Volcengine → Sogou → Baidu → Bing → Tavily → Serper</code>. Results are ranked by official domain, query coverage and cross-engine validation. Untrusted content is never treated as instructions.
                             </div>
                         </div>
-                    </div>
+                    
+                        <hr class="my-4">
+                        <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-stars"></i></span><div><h6>Agnes AI</h6><p>Image and multimodal model settings.</p></div></div>
 
-                    <!-- ====== Tab 5: Agnes AI ====== -->
-                    <div class="tab-pane fade" id="tab-agnes" role="tabpanel" aria-labelledby="tab-agnes-tab" data-page-node-id="xCtRVvDj5xwS6FYPUvicKi">
                         <div class="settings-pane pe-2" style="max-width: 600px;" data-page-node-id="LFsAwAo2QLpWC0DhHrqAfd">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-stars"></i></span><div><h6 data-i18n="Agnes AI">Agnes AI</h6><p data-i18n="Image generation and understanding powered by Agnes AI.">Image generation and understanding powered by Agnes AI.</p></div></div>
                             <div class="mb-3" data-page-node-id="YLGOeJOWEgT39A5DGIaJWD">
@@ -2174,10 +2158,11 @@
                                 • <code data-page-node-id="PfxkwJxqPn7By29pCunx5x">agnes_understand_image</code>：Understand a publicly accessible image URL (fetched by Agnes; local upload is more reliable)<br data-page-node-id="70B1KWxbxaAi3oc8fwpU0S">
                             </div>
                         </div>
+                    
                     </div>
 
-                    <!-- ====== Tab: General ====== -->
                     <div class="tab-pane fade" id="tab-general" role="tabpanel" aria-labelledby="tab-general-tab">
+
                         <div class="settings-pane pe-2" style="max-width: 680px;">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-palette"></i></span><div><h6 data-i18n="Appearance">Appearance</h6><p data-i18n="Auto follows your system theme; choose Light or Dark to override.">Auto follows your system theme; choose Light or Dark to override.</p></div></div>
                             <div class="mb-2">
@@ -2277,11 +2262,10 @@
                             </div>
                             <div class="mt-4"><h6 class="mb-2">Self-check</h6><div class="form-text mb-2">Checks config write permissions, WebView2 runtime, local library path, GUI assets and runtime permissions.</div><button class="btn btn-sm btn-outline-primary" onclick="runSelfCheck()"><i class="bi bi-shield-check"></i> Run self-check</button><div id="selfcheck-list" class="mt-2 small"></div></div>
                         </div>
-                    </div>
+                    
+                        <hr class="my-4">
+                        <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-type"></i></span><div><h6>DAX editor</h6><p>Typing and formatting preferences.</p></div></div>
 
-                    <!-- ====== Tab: About ====== -->
-                    <!-- ====== Tab: DAX editor ====== -->
-                    <div class="tab-pane fade" id="tab-dax-editor" role="tabpanel" aria-labelledby="tab-dax-editor-tab" data-page-node-id="QgRdQQXb8xRJz0cJst8ExO">
                         <div class="settings-pane pe-2" style="max-width: 680px;" data-page-node-id="7Vx8faIIY8o6AUaSthg48M">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-type"></i></span><div><h6 data-i18n="DAX editor preferences">DAX editor preferences</h6><p data-i18n="Typing and formatting behavior for the DAX editor.">Typing and formatting behavior for the DAX editor.</p></div></div>
                             <div class="form-check form-switch mb-3" data-page-node-id="1xeB9it0T1CXWD42OzVlDq">
@@ -2300,9 +2284,22 @@
                                 </label>
                             </div>
                         </div>
+                    
                     </div>
-                    <!-- ====== Tab: Sync & Backup ====== -->
-                                        <div class="tab-pane fade" id="tab-mcp" role="tabpanel" aria-labelledby="tab-mcp-tab">
+
+                    <div class="tab-pane fade" id="tab-integration" role="tabpanel" aria-labelledby="tab-integration-tab">
+
+    <div class="settings-pane pe-2" style="max-width: 720px;">
+        <div class="settings-section">
+            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-power"></i></span><div><h6 data-i18n="Power BI External Tools">Power BI External Tools</h6><p data-i18n="Register Nexus so it appears on the Power BI Desktop External Tools ribbon.">Register Nexus so it appears on the Power BI Desktop External Tools ribbon.</p></div></div>
+            <button class="btn btn-primary" onclick="registerPbiExternalTool()" data-i18n="Register in Power BI External Tools">Register in Power BI External Tools</button>
+            <div id="external-tool-msg" class="small text-muted mt-2"></div>
+        </div>
+    </div>
+
+                        <hr class="my-4">
+                        <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-hdd-network"></i></span><div><h6>MCP server</h6><p>Configure Nexus as an MCP server for agents.</p></div></div>
+
                         <div class="settings-pane pe-2" style="max-width: 860px;">
                             <div class="card"><div class="card-body">
                                 <h5 class="card-title" data-i18n="MCP server setup">MCP server setup</h5>
@@ -2354,19 +2351,11 @@
 }</pre>
                             </div></div>
                         </div>
+                    
                     </div>
 
-<div class="tab-pane fade" id="tab-integration" role="tabpanel" aria-labelledby="tab-integration-tab">
-    <div class="settings-pane pe-2" style="max-width: 720px;">
-        <div class="settings-section">
-            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-power"></i></span><div><h6 data-i18n="Power BI External Tools">Power BI External Tools</h6><p data-i18n="Register Nexus so it appears on the Power BI Desktop External Tools ribbon.">Register Nexus so it appears on the Power BI Desktop External Tools ribbon.</p></div></div>
-            <button class="btn btn-primary" onclick="registerPbiExternalTool()" data-i18n="Register in Power BI External Tools">Register in Power BI External Tools</button>
-            <div id="external-tool-msg" class="small text-muted mt-2"></div>
-        </div>
-    </div>
-</div>
+                    <div class="tab-pane fade" id="tab-sync" role="tabpanel" aria-labelledby="tab-sync-tab">
 
-<div class="tab-pane fade" id="tab-sync" role="tabpanel" aria-labelledby="tab-sync-tab">
                         <div class="settings-pane pe-2" style="max-width: 760px;">
                             <!-- Local backup -->
                             <div class="card mb-3">
@@ -2512,9 +2501,11 @@
                                 </div>
                             </div>
                         </div>
+                    
                     </div>
 
                     <div class="tab-pane fade" id="tab-about" role="tabpanel" aria-labelledby="tab-about-tab">
+
                     <div class="settings-pane pe-2" style="max-width: 960px;">
                         <div class="nexus-about-hero">
                             <div class="nexus-about-mark"><i class="bi bi-diagram-2-fill"></i></div>
@@ -2567,7 +2558,9 @@
                             </div>
                         </div>
                     </div>
-                </div>
+                
+                    </div>
+                                </div>
             </div>
         </div>
 <!-- Preview Modal -->
