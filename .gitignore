@@ -10,3 +10,9 @@
 
 # .NET 8 runtime bundled with the installer (downloaded by CI, not committed)
 installer/dotnet-runtime-8-installer.exe
+
+# 现代化评估工作区（legacy 快照 + analysis 产物 + modernized 原型）：
+# code-modernization 流程的中间产物，实际改动已接线进主代码，不进版本库。
+/legacy/
+/analysis/
+/modernized/
