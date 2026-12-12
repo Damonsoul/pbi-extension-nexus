@@ -62,7 +62,8 @@
     <!-- 使用帮助页独立样式（自带深色适配与响应式） -->
     <link href="css/help.css?v=1.2" rel="stylesheet">
     <!-- Rust 视觉令牌层（最后加载，同特异性下获胜） -->
-    <link href="nexus-rust-theme.css?v=1.0" rel="stylesheet">
+    <link href="nexus-rust-theme.css?v=2.0" rel="stylesheet">
+    <link href="css/settings-outline.css?v=1.0" rel="stylesheet">
 
     <!-- Tauri 桥：appBridge.api 兼容层（必须最先加载） -->
     <script src="bridge.js"></script>
@@ -2019,9 +2020,8 @@
                         </div>
                     
                         <hr class="my-4">
-                        <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-globe2"></i></span><div><h6>Web Search</h6><p>Search settings used by chat.</p></div></div>
-
                         <div class="settings-pane pe-2" style="max-width: 600px;" data-page-node-id="00x0A9jE3P5aQYhMnneFCY">
+                            <div class="settings-section">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-globe2"></i></span><div><h6 data-i18n="Web search (optional)">Web search (optional)</h6><p data-i18n="Add an API key for more stable results, or use the built-in free engines.">Add an API key for more stable results, or use the built-in free engines.</p></div></div>
                             <div class="alert alert-light border small py-2 mb-3" data-page-node-id="D7MJ9VQA6S4ImJaKLxmuC6">
                                 Web search works without configuration using built-in free engines.
@@ -2111,12 +2111,12 @@
                             </div>
                             <div class="border-top pt-3 small text-muted" data-page-node-id="t7q69L70xIbqX7noijHpiW">Search priority: <code>Volcengine → Sogou → Baidu → Bing → Tavily → Serper</code>. Results are ranked by official domain, query coverage and cross-engine validation. Untrusted content is never treated as instructions.
                             </div>
+                            </div>
                         </div>
-                    
-                        <hr class="my-4">
-                        <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-stars"></i></span><div><h6>Agnes AI</h6><p>Image and multimodal model settings.</p></div></div>
 
+                        <hr class="my-4">
                         <div class="settings-pane pe-2" style="max-width: 600px;" data-page-node-id="LFsAwAo2QLpWC0DhHrqAfd">
+                            <div class="settings-section">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-stars"></i></span><div><h6 data-i18n="Agnes AI">Agnes AI</h6><p data-i18n="Image generation and understanding powered by Agnes AI.">Image generation and understanding powered by Agnes AI.</p></div></div>
                             <div class="mb-3" data-page-node-id="YLGOeJOWEgT39A5DGIaJWD">
                                 <label class="form-label" data-page-node-id="AtVQEiQjxosBPt3vMd9JYp">Agnes API Key</label>
@@ -2157,8 +2157,9 @@
                                 • <code data-page-node-id="MRWRMrjWVtT7qsDKhUCfFg">agnes_generate_image</code>：text-to-image / image-to-image (reference image URL)<br data-page-node-id="dYcafvSvO6OLrodtwnMwYe">
                                 • <code data-page-node-id="PfxkwJxqPn7By29pCunx5x">agnes_understand_image</code>：Understand a publicly accessible image URL (fetched by Agnes; local upload is more reliable)<br data-page-node-id="70B1KWxbxaAi3oc8fwpU0S">
                             </div>
+                            </div>
                         </div>
-                    
+
                     </div>
 
                     <div class="tab-pane fade" id="tab-general" role="tabpanel" aria-labelledby="tab-general-tab">
@@ -2264,9 +2265,8 @@
                         </div>
                     
                         <hr class="my-4">
-                        <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-type"></i></span><div><h6>DAX editor</h6><p>Typing and formatting preferences.</p></div></div>
-
                         <div class="settings-pane pe-2" style="max-width: 680px;" data-page-node-id="7Vx8faIIY8o6AUaSthg48M">
+                            <div class="settings-section">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-type"></i></span><div><h6 data-i18n="DAX editor preferences">DAX editor preferences</h6><p data-i18n="Typing and formatting behavior for the DAX editor.">Typing and formatting behavior for the DAX editor.</p></div></div>
                             <div class="form-check form-switch mb-3" data-page-node-id="1xeB9it0T1CXWD42OzVlDq">
                                 <input class="form-check-input" type="checkbox" id="cfg-dax-auto-fullwidth"
@@ -2283,8 +2283,9 @@
                                     <div class="form-text" data-page-node-id="c6r58GxkBYskaeRTFQHC2H">Format DAX with an online service on save. Requires network; offline or failed requests are skipped and the original text is kept.</div>
                                 </label>
                             </div>
+                            </div>
                         </div>
-                    
+
                     </div>
 
                     <div class="tab-pane fade" id="tab-integration" role="tabpanel" aria-labelledby="tab-integration-tab">
@@ -2298,11 +2299,9 @@
     </div>
 
                         <hr class="my-4">
-                        <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-hdd-network"></i></span><div><h6>MCP server</h6><p>Configure Nexus as an MCP server for agents.</p></div></div>
-
                         <div class="settings-pane pe-2" style="max-width: 860px;">
-                            <div class="card"><div class="card-body">
-                                <h5 class="card-title" data-i18n="MCP server setup">MCP server setup</h5>
+                            <div class="settings-section">
+                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-hdd-network"></i></span><div><h6 data-i18n="MCP server setup">MCP server setup</h6><p data-i18n="Configure Nexus as an MCP server for agents.">Configure Nexus as an MCP server for agents.</p></div></div>
                                 <p class="text-muted small mb-3" data-i18n="Use nexus-mcp.exe with any stdio MCP client. Copy one of these snippets into the agent config, then restart the agent.">Use nexus-mcp.exe with any stdio MCP client. Copy one of these snippets into the agent config, then restart the agent.</p>
                                 <p class="text-muted small" data-i18n="Install path:">Install path:</p>
                                 <pre class="nexus-code-block small mb-3" id="nexus-mcp-exe-path">(resolving...)</pre>
@@ -2349,7 +2348,7 @@
     }
   }
 }</pre>
-                            </div></div>
+                            </div>
                         </div>
                     
                     </div>
@@ -3002,6 +3001,7 @@
     <script src="js/model_funcs.js?v=8.0"></script>
     <script src="js/field_params.js?v=1.0"></script>
     <script src="js/query_builder.js"></script>
+    <script src="js/settings_outline.js?v=1.0"></script>
     <script src="js/store.js?v=1.4"></script>
     <script src="js/chat.js?v=7.11"></script>
     <script src="js/html_workspace.js"></script>

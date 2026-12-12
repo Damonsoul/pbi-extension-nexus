@@ -237,6 +237,30 @@ test('nexus-rust-theme.css 在 Python 全部样式之后加载', () => {
     }
 });
 
+test('设置页合并区块没有重复的可见标题', () => {
+    const html = readFileSync(join(FRONTEND, 'index.html'), 'utf-8');
+    const start = html.indexOf('<div class="tab-content flex-grow-1 overflow-auto pt-1"');
+    const end = html.indexOf('<!-- Preview Modal -->');
+    assert.ok(start > 0 && end > start, '找不到设置页内容区');
+    const settings = html.slice(start, end);
+    for (const title of ['Web Search', 'Agnes AI', 'DAX editor', 'MCP server']) {
+        const asHead = new RegExp(`<h[56][^>]*>\s*${title}\s*</h[56]>`, 'g');
+        assert.ok((settings.match(asHead) || []).length <= 1, `标题重复: ${title}`);
+    }
+    assert.equal((settings.match(/<h6[^>]*>MCP server setup<\/h6>/g) || []).length, 1, 'MCP 标题应只保留一个');
+    assert.ok(!settings.includes('<h6>Web Search</h6>'), '不应保留 Web Search 旧标题');
+    assert.ok(!settings.includes('<h6>DAX editor</h6>'), '不应保留 DAX editor 旧标题');
+});
+
+test('设置页每个 tab 有可挂载的右侧目录脚本', () => {
+    const html = readFileSync(join(FRONTEND, 'index.html'), 'utf-8');
+    assert.ok(html.includes('css/settings-outline.css'), '缺少目录样式');
+    assert.ok(html.includes('js/settings_outline.js'), '缺少目录脚本');
+    const script = readFileSync(join(FRONTEND, 'js', 'settings_outline.js'), 'utf-8');
+    assert.ok(script.includes('shown.bs.tab'), '切换 tab 后应生成对应目录');
+    assert.ok(script.includes('scrollIntoView'), '目录项应能定位到区块');
+});
+
 test('bridge 依赖的 Rust 命令都已注册（lib.rs）', () => {
     const lib = readFileSync(join(__dirname, '..', 'src', 'lib.rs'), 'utf-8');
     const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');

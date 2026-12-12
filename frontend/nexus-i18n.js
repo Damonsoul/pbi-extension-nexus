@@ -783,7 +783,10 @@
         }
         try { localStorage.setItem(LANG_KEY, appliedLang); } catch (e) {}
         // 页面 content 是动态渲染的，切页后必须重新套用当前语言。
-        try { window.dispatchEvent(new CustomEvent("nexus:langchange", { detail: { lang: appliedLang } })); } catch (e) {}
+        try {
+            window.dispatchEvent(new CustomEvent("nexus:langchange", { detail: { lang: appliedLang } }));
+            document.dispatchEvent(new CustomEvent("nexus:langchange", { detail: { lang: appliedLang } }));
+        } catch (e) {}
         // 可复制弹窗由 bridge.js 动态创建、不参与 DOM 遍历，需主动重译按钮。
         try {
             var alertHost = document.getElementById("nexus-copyable-alert");
@@ -1298,7 +1301,10 @@
         "Run query": "执行查询",
         "Run self-check": "开始自检",
         "Same active measure": "同一活动度量值",
-        "Save": "有未保存改动",
+        "Save": "保存",
+        "AI Models": "AI 模型",
+        "On this page": "本页目录",
+        "Configure Nexus as an MCP server for agents.": "配置 Nexus 作为智能体的 MCP 服务器。",
         "Save (Ctrl+S)": "保存（快捷键 Ctrl+S）",
         "Save Key": "保存 Key",
         "Save Permission Settings": "保存权限设置",
