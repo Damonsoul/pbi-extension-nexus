@@ -3459,7 +3459,6 @@ struct GitHubRelease {
 #[derive(serde::Deserialize)]
 struct GitHubAsset {
     name: String,
-    browser_download_url: String,
 }
 
 /// 解析 SHA256SUMS.txt（`hash  filename` 每行一条），找到目标资源的校验和。
@@ -3550,6 +3549,193 @@ fn preferred_asset(release: &GitHubRelease) -> Option<&GitHubAsset> {
         })
 }
 
+/* ---------- 静态通道：不消耗 GitHub API 额度 ---------- */
+
+fn unescape_html(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+/// 从 Atom 订阅源提取最新版本 tag（如 "v2.1.20"）。
+fn extract_atom_version(text: &str) -> Option<String> {
+    let re = regex::Regex::new(r"(?s)<entry>.*?<title>([^<]+)</title>").unwrap();
+    let caps = re.captures(text)?;
+    let tag = caps.get(1)?.as_str().trim().to_string();
+    if tag.chars().any(|c| c.is_ascii_digit()) {
+        Some(tag)
+    } else {
+        None
+    }
+}
+
+/// 从 Atom 订阅源提取发布说明（HTML 已反转义）。
+fn extract_atom_content(text: &str) -> String {
+    let re = regex::Regex::new(r"(?s)<entry>.*?<content[^>]*>(.*?)</content>").unwrap();
+    re.captures(text)
+        .and_then(|caps| caps.get(1).map(|g| g.as_str().to_string()))
+        .map(|raw| unescape_html(&raw))
+        .unwrap_or_default()
+}
+
+/// 从 Atom 订阅源提取发布页链接。
+fn extract_atom_link(text: &str, repo: &str) -> String {
+    let re = regex::Regex::new(r#"(?s)<entry>.*?<link[^>]*href="([^"]+)""#).unwrap();
+    re.captures(text)
+        .and_then(|caps| caps.get(1).map(|g| g.as_str().to_string()))
+        .unwrap_or_else(|| format!("https://github.com/{repo}/releases/latest"))
+}
+
+/// 从 `releases/latest` 重定向后的 URL 提取 tag。
+fn extract_tag_from_url(url: &str) -> Option<String> {
+    let pos = url.find("/releases/tag/")?;
+    let tag = url[pos + 14..].trim();
+    if !tag.is_empty() {
+        Some(tag.to_string())
+    } else {
+        None
+    }
+}
+
+/// 从安装包文件名提取版本号（如 "Nexus_2.1.20_x64-setup-full.exe" → "2.1.20"）。
+fn version_from_asset_name(name: &str) -> Option<String> {
+    let re = regex::Regex::new(r"(\d+\.\d+\.\d+)").unwrap();
+    re.find(name).map(|m| m.as_str().to_string())
+}
+
+/// 默认安装包文件名（由版本号直接构造，无需 API）。
+fn default_asset_name(version: &str) -> String {
+    format!("Nexus_{version}_x64-setup-full.exe")
+}
+
+/// 优先从静态通道获取最新版本，不消耗 GitHub API 额度。
+/// 依次尝试：releases.atom → releases/latest 重定向。都失败返回 None。
+async fn fetch_latest_static(
+    repo: &str,
+    client: &reqwest::Client,
+) -> Option<(String, String, String)> {
+    // 1. Atom feed
+    let atom_url = format!("https://github.com/{repo}/releases.atom");
+    if let Ok(resp) = client
+        .get(&atom_url)
+        .header("User-Agent", "Nexus-Updater")
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(text) = resp.text().await {
+                if let Some(tag) = extract_atom_version(&text) {
+                    let notes = extract_atom_content(&text);
+                    let html_url = extract_atom_link(&text, repo);
+                    return Some((tag, notes, html_url));
+                }
+            }
+        }
+    }
+    // 2. releases/latest redirect
+    let latest_url = format!("https://github.com/{repo}/releases/latest");
+    if let Ok(resp) = client
+        .get(&latest_url)
+        .header("User-Agent", "Nexus-Updater")
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            let final_url = resp.url().to_string();
+            if let Some(tag) = extract_tag_from_url(&final_url) {
+                let html_url = format!("https://github.com/{repo}/releases/tag/{tag}");
+                return Some((tag, String::new(), html_url));
+            }
+        }
+    }
+    None
+}
+
+/* ---------- 本地缓存：避免重复网络请求 ---------- */
+
+const UPDATER_CACHE_TTL_SECS: i64 = 3600; // 1 小时
+
+fn load_updater_cache() -> Option<(String, String, String, i64)> {
+    let cfg = crate::core::config::load_config();
+    let version = cfg
+        .get("updater_latest_version")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())?
+        .to_string();
+    let notes = cfg
+        .get("updater_latest_notes")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let url = cfg
+        .get("updater_latest_url")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let checked_at = cfg
+        .get("updater_latest_checked_at")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    Some((version, notes, url, checked_at))
+}
+
+fn save_updater_cache(tag: &str, notes: &str, url: &str) {
+    let mut cfg = crate::core::config::load_config();
+    cfg.insert("updater_latest_version".into(), json!(tag));
+    cfg.insert("updater_latest_notes".into(), json!(notes));
+    cfg.insert("updater_latest_url".into(), json!(url));
+    cfg.insert(
+        "updater_latest_checked_at".into(),
+        json!(chrono::Utc::now().timestamp()),
+    );
+    let _ = crate::core::config::save_config(&cfg);
+}
+
+fn is_cache_fresh(checked_at: i64) -> bool {
+    chrono::Utc::now().timestamp() - checked_at < UPDATER_CACHE_TTL_SECS
+}
+
+/// 解析最新版本号：优先使用提供的参数，其次从文件名/缓存/静态通道，最后 API。
+async fn resolve_updater_version(
+    repo: &str,
+    client: &reqwest::Client,
+    provided: Option<&str>,
+    asset_name: Option<&str>,
+) -> Result<String, String> {
+    if let Some(v) = provided.filter(|s| !s.is_empty()) {
+        return Ok(v.to_string());
+    }
+    if let Some(name) = asset_name.filter(|s| !s.is_empty()) {
+        if let Some(v) = version_from_asset_name(name) {
+            return Ok(v);
+        }
+    }
+    if let Some((cached, _, _, checked_at)) = load_updater_cache() {
+        if is_cache_fresh(checked_at) {
+            return Ok(cached);
+        }
+    }
+    if let Some((tag, _, _)) = fetch_latest_static(repo, client).await {
+        return Ok(tag);
+    }
+    // API 兜底
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let resp = client
+        .get(&url)
+        .header("User-Agent", "Nexus-Updater")
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|e| format!("检查更新失败：{e}"))?;
+    if !resp.status().is_success() {
+        return Err(format!("GitHub API 返回 {}", resp.status()));
+    }
+    let release: GitHubRelease = resp.json().await.map_err(|e| e.to_string())?;
+    Ok(release.tag_name)
+}
+
 #[tauri::command]
 pub async fn updater_check() -> Result<serde_json::Value, String> {
     let current = crate::core::version_meta::VERSION.to_string();
@@ -3561,8 +3747,44 @@ pub async fn updater_check() -> Result<serde_json::Value, String> {
             "message": "未配置更新仓库（updater_repo）",
         }));
     }
-    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let client = crate::state::http_client_checked(15).map_err(|e| e.to_string())?;
+
+    // 1. 缓存（1 小时内直接返回，零网络请求）
+    if let Some((cached_ver, cached_notes, cached_url, checked_at)) = load_updater_cache() {
+        if is_cache_fresh(checked_at) {
+            let available = version_newer(&cached_ver, &current);
+            return Ok(serde_json::json!({
+                "success": true,
+                "current_version": current,
+                "latest_version": cached_ver.trim_start_matches('v'),
+                "update_available": available,
+                "asset_name": default_asset_name(cached_ver.trim_start_matches('v')),
+                "release_notes": cached_notes,
+                "release_url": cached_url,
+                "cached": true,
+            }));
+        }
+    }
+
+    // 2. 静态通道（不消耗 API 额度）
+    if let Some((tag, notes, html_url)) = fetch_latest_static(&repo, &client).await {
+        let latest = tag.trim_start_matches('v').to_string();
+        let available = version_newer(&latest, &current);
+        save_updater_cache(&tag, &notes, &html_url);
+        return Ok(serde_json::json!({
+            "success": true,
+            "current_version": current,
+            "latest_version": latest,
+            "update_available": available,
+            "asset_name": default_asset_name(&latest),
+            "release_name": tag,
+            "release_notes": notes,
+            "release_url": html_url,
+        }));
+    }
+
+    // 3. API 兜底（可能触发限流；此时若有缓存则降级返回缓存）
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let response = client
         .get(&url)
         .header("User-Agent", "Nexus-Updater")
@@ -3571,21 +3793,39 @@ pub async fn updater_check() -> Result<serde_json::Value, String> {
         .await
         .map_err(|e| format!("检查更新失败：{e}"))?;
     if !response.status().is_success() {
+        if let Some((cached_ver, cached_notes, cached_url, _)) = load_updater_cache() {
+            return Ok(serde_json::json!({
+                "success": true,
+                "current_version": current,
+                "latest_version": cached_ver.trim_start_matches('v'),
+                "update_available": version_newer(&cached_ver, &current),
+                "asset_name": default_asset_name(cached_ver.trim_start_matches('v')),
+                "release_notes": cached_notes,
+                "release_url": cached_url,
+                "cached": true,
+                "message": "GitHub API 暂时不可用，显示缓存的检查结果",
+            }));
+        }
         return Err(format!("GitHub API 返回 {}", response.status()));
     }
     let release: GitHubRelease = response.json().await.map_err(|e| e.to_string())?;
     let latest = release.tag_name.trim_start_matches('v').to_string();
     let asset = preferred_asset(&release);
     let release_notes = release.body.clone().unwrap_or_default().trim().to_string();
+    let html_url = release
+        .html_url
+        .clone()
+        .unwrap_or_else(|| format!("https://github.com/{repo}/releases/latest"));
+    save_updater_cache(&release.tag_name, &release_notes, &html_url);
     Ok(serde_json::json!({
         "success": true,
         "current_version": current,
         "latest_version": latest,
         "update_available": version_newer(&latest, &current),
-        "asset_name": asset.map(|a| a.name.clone()).unwrap_or_default(),
+        "asset_name": asset.map(|a| a.name.clone()).unwrap_or_else(|| default_asset_name(&latest)),
         "release_name": release.name.clone().unwrap_or_default(),
         "release_notes": release_notes,
-        "release_url": release.html_url.clone().unwrap_or_else(|| format!("https://github.com/{repo}/releases/latest")),
+        "release_url": html_url,
     }))
 }
 
@@ -3612,28 +3852,19 @@ pub async fn updater_install(
         return Err("未配置更新仓库（updater_repo）".to_string());
     }
     emit_update_progress(&app, "resolving", 0, None);
-    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let client = crate::state::http_client_checked(30).map_err(|e| e.to_string())?;
-    let response = client
-        .get(&url)
-        .header("User-Agent", "Nexus-Updater")
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-    let release: GitHubRelease = response.json().await.map_err(|e| e.to_string())?;
-    let asset = if let Some(name) = asset_name.as_deref().filter(|s| !s.is_empty()) {
-        release
-            .assets
-            .iter()
-            .find(|a| a.name == name)
-            .ok_or_else(|| format!("发布资源不存在：{name}"))?
-    } else {
-        preferred_asset(&release).ok_or_else(|| "该版本没有可安装的 Windows 安装包".to_string())?
-    };
+    // 解析版本号并确定安装包名：不依赖 API。版本优先取用户指定，其次静态通道。
+    let version = resolve_updater_version(&repo, &client, None, asset_name.as_deref()).await?;
+    let version = version.trim_start_matches('v').to_string();
+    let asset_name = asset_name
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| default_asset_name(&version));
+    let download_url = format!(
+        "https://github.com/{repo}/releases/download/v{version}/{asset_name}"
+    );
     // 流式下载：分块读取并推送进度，替代一次性 bytes()（后者会让界面在几十秒里毫无反馈）。
     let response = client
-        .get(&asset.browser_download_url)
+        .get(&download_url)
         .header("User-Agent", "Nexus-Updater")
         .send()
         .await
@@ -3662,15 +3893,11 @@ pub async fn updater_install(
     emit_update_progress(&app, "downloading", downloaded, total.or(Some(downloaded)));
     emit_update_progress(&app, "verifying", downloaded, total);
     // SEC-004: 先下载校验清单，再校验安装包哈希；任何一步失败都不提权启动。
-    let sums_url = client
-        .get(&asset.browser_download_url)
-        .build()
-        .map_err(|e| e.to_string())?
-        .url()
-        .join("SHA256SUMS.txt")
-        .map_err(|e| e.to_string())?;
+    let sums_url = format!(
+        "https://github.com/{repo}/releases/download/v{version}/SHA256SUMS.txt"
+    );
     let sums_text = client
-        .get(sums_url)
+        .get(&sums_url)
         .header("User-Agent", "Nexus-Updater")
         .send()
         .await
@@ -3680,8 +3907,8 @@ pub async fn updater_install(
         .text()
         .await
         .map_err(|e| e.to_string())?;
-    let expected = checksum_for_asset(&sums_text, &asset.name)
-        .ok_or_else(|| format!("校验清单中找不到资源 {} 的 SHA-256", asset.name))?;
+    let expected = checksum_for_asset(&sums_text, &asset_name)
+        .ok_or_else(|| format!("校验清单中找不到资源 {asset_name} 的 SHA-256"))?;
     let actual = sha256_hex(&bytes);
     if !actual.eq_ignore_ascii_case(&expected) {
         return Err(format!(
@@ -3692,7 +3919,7 @@ pub async fn updater_install(
     let dir = crate::core::paths::cache_dir().join("updates");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     // 只用清单里的资源名做文件名，避免 asset_name 带路径分隔符写入缓存外。
-    let safe_name = std::path::Path::new(&asset.name)
+    let safe_name = std::path::Path::new(&asset_name)
         .file_name()
         .and_then(|s| s.to_str())
         .filter(|s| !s.is_empty() && *s != "." && *s != "..")
@@ -3774,6 +4001,36 @@ abc123  other.exe
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
         );
         assert!(checksum_for_asset(text, "missing.exe").is_none());
+    }
+
+    #[test]
+    fn atom_feed_parses_latest_version_and_notes() {
+        let feed = r#"<?xml version="1.0"?>
+<feed><entry>
+<link rel="alternate" href="https://github.com/owner/repo/releases/tag/v2.1.20"/>
+<title>v2.1.20</title>
+<content type="html">&lt;p&gt;Fix &amp; improve&lt;/p&gt;</content>
+</entry></feed>"#;
+        assert_eq!(extract_atom_version(feed).as_deref(), Some("v2.1.20"));
+        assert_eq!(extract_atom_content(feed), "<p>Fix & improve</p>");
+        assert_eq!(
+            extract_atom_link(feed, "owner/repo"),
+            "https://github.com/owner/repo/releases/tag/v2.1.20"
+        );
+    }
+
+    #[test]
+    fn updater_static_parsers_cover_redirect_and_asset_names() {
+        assert_eq!(
+            extract_tag_from_url("https://github.com/o/r/releases/tag/v2.1.21").as_deref(),
+            Some("v2.1.21")
+        );
+        assert_eq!(extract_tag_from_url("https://github.com/o/r/releases/latest"), None);
+        assert_eq!(
+            version_from_asset_name("Nexus_2.1.20_x64-setup-full.exe").as_deref(),
+            Some("2.1.20")
+        );
+        assert_eq!(default_asset_name("2.1.20"), "Nexus_2.1.20_x64-setup-full.exe");
     }
 
     #[test]
