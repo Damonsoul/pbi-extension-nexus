@@ -995,6 +995,36 @@ pub async fn set_measures_folder_apply(
     }
 }
 
+/// 读取实时模型里的 (表名, 度量值名) 集合，用于删除后核验。
+/// 不走缓存：删除刚发生时 60 秒 TTL 的旧快照会把已删除的度量值报成仍在。
+async fn live_measure_names(
+    port: u16,
+    catalog: &str,
+) -> Result<Vec<(String, String)>, String> {
+    let tree = match crate::core::tom_write::model_tree(port, catalog).await {
+        Ok(t) => t,
+        Err(_) => crate::core::xmla::model_tree_via_adomd(port, catalog).await?,
+    };
+    let mut out = Vec::new();
+    if let Some(tables) = tree.get("tables").and_then(Value::as_array) {
+        for t in tables {
+            let tn = s(t.get("name"));
+            if tn.is_empty() {
+                continue;
+            }
+            if let Some(ms) = t.get("measures").and_then(Value::as_array) {
+                for m in ms {
+                    let mn = s(m.get("name"));
+                    if !mn.is_empty() {
+                        out.push((tn.clone(), mn));
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 pub async fn batch_delete_apply(
     port: u16,
     catalog: &str,
@@ -1011,22 +1041,56 @@ pub async fn batch_delete_apply(
         );
     }
 
-    let ops = batch_delete_tmsl(catalog, measures)?;
-    let http_result = apply_tmsl_batch(port, catalog, "批量删除度量值", &ops)
-        .await
-        .unwrap_or_else(|e| json!({"success": false, "msg": e}));
-    if http_result.get("success").and_then(Value::as_bool) == Some(true) {
-        // TMSL 的 delete 操作逐个提交，只有全部成功才返回 success:true。
-        // 显式补回 deleted 字段，避免前端拿到成功却不知道确认了多少个。
-        return Ok(json!({
-            "success": true,
-            "applied": requested.len(),
-            "deleted": requested.len(),
-            "transport": http_result.get("transport").cloned().unwrap_or_else(|| json!("dotnet-native")),
-            "message": format!("批量删除度量值：已删除 {} 个度量值。", requested.len()),
-            "msg": format!("批量删除度量值：已删除 {} 个度量值。", requested.len()),
-        }));
-    }
+    // 关键：TMSL 的 delete 对不存在的对象是幂等的——命令照样返回成功，
+    // 模型却没变。此前这里用 TMSL 批量删除并直接按 requested.len() 报成功，
+    // 于是「删一个不存在的度量值」也会弹“已删除 1 个”（2026-12-14 用户报告的
+    // 假删除）。改为走 C# 桥的 deletemany：它按名字精确 Find，只对真正移除的
+    // 度量值计数；下面再与请求数比对，数量不符就明确失败。
+    //
+    // native 桥不可用时才走 XMLA-over-HTTP（仅 Analysis Services / 云端）。
+    // 本地 Power BI Desktop 只有 MSOLAP TCP，桥接可用时全程走下面的
+    // deletemany 精确删除，绝不能再先跑一遍 TMSL——TMSL 真的把度量值删掉后，
+    // 后续 deletemany 会数到 0 而把一次成功的删除误报成失败。
+    let http_result = if crate::core::native_dotnet::native_available() {
+        json!({"success": false, "msg": "本地实例走 TOM 精确删除"})
+    } else {
+        let ops = batch_delete_tmsl(catalog, measures)?;
+        let r = apply_tmsl_batch(port, catalog, "批量删除度量值", &ops)
+            .await
+            .unwrap_or_else(|e| json!({"success": false, "msg": e}));
+        if r.get("success").and_then(Value::as_bool) == Some(true) {
+            // HTTP XMLA 路径：TMSL 的 delete 对不存在的对象是幂等的，
+            // 成功响应不代表真的删掉了，必须回读模型树核验。
+            let remaining = live_measure_names(port, catalog).await;
+            let still_there = match remaining {
+                Ok(names) => requested
+                    .iter()
+                    .filter(|(t, n)| names.iter().any(|(rt, rn)| rt == t && rn == n))
+                    .count(),
+                Err(_) => 0,
+            };
+            let really_deleted = requested.len().saturating_sub(still_there);
+            if really_deleted == requested.len() {
+                return Ok(json!({
+                    "success": true,
+                    "applied": really_deleted,
+                    "deleted": really_deleted,
+                    "transport": "xmla-http",
+                    "message": format!("批量删除度量值：已删除 {really_deleted} 个度量值。"),
+                    "msg": format!("批量删除度量值：已删除 {really_deleted} 个度量值。"),
+                }));
+            }
+            return Ok(json!({
+                "success": false,
+                "applied": really_deleted,
+                "deleted": really_deleted,
+                "failed": requested.len().saturating_sub(really_deleted),
+                "msg": format!("批量删除度量值失败：请求删除 {} 个，实际删除 {} 个（目标可能已不存在，或名称/表不匹配）。",
+                    requested.len(), really_deleted)
+            }));
+        }
+        r
+    };
 
     // 本地 PBI Desktop 只有 MSOLAP TCP，HTTP XMLA 通常不可用。此时走进程内
     // TOM 桥接一次删除多个度量值；桥接不可用时逐个降级 PowerShell。
@@ -1043,6 +1107,31 @@ pub async fn batch_delete_apply(
         return Ok(
             json!({"success": true, "applied": 0, "message": "批量删除度量值：未发生任何更改。"}),
         );
+    }
+
+    // 删除前先确认目标真实存在。C# 桥的 deletemany 对找不到的名字静默跳过、
+    // 只返回实际删除数，若不先核对，用户删错表或名字里有隐藏空格时只会看到
+    // “实际删除 0 个”，很难判断原因。这里把缺失项直接列出来。
+    let known = live_measure_names(port, catalog).await.unwrap_or_default();
+    let missing: Vec<String> = if known.is_empty() {
+        Vec::new()
+    } else {
+        requested
+            .iter()
+            .filter(|(t, n)| !known.iter().any(|(kt, kn)| kt == t && kn == n))
+            .map(|(t, n)| format!("[{t}].[{n}]"))
+            .collect()
+    };
+    if !missing.is_empty() {
+        return Ok(json!({
+            "success": false,
+            "applied": 0,
+            "deleted": 0,
+            "failed": missing.len(),
+            "missing": missing,
+            "msg": format!("批量删除度量值失败：模型里找不到 {} 个目标：{}。请确认表名与度量值名（可能已被删除或改名）。",
+                missing.len(), missing.join("、"))
+        }));
     }
 
     let mut deleted = 0usize;
@@ -1087,6 +1176,28 @@ pub async fn batch_delete_apply(
     }
     // 严格核验：桥接返回 0（表/名称不匹配、SaveChanges 未生效等）时不能再报成功，
     // 否则界面会弹“Deleted N”但模型没有任何变化。
+    if deleted == requested.len() {
+        // 计数对上还不够：回读一次模型，确认这些度量值真的不在树里。
+        // 缓存必须清掉，否则 60 秒内的旧快照会让用户看到“删了又回来”。
+        crate::state::clear_model_tree_cache();
+        if let Ok(after) = live_measure_names(port, catalog).await {
+            let leftover: Vec<String> = requested
+                .iter()
+                .filter(|(t, n)| after.iter().any(|(at, an)| at == t && an == n))
+                .map(|(t, n)| format!("[{t}].[{n}]"))
+                .collect();
+            if !leftover.is_empty() {
+                return Ok(json!({
+                    "success": false,
+                    "applied": requested.len() - leftover.len(),
+                    "deleted": requested.len() - leftover.len(),
+                    "failed": leftover.len(),
+                    "msg": format!("批量删除度量值未完全生效：仍有 {} 个度量值存在于模型中：{}。",
+                        leftover.len(), leftover.join("、"))
+                }));
+            }
+        }
+    }
     if deleted != requested.len() {
         return Ok(json!({
             "success": false,

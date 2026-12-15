@@ -155,6 +155,7 @@ pub fn optional_groups() -> Vec<Value> {
     let hint = "未勾选时 AI 完全看不到这组工具，也不会占用上下文 token；勾选后 AI 可直接按预设主题，把 KPI 横排 / KPI 塔 / 洞察框 / 趋势图 / 迷你趋势卡 / 横向条形 / 分段构成条 / 排名卡 / 雷达 / 环形占比 / 份额刻度环 / 点阵占比 / 点阵轮播板 / 进度达成 / 可探索数据表 / 翻转卡片 / 叙事卡 / 封面页 / 读图说明等成品级 HTML 度量值写进模型。";
     let docs = [
         ("list_html_themes", "列出所有可用的 HTML 图表预设主题"),
+        ("preview_html_measure", "生成并试算 HTML 度量值，不写入模型"),
         ("add_html_theme", "添加一个 CSS 主题度量值，供多张图表复用"),
         ("add_html_trend_chart", "添加 HTML 趋势图度量值"),
         ("add_html_share_ring", "添加 HTML 份额环度量值"),
@@ -171,6 +172,10 @@ pub fn optional_groups() -> Vec<Value> {
         ("add_html_kpi_row", "添加 HTML KPI 横排度量值"),
         ("add_html_kpi_tower", "添加 HTML KPI 塔度量值"),
         ("add_html_rank_card", "添加 HTML 排名卡度量值"),
+        ("add_html_waterfall", "添加 HTML 瀑布分解度量值"),
+        ("add_html_funnel", "添加 HTML 漏斗转化度量值"),
+        ("add_html_calendar_heatmap", "添加 HTML 日历热力图度量值"),
+        ("add_html_two_series_compare", "添加 HTML 双序列对照度量值"),
         ("add_html_insight_box", "添加 HTML 洞察框度量值"),
         ("add_html_volume_efficiency", "添加 HTML 量效分析度量值"),
         ("add_html_cover", "添加 HTML 封面页度量值"),

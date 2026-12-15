@@ -10,8 +10,10 @@
     function buildOutline(pane) {
         if (!pane || pane.dataset.outlineReady === '1') return;
         pane.dataset.outlineReady = '1';
-        var content = pane.querySelector('.tab-content');
-        if (!content) return;
+        // pane（#tab-xxx）本身就是 .tab-content 的子面板；内容直接在这里。
+        // 旧版误写成 pane.querySelector('.tab-content')，永远返回 null，
+        // 右侧目录从未生成（远程 3b2dd8c 的实际行为）。
+        var content = pane;
 
         var layout = document.createElement('div');
         layout.className = 'settings-layout';
@@ -73,7 +75,9 @@
             });
         }
 
-        main.addEventListener('scroll', updateActive, { passive: true });
+        // 实际滚动容器是最外层 .tab-content（overflow-auto），不是 .settings-main。
+        var scroller = pane.closest('.tab-content') || main;
+        scroller.addEventListener('scroll', updateActive, { passive: true });
         updateActive();
     }
 

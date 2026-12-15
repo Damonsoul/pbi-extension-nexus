@@ -127,6 +127,24 @@ pub fn classify_error(text: Option<&str>) -> Value {
         );
     }
 
+    // 网关/上游 5xx：本地网络通常是好的（Nexus 能连上网关），是模型服务商
+    // 那一侧断流。笼统报「检查网络或代理」会把用户引到错误的排查方向
+    // （2026-12-14：magpie 日志显示 502 ECONNRESET 持续 2 分钟，界面只提示
+    // 检查网络）。必须放在 timeout 之前：504 的字面是 “Gateway Timeout”，
+    // 若先匹配 timeout 会给出“调大超时”的错误建议。
+    if has_word_digits(raw, r"\b(502|503|504)\b")
+        || low.contains("bad gateway")
+        || low.contains("service unavailable")
+        || low.contains("gateway timeout")
+        || (low.contains("econnreset")
+            && (low.contains("gateway") || low.contains("upstream") || raw.contains("模型返回")))
+    {
+        return classified(
+            "upstream_reset",
+            "模型服务端连接被中断（网关 502/503/504 或上游断流）：本机网络与代理一般没有问题，是模型服务商一侧超时或断开。请求可能已消耗额度，请稍后重试；若反复出现，请在「系统设置」换一个更稳定的模型或节点。",
+        );
+    }
+
     if low.contains("readtimeout")
         || low.contains("timed out")
         || low.contains("timeout")
@@ -252,6 +270,23 @@ mod tests {
         assert_eq!(code_of(&v), "network");
         assert!(v["msg"].as_str().unwrap().contains("网络连接失败"));
         assert_eq!(code_of(&classify_error(Some("DNS 解析失败"))), "network");
+    }
+
+    #[test]
+    fn classify_gateway_5xx_is_upstream_not_local_network() {
+        // 网关 5xx 归上游断流：提示换模型/节点，而不是让用户查本机网络。
+        let v = classify_error(Some("模型返回 502 Bad Gateway: upstream closed"));
+        assert_eq!(code_of(&v), "upstream_reset");
+        assert!(v["msg"].as_str().unwrap().contains("模型服务端"));
+        assert_eq!(
+            code_of(&classify_error(Some("504 Gateway Timeout"))),
+            "upstream_reset"
+        );
+        // 纯 TCP 层断开仍按本地网络处理。
+        assert_eq!(
+            code_of(&classify_error(Some("Connection reset by peer"))),
+            "network"
+        );
     }
 
     #[test]
