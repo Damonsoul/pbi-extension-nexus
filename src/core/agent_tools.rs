@@ -398,8 +398,17 @@ pub fn definitions() -> Vec<Value> {
     let s = |d: &str| json!({"type": "string", "description": d});
     let sa = |d: &str| json!({"type": "array", "items": {"type": "string"}, "description": d});
     let theme = || s("预设主题名（iris/…，默认 iris）。见 list_html_themes");
-    let tm = || s("已存在的主题度量值名称；传了就复用它，不再内联 CSS");
+    // theme_measure 必须是模型里已存在的度量值「准确名称」；不要传主题名。
+    // 传错会让生成的度量值引用一个不存在的对象、在报表里报错（2026-12-14 事故）。
+    let tm = || s("已存在的主题度量值名称，必须与模型中完全一致（可用 find_measure 确认）。留空则使用内联样式；不要填主题名");
     let mut html_tools = vec![
+        html_tool(
+            "preview_html_measure",
+            "生成并试算 HTML 度量值，不写入模型；返回可执行 DAX 与渲染结果",
+            json!({"tool": s("要预览的 HTML 工具名，如 add_html_kpi_row"),
+                       "args": json!({"type":"object","description":"该 HTML 工具的参数；table/display_folder 可省略"})}),
+            &["tool", "args"],
+        ),
         html_tool(
             "add_html_theme",
             "添加一个 CSS 主题度量值，供多张图表复用样式",
@@ -475,7 +484,14 @@ pub fn definitions() -> Vec<Value> {
         html_tool(
             "add_html_explorer",
             "添加 HTML 可探索数据表度量值",
-            json!({"measures": sa("表格里的度量值列表"), "axis": s("分组维度列"),
+            json!({"measures": sa("表格里的度量值列表（最多 5 列）"), "axis": s("分组维度列"),
+                       "group_by": s("可选：下钻的子维度列，如 'Sales'[Category]"),
+                       "top_n": json!({"type": "integer", "description": "行数上限，默认 20"}),
+                       "sort_by": json!({"type": "integer", "description": "按第几列排序，从 1 开始"}),
+                       "order": s("排序方向：asc 或 desc（默认 desc）"),
+                       "number_format": s("数字格式，如 #,##0.0"),
+                       "balance": s("可选：差额列度量值"),
+                       "delta": s("可选：同比/环比列度量值"),
                        "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
             &["measures", "axis"],
         ),
@@ -522,6 +538,43 @@ pub fn definitions() -> Vec<Value> {
             json!({"measure": s("用于排名的度量值"), "axis": s("排名维度列"),
                        "title": s("标题"), "theme": theme(), "theme_measure": tm()}),
             &["measure", "axis"],
+        ),
+        html_tool(
+            "add_html_waterfall",
+            "添加 HTML 瀑布分解度量值（逐项增减与合计）",
+            json!({"measure": s("分解用度量值，正负值表示增减"), "axis": s("分解维度列，如 '产品'[类别]"),
+                       "title": s("标题"), "top_n": json!({"type":"integer","description":"最多显示几项，默认 12"}),
+                       "order": s("desc（默认）或 asc"), "number_format": s("数字格式，如 #,##0"),
+                       "theme": theme(), "theme_measure": tm()}),
+            &["measure", "axis"],
+        ),
+        html_tool(
+            "add_html_funnel",
+            "添加 HTML 漏斗转化度量值",
+            json!({"measure": s("每层规模的度量值"), "axis": s("漏斗阶段维度列"),
+                       "title": s("标题"), "top_n": json!({"type":"integer","description":"最多显示几层，默认 12"}),
+                       "order": s("desc（默认）或 asc"), "number_format": s("数字格式，如 #,##0"),
+                       "theme": theme(), "theme_measure": tm()}),
+            &["measure", "axis"],
+        ),
+        html_tool(
+            "add_html_calendar_heatmap",
+            "添加 HTML 日历热力图度量值",
+            json!({"measure": s("每日聚合度量值"), "date_column": s("日期列，如 '日期'[Date]"),
+                       "year": json!({"type":"integer","description":"只看某一年；0 表示全部"}),
+                       "title": s("标题"), "number_format": s("数字格式，如 #,##0"),
+                       "theme": theme(), "theme_measure": tm()}),
+            &["measure", "date_column"],
+        ),
+        html_tool(
+            "add_html_two_series_compare",
+            "添加 HTML 双序列对照度量值（当前值与对比值）",
+            json!({"measure": s("当前度量值"), "compare_measure": s("对比度量值"),
+                       "axis": s("对照维度列"), "title": s("标题"),
+                       "top_n": json!({"type":"integer","description":"最多显示几项，默认 12"}),
+                       "order": s("desc（默认）或 asc"), "number_format": s("数字格式，如 #,##0"),
+                       "theme": theme(), "theme_measure": tm()}),
+            &["measure", "compare_measure", "axis"],
         ),
         html_tool(
             "add_html_insight_box",
@@ -1613,6 +1666,29 @@ pub async fn run(
         "get_model_schema" | "find_table" | "find_measure" | "search_model" => {
             model_lookup(state, name, args).await
         }
+        "preview_html_measure" => {
+            let tool = arg_str(args, "tool");
+            if !tool.starts_with("add_html_") {
+                return Err(format!("预览只接受 add_html_* 工具：{tool}"));
+            }
+            let inner = match args.get("args") {
+                Some(Value::Object(m)) => m.clone(),
+                _ => Map::new(),
+            };
+            let expr = crate::core::pyport_dispatch::build_html_measure(
+                &tool,
+                &Value::Object(inner.clone()),
+            )?;
+            let (port, catalog) = pbi_conn(state)?;
+            let dax = format!("EVALUATE ROW ( \"Html\", {} )", expr);
+            let result = crate::core::xmla::execute(port, &dax, &catalog, 1).await?;
+            Ok(compact(&json!({
+                "success": true,
+                "tool": tool,
+                "dax": expr,
+                "result": result,
+            })))
+        }
         other if other.starts_with("add_html_") => {
             let (port, catalog) = pbi_conn(state)?;
             let table = {
@@ -1649,13 +1725,15 @@ pub async fn run(
                         t
                     }
                 };
-                let css = {
-                    let c = arg_str(args, "css");
-                    if c.trim().is_empty() {
-                        crate::core::html_charts_full::full_style_html(&theme, &[])
-                    } else {
-                        c
+                let expr = {
+                    let mut a = args.clone();
+                    if !a.contains_key("theme") || arg_str(&a, "theme").trim().is_empty() {
+                        a.insert("theme".into(), json!(theme));
                     }
+                    crate::core::pyport_dispatch::build_html_measure(
+                        "add_html_theme",
+                        &Value::Object(a),
+                    )?
                 };
                 let measure_name = if name.trim().is_empty() {
                     // 与原版一致：主题度量值按「HTML主题 · <主题名>」命名。
@@ -1666,8 +1744,6 @@ pub async fn run(
                 } else {
                     name
                 };
-                // CSS 作为 DAX 字符串字面量：引号翻倍。
-                let expr = format!("\"{}\"", css.replace('"', "\"\""));
                 let r = crate::core::tom_write::add_measure(
                     port,
                     &catalog,
@@ -1702,6 +1778,10 @@ pub async fn run(
                 "add_html_kpi_row" => "kpi_row",
                 "add_html_kpi_tower" => "kpi_tower",
                 "add_html_rank_card" => "rank_card",
+                "add_html_waterfall" => "waterfall",
+                "add_html_funnel" => "funnel",
+                "add_html_calendar_heatmap" => "calendar_heatmap",
+                "add_html_two_series_compare" => "two_series_compare",
                 "add_html_insight_box" => "insight_box",
                 "add_html_volume_efficiency" => "volume_efficiency",
                 "add_html_cover" => "cover",
@@ -1711,10 +1791,10 @@ pub async fn run(
             };
 
             if other == "add_html_page" {
-                let mut page_args = args.clone();
-                page_args.insert("chartType".into(), json!("page"));
-                let a = Value::Object(page_args);
-                let expr = crate::core::html_charts_full::add_html_page(&a)?;
+                let expr = crate::core::pyport_dispatch::build_html_measure(
+                    "add_html_page",
+                    &Value::Object(args.clone()),
+                )?;
                 let title = {
                     let t = arg_str(args, "title");
                     if t.is_empty() {
@@ -1768,11 +1848,36 @@ pub async fn run(
             alias(&mut chart_args, "dimension", "category");
             alias(&mut chart_args, "measures", "measure");
             alias(&mut chart_args, "hero_measure", "measure");
-            // series 可来自显式的 series 数组，或 Python 的 measures 列表。
+            // 各工具 schema 的字段名与生成器不一致，统一映射：
+            // kpi_tower 用 items、kpi_row 用 sub_measures、
+            // volume_efficiency 用 volume/efficiency、rank_card 用 axis。
+            // 之前只映射了 measures，AI 按 schema 传 items/sub_measures 时
+            // 生成器报「缺少度量值」，整张图写不出来（2026-12-14 实测）。
+            alias(&mut chart_args, "volume", "measure");
             if !chart_args.contains_key("series") {
-                if let Some(Value::Array(a)) = args.get("measures").cloned() {
-                    if a.len() > 1 {
-                        chart_args.insert("series".into(), Value::Array(a));
+                // guide/cover 的 items 是文字条目而非度量值，只有 kpi_tower 才是度量值列表。
+                for key in if chart_type == "kpi_tower" {
+                    vec!["measures", "items", "sub_measures"]
+                } else {
+                    vec!["measures", "sub_measures"]
+                } {
+                    if let Some(Value::Array(a)) = args.get(key).cloned() {
+                        if a.len() > 1 {
+                            chart_args.insert("series".into(), Value::Array(a));
+                            break;
+                        }
+                    }
+                }
+                // 量效卡：volume + efficiency 两个独立度量值 → series
+                if !chart_args.contains_key("series") {
+                    let mut ve = Vec::new();
+                    for k in ["volume", "efficiency"] {
+                        if let Some(v) = args.get(k).and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                            ve.push(json!(v));
+                        }
+                    }
+                    if ve.len() > 1 {
+                        chart_args.insert("series".into(), Value::Array(ve));
                     }
                 }
             }
@@ -1782,27 +1887,36 @@ pub async fn run(
             if !chart_args.contains_key("theme") {
                 chart_args.insert("theme".into(), json!(html_charts::DEFAULT_THEME));
             }
-            let chart_args = Value::Object(chart_args);
-            let expr = crate::core::html_charts_full::build_chart_dax(&chart_args)?;
-
-            // theme_measure：把图表 HTML 挂到用户已有的主题度量值后面。
-            //
-            // 与 Python 原版的差异（有意的取舍）：原版让生成器在传了
-            // theme_measure 时**不内联** CSS，改由 <style> 引用主题度量值，
-            // 一张图只带 HTML 标记。Rust 的 build_*_dax 目前没有「跳过内联」
-            // 的开关，所以这里退而求其次，把主题度量值拼在图表前面。
-            //
-            // 结果在 DAX 语义上是正确的：Power BI 渲染时两段 HTML 会依次
-            // 输出，主题的 <style> 生效，图表照常显示。代价是每张图多带
-            // 一份内联 CSS（表达式体积变大），换来的是不改动已验证的模板
-            // 生成器、不会引入渲染回归。后续若要省体积，给 build_*_dax 加
-            // 一个 inline_css: bool 参数即可，届时这里的拼接可以去掉。
+            // 切换到 Python 原版移植的生成器：产出完整 HTML + CSS + 内联脚本，
+            // 在 Power BI 视觉对象里能真正渲染（旧 html_charts_full 的 data-v 空壳是空白的）。
+            // 生成器自己处理 theme_measure（不内联 CSS，改引用主题度量值）；
+            // 这里只做存在性校验，不存在就去掉参数让生成器回退内联样式。
             let theme_measure = arg_str(args, "theme_measure");
-            let expr = if theme_measure.trim().is_empty() {
-                expr
+            let theme_measure = theme_measure.trim();
+            let mut theme_note = None;
+            let effective_args: Value = if theme_measure.is_empty() {
+                Value::Object(args.clone())
             } else {
-                format!("[{theme_measure}] & {expr}")
+                let exists = crate::core::native_dotnet::measure_exists_globally(
+                    port,
+                    &catalog,
+                    theme_measure,
+                )
+                .unwrap_or(false);
+                if exists {
+                    Value::Object(args.clone())
+                } else {
+                    theme_note = Some(format!(
+                        "未找到主题度量值 [{theme_measure}]，已改用内联样式（图表可正常显示）。\
+                        如需复用主题，请先调用 add_html_theme 创建它，再按模型中的准确名称传入 theme_measure。"
+                    ));
+                    let mut a = args.clone();
+                    a.remove("theme_measure");
+                    a.remove("themeMeasure");
+                    Value::Object(a)
+                }
             };
+            let expr = crate::core::pyport_dispatch::build_html_measure(other, &effective_args)?;
 
             let title = {
                 let t = arg_str(args, "title");
@@ -1823,6 +1937,13 @@ pub async fn run(
                 None,
             )
             .await?;
+            if let Some(note) = theme_note {
+                let mut v = r;
+                if let Some(obj) = v.as_object_mut() {
+                    obj.insert("theme_warning".into(), json!(note));
+                }
+                return Ok(compact(&v));
+            }
             Ok(compact(&r))
         }
         "save_report" => {
@@ -1895,7 +2016,7 @@ mod tests {
             == Some("get_model_schema")));
         assert_eq!(
             definitions().len(),
-            56,
+            61,
             "应迁移 Python ALL_TOOLS + 可选 HTML 工具 + 原内置工具"
         );
     }
@@ -1973,6 +2094,10 @@ mod tests {
             ("add_html_sparkline_cards", &["measures", "axis"]),
             ("add_html_kpi_tower", &["items"]),
             ("add_html_rank_card", &["measure", "axis"]),
+            ("add_html_waterfall", &["measure", "axis"]),
+            ("add_html_funnel", &["measure", "axis"]),
+            ("add_html_calendar_heatmap", &["measure", "date_column"]),
+            ("add_html_two_series_compare", &["measure", "compare_measure", "axis"]),
             ("add_html_insight_box", &["title", "body"]),
             ("add_html_volume_efficiency", &["title", "insight_text"]),
             ("add_html_cover", &["title"]),

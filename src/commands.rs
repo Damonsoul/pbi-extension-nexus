@@ -819,14 +819,45 @@ async fn chat_stream_with_tools(
                 }
             }
         }
-        let resp = state
-            .http
-            .post(&url)
-            .header("Authorization", format!("Bearer {api_key}"))
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| marked_error(&format!("连接模型失败: {e}")))?;
+        // 连接层失败与 502/503/504 重试一次：网关侧的偶发断流（日志里常见的
+        // ECONNRESET）往往第二次就成功，直接报错会让用户以为网络不通。
+        let mut attempts = 0u8;
+        let resp = loop {
+            attempts += 1;
+            let sent = state
+                .http
+                .post(&url)
+                .header("Authorization", format!("Bearer {api_key}"))
+                .json(&body)
+                .send()
+                .await;
+            match sent {
+                Ok(r) => {
+                    let status = r.status();
+                    let retryable = matches!(status.as_u16(), 502 | 503 | 504);
+                    if retryable && attempts < 2 {
+                        logging::error_with(
+                            "chat",
+                            "网关返回可重试状态，正在重试",
+                            &[("status", status.to_string()), ("attempt", attempts.to_string())],
+                        );
+                        continue;
+                    }
+                    break Ok(r);
+                }
+                Err(e) => {
+                    if attempts < 2 {
+                        logging::error_with(
+                            "chat",
+                            "连接模型失败，正在重试",
+                            &[("error", e.to_string()), ("attempt", attempts.to_string())],
+                        );
+                        continue;
+                    }
+                    break Err(marked_error(&format!("连接模型失败: {e}")));
+                }
+            }
+        }?;
         if !resp.status().is_success() {
             let status = resp.status();
             let t = resp.text().await.unwrap_or_default();

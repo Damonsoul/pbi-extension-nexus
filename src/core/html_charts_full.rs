@@ -123,6 +123,12 @@ fn is_desc(args: &Value) -> bool {
 
 /// 单行 DAX：VAR 声明依次排开，RETURN 后各片以 ` & ` 连接。
 fn dax(vars: &[(String, String)], ret_parts: &[String]) -> String {
+    let expr = ret_parts.join(" & ");
+    if vars.is_empty() {
+        // DAX 度量值表达式不能只有 RETURN（RETURN 必须跟在 VAR 之后）。
+        // 纯静态 HTML 工具（封面/洞察框）走这里，直接返回表达式。
+        return expr;
+    }
     let mut out = String::new();
     for (name, expr) in vars {
         out.push_str("VAR ");
@@ -132,8 +138,77 @@ fn dax(vars: &[(String, String)], ret_parts: &[String]) -> String {
         out.push(' ');
     }
     out.push_str("RETURN ");
-    out.push_str(&ret_parts.join(" & "));
+    out.push_str(&expr);
     out
+}
+
+/// 在 `VAR ... RETURN ...` 形态的表达式顶层找到 `RETURN` 关键字的字节位置。
+/// 跳过字符串字面量（`""` 转义）与括号内层，保证找到的是 dax() 产出的那个
+/// 顶层 RETURN；找不到返回 None。
+fn find_top_level_return(expr: &str) -> Option<usize> {
+    let bytes = expr.as_bytes();
+    let mut in_str = false;
+    let mut depth = 0i32;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                if in_str {
+                    // DAX 的 "" 转义：成对引号仍在字符串内
+                    if i + 1 < bytes.len() && bytes[i + 1] == b'"' {
+                        i += 2;
+                        continue;
+                    }
+                    in_str = false;
+                } else {
+                    in_str = true;
+                }
+                i += 1;
+            }
+            b'(' if !in_str => {
+                depth += 1;
+                i += 1;
+            }
+            b')' if !in_str => {
+                depth -= 1;
+                i += 1;
+            }
+            _ => {
+                if !in_str && depth == 0 && bytes[i..].starts_with(b"RETURN") {
+                    let after = i + b"RETURN".len();
+                    let next_ok = after == bytes.len() || (bytes[after] as char).is_whitespace();
+                    let prev_ok = i == 0 || !(bytes[i - 1] as char).is_alphanumeric();
+                    if next_ok && prev_ok {
+                        return Some(i);
+                    }
+                }
+                i += 1;
+            }
+        }
+    }
+    None
+}
+
+/// 把主题度量值引用插到 `VAR ... RETURN ...` 的 RETURN 之后：
+/// `VAR ... RETURN [主题] & 原返回值`。
+///
+/// DAX 只允许 `VAR...RETURN` 出现在表达式顶层，`[主题] & VAR ...` 不是合法
+/// 语法（2026-12-14 实测与嵌套 RETURN 同源的错误），所以不能把主题度量值
+/// 拼在整个表达式前面。没有 VAR 的纯字符串表达式则退回普通前置拼接。
+pub fn prepend_theme_measure(expr: &str, theme_measure: &str) -> String {
+    let tm = theme_measure.trim();
+    if tm.is_empty() {
+        return expr.to_string();
+    }
+    let bare = tm.trim_start_matches('[').trim_end_matches(']');
+    match find_top_level_return(expr) {
+        Some(pos) => {
+            let head = &expr[..pos];
+            let tail = &expr[pos + "RETURN".len()..];
+            format!("{head}RETURN [{bare}] &{tail}")
+        }
+        None => format!("[{bare}] & {expr}"),
+    }
 }
 
 fn dax_style(theme: &str) -> String {
@@ -208,7 +283,7 @@ const BLOCK_CSS: &[(&str, &str)] = &[
     ("prog",
      concat!(".hc-prog{display:flex;flex-direction:column;gap:10px}",     ".hc-prog__row{display:flex;flex-direction:column;gap:4px}",     ".hc-prog__top{display:flex;justify-content:space-between;font-size:11px;color:var(--ink-2)}",     ".hc-prog__track{height:10px;border-radius:5px;background:var(--track);overflow:hidden}",     ".hc-prog__fill{height:100%;border-radius:5px;background:linear-gradient(90deg,var(--accent-2),var(--accent))}",     ".hc-prog__fill--good{background:var(--good)}",     ".hc-prog__v{font-size:11px;font-weight:600;color:var(--ink)}")),
     ("flip",
-     concat!(".hc-flip{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px}",     ".hc-flip__c{perspective:600px;min-height:96px}",     ".hc-flip__in{position:relative;width:100%;height:100%;min-height:96px;transition:transform .6s cubic-bezier(.16,1,.3,1);transform-style:preserve-3d}",     ".hc-flip__c:hover .hc-flip__in{transform:rotateY(180deg)}",     ".hc-flip__f,.hc-flip__b{position:absolute;inset:0;backface-visibility:hidden;border:1px solid var(--rule);border-radius:8px;padding:12px;background:var(--wash);display:flex;flex-direction:column;justify-content:center}",     ".hc-flip__b{transform:rotateY(180deg);background:var(--accent-soft)}",     ".hc-flip__l{font-size:10px;text-transform:uppercase;letter-spacing:.09em;color:var(--ink-3)}",     ".hc-flip__v{font-size:22px;font-weight:650;color:var(--ink)}")),
+     concat!(".hc-flip{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(184px,1fr))}",     ".hc-flip__c{position:relative;perspective:900px;border-radius:10px;cursor:pointer;outline:none;animation:hcIn .34s cubic-bezier(.16,1,.3,1) both}",     ".hc-flip__i{display:grid;transform-style:preserve-3d;transition:transform .55s cubic-bezier(.16,1,.3,1)}",     ".hc-flip__c:hover .hc-flip__i,.hc-flip__c:focus-visible .hc-flip__i,.hc-flip--on .hc-flip__i{transform:rotateY(180deg)}",     ".hc-flip__f,.hc-flip__b{grid-area:1/1;box-sizing:border-box;min-height:104px;padding:11px 13px;border-radius:10px;backface-visibility:hidden;-webkit-backface-visibility:hidden}",     ".hc-flip__f{background-color:var(--wash);border:1px solid var(--rule);background-image:linear-gradient(135deg,rgba(255,255,255,.46),rgba(255,255,255,0) 62%)}",     ".hc-flip__b{transform:rotateY(180deg);background-color:var(--wash);border:1px solid var(--accent-soft)}",     ".hc-flip__k{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin-bottom:7px}",     ".hc-flip__v{font-size:23px;font-weight:600;letter-spacing:-.02em;color:var(--accent);line-height:1.12;font-variant-numeric:tabular-nums}",     ".hc-flip__d{font-size:11px;color:var(--ink-2);margin-top:3px;font-variant-numeric:tabular-nums}",     ".hc-flip__hint{font-size:10px;letter-spacing:.06em;color:var(--ink-3);margin-top:9px}",     ".hc-flip__bt{font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3);font-weight:600;margin-bottom:6px}",     ".hc-flip__r{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:baseline;font-size:11px;padding:2px 0}",     ".hc-flip__r b{font-weight:500;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",     ".hc-flip__r u{text-decoration:none;color:var(--ink);font-variant-numeric:tabular-nums}",     ".hc-flip__more{margin-top:6px;padding-top:5px;border-top:1px solid var(--grid);font-size:10px;color:var(--ink-3)}")),
     ("waffle",
      concat!(".hc-wf{display:flex;flex-wrap:wrap;gap:18px}",     ".hc-wf__grid{display:grid;grid-template-columns:repeat(10,1fr);gap:2px;width:var(--hc-wf-w,180px)}",     ".hc-wf__d{aspect-ratio:1;border-radius:2px;background:var(--track)}",     ".hc-wf__d--on{background:var(--s1)}",     ".hc-wf__lg{display:flex;flex-direction:column;gap:5px;flex:1 1 140px}",     ".hc-wf__lgi{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--ink-2)}",     ".hc-wf__lgb{width:9px;height:9px;border-radius:2px}")),
     ("waffle_board",
@@ -532,14 +607,15 @@ pub fn build_share_ring_dax(args: &Value) -> Result<String, String> {
         "__ticks".into(),
         html_charts::dax_lit("</svg></div></div></div>"),
     ];
-    let body = dax(&[], &shell_parts);
+    // 纯表达式拼接（不带 RETURN）：它会被嵌进 IF 参数里。
+    let body = shell_parts.join(" & ");
     let empty = empty_html("正值分类不足 2 个，画不出份额环");
     let ret = vec![
         dax_style(&theme),
         format!(
-            "IF ( __have < 2, {}, {} )",
+            "IF ( __have < 2, {}, ( {} ) )",
             html_charts::dax_lit(&empty),
-            format!("( {} )", body)
+            body
         ),
     ];
     Ok(dax(&vars, &ret))
@@ -639,7 +715,7 @@ pub fn build_bar_dax(args: &Value) -> Result<String, String> {
             format!(
                 "CONCATENATEX ( __top{}, {}, {}, [@y{}], {} )",
                 n,
-                dax(&[], &row),
+                row.join(" & "),
                 html_charts::dax_lit(""),
                 n,
                 dir
@@ -665,7 +741,7 @@ pub fn build_bar_dax(args: &Value) -> Result<String, String> {
     body_parts.push(html_charts::dax_lit(
         "</div><div class='hc-scale'>0 … 刻度上限 </div></div></div></div>",
     ));
-    let body = dax(&[], &body_parts);
+    let body = body_parts.join(" & ");
     let empty = empty_html("该维度下暂无数据");
     let ret = vec![
         dax_style(&theme),
@@ -778,21 +854,25 @@ pub fn build_kpi_row_dax(args: &Value) -> Result<String, String> {
             html_escape(&title)
         )
     };
+    // 这里拼的是一个 DAX 表达式（IF 的第三参数），不是完整语句：
+    // RETURN 只能出现在整条表达式的顶层，写进括号里就是语法错误
+    // （2026-12-14 实测：生成的度量值在模型里直接报 SyntaxError）。
+    // 因此内层只做 `&` 拼接，不经过 dax()。
     let inner = vec![
         html_charts::dax_lit(&format!(
             "<div class='hc {}'><div class='hc-wrap'>{}<div class='hc-krow'>",
             cls, head
         )),
-        dax(&[], &body_parts),
+        body_parts.join(" & "),
         html_charts::dax_lit("</div></div></div>"),
     ];
     vars.push((
         "__body".into(),
         format!(
-            "IF ( ISBLANK ( {} ), {}, ( {} ) )",
+            "IF ( ISBLANK ( {} ), {}, {} )",
             gate,
             html_charts::dax_lit(&empty_html("指标当前筛选下无数据")),
-            dax(&[], &inner)
+            format!("( {} )", inner.join(" & "))
         ),
     ));
     let ret = vec![dax_style(&theme), "__body".into()];
@@ -861,7 +941,13 @@ fn build_extra_dax(chart: &str, args: &Value) -> Result<String, String> {
             }
         }
     }
-    if measures.is_empty() && chart != "cover" && chart != "guide" {
+    // 纯展示/纯文字块无需度量值：封面、读图说明、洞察框（正文可不含占位符）。
+    if measures.is_empty()
+        && chart != "cover"
+        && chart != "guide"
+        && chart != "insight"
+        && chart != "volume_efficiency"
+    {
         return Err("缺少度量值：请提供 measure / hero 或 series 数组".to_string());
     }
 
@@ -878,12 +964,30 @@ fn build_extra_dax(chart: &str, args: &Value) -> Result<String, String> {
     let mut ret_parts = vec![dax_style(&theme)];
 
     if measures.is_empty() {
-        // cover / guide 这类纯展示块：只输出静态 HTML。
-        ret_parts.push(html_charts::dax_lit(&format!(
-            "<div class='hc {}'>{}{}</div>",
-            cls, head, shell
+        // insight/cover 这类纯展示块：渲染正文文本，不访问度量值。
+        let body = opt_str(args, "body", "");
+        let subtitle = opt_str(args, "subtitle", "");
+        let mut parts = ret_parts.clone();
+        parts.push(html_charts::dax_lit(&format!(
+            "<div class='hc {} {}'>{}",
+            cls,
+            shell,
+            head
         )));
-        return Ok(dax(&vars, &ret_parts));
+        if !subtitle.is_empty() {
+            parts.push(html_charts::dax_lit(&format!(
+                "<div class='hc-sub'>{}</div>",
+                html_escape(&subtitle)
+            )));
+        }
+        if !body.is_empty() {
+            parts.push(html_charts::dax_lit(&format!(
+                "<div class='hc-body'>{}</div>",
+                html_escape(&body)
+            )));
+        }
+        parts.push(html_charts::dax_lit("</div>"));
+        return Ok(dax(&vars, &parts));
     }
 
     // 维度：优先 category，其次 dimension。
@@ -909,16 +1013,11 @@ fn build_extra_dax(chart: &str, args: &Value) -> Result<String, String> {
         vars.push(("__n".into(), "COUNTROWS ( __t )".into()));
         vars.push((
             "__top".into(),
-            format!("TOPN ( {}, __t, {}, DESC )", top_n, measures[0]),
+            format!("TOPN ( {}, __t, [@v1], DESC )", top_n),
         ));
     } else {
-        vars.push((
-            "__top".into(),
-            format!(
-                "TOPN ( {}, {{ ( {} ) }}, [Value], DESC )",
-                top_n, measures[0]
-            ),
-        ));
+        // 无维度：用 ROW 构造单行表并命名 @v1/@v2...，与行序列化一致。
+        vars.push(("__top".into(), format!("ROW ( {} )", add_cols.join(", "))));
     }
 
     // 将每行序列化为 JSON 对象：{"k":<维度>,"v1":<度量1>,...}
@@ -940,9 +1039,9 @@ fn build_extra_dax(chart: &str, args: &Value) -> Result<String, String> {
     vars.push((
         "__json".into(),
         format!(
-            "{} & CONCATENATEX ( __top, {}, {}, [Value], DESC ) & {}",
+            "{} & CONCATENATEX ( __top, {}, {}, [@v1], DESC ) & {}",
             html_charts::dax_lit("["),
-            dax(&[], &row_parts),
+            row_parts.join(" & "),
             html_charts::dax_lit(","),
             html_charts::dax_lit("]")
         ),
@@ -1028,16 +1127,246 @@ extra_builder!(
     "探索表 DAX：可搜索 / 排序 / 分组的明细表。"
 );
 extra_builder!(
-    build_flip_cards_dax,
-    "flip",
-    "翻转卡 DAX：正面大数字、背面说明。"
-);
-extra_builder!(
     build_volume_efficiency_dax,
     "volume_efficiency",
     "产销叙事 DAX：量、效率与同比。"
 );
 
+/// 翻转卡 DAX：完全服务端渲染（对照 Sales 手工版 `测试_翻转卡片`）。
+///
+/// 每张卡 = 一个度量值：正面大数字（+可选同比），背面按维度列 TopN 拆解，
+/// 「其他 N 项 合计」聚合剩余行；HTML 直接由 CONCATENATEX 输出，不依赖
+/// data-v JSON 外壳与前端脚本解析——与 Sales 手工版同一套类名与脚本。
+pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
+    let theme = theme_key(args)?;
+    let cls = html_charts::theme_class(&theme);
+    let title = opt_str(args, "title", "");
+    let top_n = opt_usize(args, "topN", 4).clamp(1, 8);
+    let fmt = fmt_string(args, "#,##0");
+
+    // 卡片度量值：与 bar/kpi 一致，series 数组或单个 measure。
+    let mut measures: Vec<String> = Vec::new();
+    let mut labels: Vec<String> = Vec::new();
+    if let Some(Value::Array(arr)) = args.get("series") {
+        for item in arr {
+            match item {
+                Value::String(s) => {
+                    measures.push(measure_ref(s));
+                    labels.push(String::new());
+                }
+                Value::Object(o) => {
+                    if let Some(m) = o.get("measure").and_then(|v| v.as_str()) {
+                        measures.push(measure_ref(m));
+                        labels.push(
+                            o.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    if measures.is_empty() {
+        if let Ok(m) = req_str(args, "measure", "度量值") {
+            measures.push(measure_ref(&m));
+            labels.push(opt_str(args, "heroLabel", ""));
+        }
+    }
+    if measures.is_empty() {
+        return Err("缺少度量值：请提供 measure，或提供非空 series 数组".to_string());
+    }
+    if measures.len() > 5 {
+        return Err("翻转卡最多支持 5 个度量值（series），已超出".to_string());
+    }
+    let dim = req_str(args, "category", "维度列（背面拆解用）").and_then(|c| col_ref(&c))?;
+
+    let mut vars: Vec<(String, String)> =
+        vec![("__base".into(), format!("VALUES ( {dim} )"))];
+    let mut cards: Vec<String> = Vec::new();
+    for (i, m) in measures.iter().enumerate() {
+        let n = i + 1;
+        let label = {
+            let l = labels.get(i).cloned().unwrap_or_default();
+            if l.is_empty() {
+                m.trim_start_matches('[').trim_end_matches(']').to_string()
+            } else {
+                l
+            }
+        };
+        vars.push((
+            format!("__c{n}"),
+            m.clone(),
+        ));
+        vars.push((
+            format!("__t{n}"),
+            format!("ADDCOLUMNS ( __base, {}, {} )", html_charts::dax_lit("@y"), m),
+        ));
+        vars.push((format!("__n{n}"), format!("COUNTROWS ( __t{n} )")));
+        vars.push((
+            format!("__top{n}"),
+            format!("TOPN ( {top_n}, __t{n}, [@y], DESC )", ),
+        ));
+        vars.push((
+            format!("__rest{n}"),
+            format!("EXCEPT ( __t{n}, __top{n} )"),
+        ));
+        vars.push((
+            format!("__rn{n}"),
+            format!("COUNTROWS ( __rest{n} )"),
+        ));
+        vars.push((
+            format!("__rv{n}"),
+            format!("SUMX ( __rest{n}, [@y] )"),
+        ));
+        // 背面明细行：维度值做 HTML 转义，与手工版一致。
+        let dim_escaped = format!(
+            "SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( {dim}, {}, {} ), {}, {} ), {}, {} ), {}, {} )",
+            html_charts::dax_lit("&"),
+            html_charts::dax_lit("&amp;"),
+            html_charts::dax_lit("<"),
+            html_charts::dax_lit("&lt;"),
+            html_charts::dax_lit(">"),
+            html_charts::dax_lit("&gt;"),
+            html_charts::dax_lit("\""),
+            html_charts::dax_lit("&quot;")
+        );
+        let row = vec![
+            html_charts::dax_lit("<div class='hc-flip__r'><b>"),
+            dim_escaped,
+            html_charts::dax_lit("</b><u>"),
+            format!(
+                "FORMAT ( [@y], {} )",
+                html_charts::dax_lit(&fmt)
+            ),
+            html_charts::dax_lit("</u></div>"),
+        ];
+        vars.push((
+            format!("__rows{n}"),
+            format!(
+                "CONCATENATEX ( __top{n}, {}, {}, [@y], DESC )",
+                row.join(" & "),
+                html_charts::dax_lit("")
+            ),
+        ));
+        vars.push((
+            format!("__more{n}"),
+            format!(
+                "IF ( __rn{n} > 0, {}, {} )",
+                [
+                    html_charts::dax_lit("<div class='hc-flip__more'>其他 "),
+                    format!("__rn{n}"),
+                    html_charts::dax_lit(" 项 合计 "),
+                    format!(
+                        "FORMAT ( __rv{n}, {} )",
+                        html_charts::dax_lit(&fmt)
+                    ),
+                    html_charts::dax_lit("</div>"),
+                ]
+                .join(" & "),
+                html_charts::dax_lit("")
+            ),
+        ));
+
+        // 正面可选同比：同名度量值 + "同比" 后缀存在时才有（无法在纯 DAX
+        // 生成期探测，改为参数显式传入 deltaMeasure）。
+        let delta = {
+            let mut raw = opt_str(args, &format!("deltaMeasure{n}"), "");
+            if raw.trim().is_empty() {
+                raw = opt_str(args, "deltaMeasure", "");
+            }
+            if raw.trim().is_empty() {
+                None
+            } else {
+                Some(measure_ref(&raw))
+            }
+        };
+        cards.push(format!("__card{n}"));
+        // 每张卡整体放一个 VAR：正面 + 背面。
+        let mut front = vec![
+            html_charts::dax_lit(&format!(
+                "<div class='hc-flip__f'><div class='hc-flip__k'>{}</div><div class='hc-flip__v'>",
+                html_escape(&label)
+            )),
+            format!(
+                "FORMAT ( __c{n}, {} )",
+                html_charts::dax_lit(&fmt)
+            ),
+            html_charts::dax_lit("</div>"),
+        ];
+        if let Some(d) = &delta {
+            // ▲/▼ + 百分比：__d 与 __v 同级，都在 __f 里。
+            front.push(html_charts::dax_lit("<div class='hc-flip__d'>"));
+            front.push(format!(
+                "IF ( ISBLANK ( {d} ), {}, IF ( {d} >= 0, {}, {} ) )",
+                html_charts::dax_lit(""),
+                html_charts::dax_lit("▲ "),
+                html_charts::dax_lit("▼ ")
+            ));
+            front.push(format!(
+                "FORMAT ( {d}, {} )",
+                html_charts::dax_lit("+0.0%;-0.0%;0.0%")
+            ));
+            front.push(html_charts::dax_lit("</div>"));
+        }
+        front.push(html_charts::dax_lit(&format!(
+            "<div class='hc-flip__hint'>{}</div></div>",
+            html_escape("点击查看构成")
+        )));
+        let back = vec![
+            html_charts::dax_lit(&format!(
+                "<div class='hc-flip__b'><div class='hc-flip__bt'>{}</div>",
+                html_escape(&format!("拆解 · {}", dim.split('[').nth(1).unwrap_or("维度").trim_end_matches(']')))
+            )),
+            format!("__rows{n}"),
+            format!("__more{n}"),
+            html_charts::dax_lit("</div>"),
+        ];
+        let card_parts = vec![
+            html_charts::dax_lit("<div class='hc-flip__c'><div class='hc-flip__i'>"),
+            front.join(" & "),
+            back.join(" & "),
+            html_charts::dax_lit("</div></div>"),
+        ];
+        vars.push((
+            format!("__card{n}"),
+            format!("( {} )", card_parts.join(" & ")),
+        ));
+    }
+
+    let head = if title.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<div class='hc-head'><div class='hc-head__t'>{}</div></div>",
+            html_escape(&title)
+        )
+    };
+    let gate = measures[0].clone();
+    let mut inner_parts = vec![html_charts::dax_lit(&format!(
+        "<div class='hc {}'>{}<div class='hc-flip'>",
+        cls, head
+    ))];
+    for c in &cards {
+        inner_parts.push(c.clone());
+    }
+    inner_parts.push(html_charts::dax_lit("</div>"));
+    inner_parts.push(html_charts::dax_lit(FLIP_SCRIPT));
+    inner_parts.push(html_charts::dax_lit("</div>"));
+    vars.push((
+        "__body".into(),
+        format!(
+            "IF ( ISBLANK ( {gate} ) || COUNTROWS ( __base ) = 0, {}, {} )",
+            html_charts::dax_lit(&empty_html("该维度下暂无数据")),
+            format!("( {} )", inner_parts.join(" & "))
+        ),
+    ));
+    // 翻转卡需要完整组件 CSS（.hc-flip__i 等），dax_style() 只有基础样式。
+    let ret = vec![
+        html_charts::dax_lit(&full_style_html(&theme, &["flip"])),
+        "__body".into(),
+    ];
+    Ok(dax(&vars, &ret))
+}
 /// 统一 DAX 分发器：按 `type` / `chartType` 选择对应 builder。
 /// 主 agent 只需暴露一个命令即可覆盖全部图表类型。
 pub fn build_chart_dax(args: &Value) -> Result<String, String> {
@@ -1691,15 +2020,24 @@ fn render_rank(data: &[Datum], fmt: &str) -> String {
     )
 }
 
+/// 点击翻转脚本：与 Sales 手工版 `测试_翻转卡片` 一致（点击 + 键盘 + aria）。
+/// static 避免每次格式化重复构造。
+const FLIP_SCRIPT: &str = "<script>(function(){var ns=document.querySelectorAll('.hc-flip__c');for(var i=0;i<ns.length;i++){(function(c){if(c.getAttribute('data-hc-ready')){return}c.setAttribute('data-hc-ready','1');c.setAttribute('role','button');c.setAttribute('tabindex','0');c.setAttribute('aria-pressed','false');c.addEventListener('click',function(){var on=c.classList.toggle('hc-flip--on');c.setAttribute('aria-pressed',on?'true':'false');});c.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();c.click();}});})(ns[i]);}})();</script>";
+
 fn render_flip(data: &[Datum], fmt: &str) -> String {
+    // 预览版结构与 DAX 版一致：`.hc-flip__c > .hc-flip__i` + 正/背两面。
+    // 脚本只在 DAX 版输出（Power BI 中 <script> 才会被执行）。
     let cards = data
         .iter()
-        .map(|d| format!(
-            "<div class='hc-flip__c'><div class='hc-flip__in'><div class='hc-flip__f'><span class='hc-flip__l'>{}</span><span class='hc-flip__v'>{}</span></div><div class='hc-flip__b'><span class='hc-flip__l'>说明</span><span class='hc-note'>{}</span></div></div></div>",
-            html_escape(&d.name), html_escape(&fmt_num(d.value, fmt)), html_escape(&d.name)
-        ))
+        .map(|d| {
+            format!(
+                "<div class='hc-flip__c'><div class='hc-flip__i'><div class='hc-flip__f'><div class='hc-flip__k'>{}</div><div class='hc-flip__v'>{}</div><div class='hc-flip__hint'>点击查看构成</div></div><div class='hc-flip__b'><div class='hc-flip__bt'>明细 · 构成</div><div class='hc-flip__more'>预览示例</div></div></div></div>",
+                html_escape(&d.name),
+                html_escape(&fmt_num(d.value, fmt))
+            )
+        })
         .collect::<String>();
-    format!("<div class='hc-flip'>{}</div>", cards)
+    format!("<div class='hc-flip'>{cards}</div>")
 }
 
 fn render_volume_efficiency(data: &[Datum], fmt: &str) -> String {
@@ -2456,13 +2794,55 @@ mod tests {
             let out = f(&dax_args(name)).unwrap_or_else(|e| panic!("{} dax 失败: {}", name, e));
             assert!(out.contains("VAR "), "{} 缺少 VAR", name);
             assert!(out.contains("RETURN "), "{} 缺少 RETURN", name);
-            assert!(out.contains("data-v"), "{} 未写 data-v", name);
             assert!(!out.contains('\n'), "{} 含换行", name);
+            if name == "flip" {
+                // 翻转卡为完全服务端渲染：卡片/脚本在 DAX 里直接输出，
+                // 不再用 data-v JSON 外壳（那样在 Power BI 里没有渲染器）。
+                assert!(out.contains("hc-flip__c"), "flip 缺少卡片标记");
+                assert!(out.contains("hc-flip--on"), "flip 缺少翻转脚本");
+            } else {
+                assert!(out.contains("data-v"), "{} 未写 data-v", name);
+            }
         }
         // 分发器
         let d = build_chart_dax(&dax_args("radar")).expect("dispatcher");
         assert!(d.contains("hc-radar"));
         assert!(build_chart_dax(&json!({"type": "unknown"})).is_err());
+    }
+
+    #[test]
+    fn flip_dax_is_server_rendered_with_click_script() {
+        let out = build_flip_cards_dax(&json!({
+            "series": ["[销售额]", "[销量]"],
+            "category": "Sales[Region]",
+            "theme": "iris",
+            "title": "核心指标 · 翻转查看构成"
+        }))
+        .expect("flip dax");
+        // 服务端渲染：每行 HTML 都由 CONCATENATEX 产出，没有空壳。
+        assert!(out.contains("CONCATENATEX"), "缺少分类明细行");
+        assert!(out.contains("hc-flip__c"), "缺少卡片标记");
+        assert!(out.contains("hc-flip__f"), "缺少正面");
+        assert!(out.contains("hc-flip__b"), "缺少背面");
+        assert!(out.contains("hc-flip__more"), "缺少『其他』聚合");
+        assert!(out.contains("aria-pressed"), "缺少键盘/点击翻转脚本");
+        assert!(out.contains("hc-flip--on"), "缺少点击翻转类");
+        assert!(!out.contains("data-v"), "不应再输出 JSON 空壳");
+        // DAX 顶层只有一个 RETURN，且不在括号里。
+        assert_eq!(find_top_level_return(&out).is_some(), true);
+        let after = &out[find_top_level_return(&out).unwrap() + "RETURN".len()..];
+        assert!(!after.contains("RETURN "), "存在嵌套 RETURN");
+    }
+
+    #[test]
+    fn prepend_theme_measure_inserts_after_return() {
+        let expr = "VAR __a = 1 VAR __b = \"x\" RETURN __a & __b";
+        let out = prepend_theme_measure(expr, "[HTML主题 · 鸢尾紫]");
+        assert!(out.starts_with("VAR __a = 1"), "VAR 必须在最前");
+        assert!(out.contains("RETURN [HTML主题 · 鸢尾紫] &"), "主题应插在 RETURN 后");
+        assert_eq!(out.matches("RETURN").count(), 1);
+        // 纯字符串（无 VAR）退回普通前置拼接。
+        assert_eq!(prepend_theme_measure("\"abc\"", "[T]"), "[T] & \"abc\"");
     }
 
     #[test]

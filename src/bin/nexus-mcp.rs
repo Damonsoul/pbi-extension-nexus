@@ -155,6 +155,15 @@ fn tools() -> Vec<Value> {
             &[],
         ),
         tool(
+            "preview_html_measure",
+            "生成并试算 HTML 度量值（不写入模型），返回 DAX 与渲染结果",
+            json!({
+                "tool": {"type": "string", "description": "要预览的 add_html_* 工具名"},
+                "args": {"type": "object", "description": "该工具的参数对象"}
+            }),
+            &["tool", "args"],
+        ),
+        tool(
             "add_measure",
             "新增度量值到实时模型",
             json!({
@@ -554,6 +563,30 @@ async fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 Some(f) => Ok(json!({"success": true, "name": name, "code": f})),
                 None => Err(format!("函数 {name} 解析失败")),
             }
+        }
+        "preview_html_measure" => {
+            // 不写模型：只生成 + 试算，返回 DAX 与渲染结果（走 GUI 同一实现）。
+            let state = nexus_rust::state::AppState::new()
+                .map_err(|e| format!("初始化工具状态失败：{e}"))?;
+            {
+                let (port, catalog) = ensure_conn().await?;
+                *state.pbi.lock().map_err(|e| e.to_string())? =
+                    Some(json!({"port": port, "catalog": catalog}));
+            }
+            let cfg = nexus_rust::core::config::load_config();
+            let mut arguments = serde_json::Map::new();
+            if let Value::Object(map) = args {
+                arguments = map.clone();
+            }
+            let text = nexus_rust::core::agent_tools::run(
+                &state,
+                &cfg,
+                "preview_html_measure",
+                &arguments,
+            )
+            .await?;
+            let value: Value = serde_json::from_str(&text).unwrap_or_else(|_| json!({"msg": text}));
+            Ok(value)
         }
         other => Err(format!("未知工具: {other}")),
     }

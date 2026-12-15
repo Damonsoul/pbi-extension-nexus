@@ -2358,96 +2358,96 @@
                         <div class="settings-pane pe-2" style="max-width: 760px;">
                             <!-- Local backup -->
                             <div class="card mb-3">
-                                <div class="card-header fw-bold">Local backup</div>
+                                <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-archive"></i></span><div><h6 data-i18n="Local backup">Local backup</h6></div></div>
                                 <div class="card-body">
-                                    <p class="text-secondary small">Model profiles and chat history are packaged into one file. An optional password is used only for this operation and never stored in the frontend.</p>
+                                    <p class="text-secondary small" data-i18n="Model profiles and chat history are packaged into one file. An optional password is used only for this operation and never stored in the frontend.">Model profiles and chat history are packaged into one file. An optional password is used only for this operation and never stored in the frontend.</p>
                                     <div class="mb-2">
-                                        <label class="form-label" for="sb-passphrase">Backup password</label>
+                                        <label class="form-label" for="sb-passphrase" data-i18n="Backup password">Backup password</label>
                                         <input type="password" class="form-control form-control-sm" id="sb-passphrase"
-                                            placeholder="Leave empty for no encryption (password used once, never stored)" autocomplete="new-password">
+                                            placeholder="Leave empty for no encryption (password used once, never stored)" data-i18n-placeholder="Leave empty for no encryption (password used once, never stored)" autocomplete="new-password">
                                     </div>
                                     <div class="form-check mb-1">
                                         <input class="form-check-input" type="checkbox" id="sb-include-secrets">
-                                        <label class="form-check-label" for="sb-include-secrets">Include sensitive data (API keys, etc.)</label>
-                                        <div class="form-text">Anyone with the backup file and password can use these keys.</div>
+                                        <label class="form-check-label" for="sb-include-secrets" data-i18n="Include sensitive data (API keys, etc.)">Include sensitive data (API keys, etc.)</label>
+                                        <div class="form-text" data-i18n="Anyone with the backup file and password can use these keys.">Anyone with the backup file and password can use these keys.</div>
                                     </div>
                                     <div class="form-check mb-3">
                                         <input class="form-check-input" type="checkbox" id="sb-include-conversations" checked>
-                                        <label class="form-check-label" for="sb-include-conversations">Include chat history</label>
+                                        <label class="form-check-label" for="sb-include-conversations" data-i18n="Include chat history">Include chat history</label>
                                     </div>
                                     <div class="d-flex flex-wrap gap-2">
-                                        <button type="button" class="btn btn-sm btn-outline-primary" id="sb-export">Export backup…</button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-import">Import backup…</button>
+                                        <button type="button" class="btn btn-sm btn-outline-primary" id="sb-export" data-i18n="Export backup…">Export backup…</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-import" data-i18n="Import backup…">Import backup…</button>
                                     </div>
-                                    <p class="text-secondary small mt-2 mb-0">Auto backups contain no keys and are not encrypted.</p>
+                                    <p class="text-secondary small mt-2 mb-0" data-i18n="Auto backups contain no keys and are not encrypted.">Auto backups contain no keys and are not encrypted.</p>
                                 </div>
                             </div>
 
                             <!-- Auto backup -->
                             <div class="card mb-3">
-                                <div class="card-header fw-bold">Auto backup</div>
+                                <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-clock-history"></i></span><div><h6 data-i18n="Auto backup">Auto backup</h6></div></div>
                                 <div class="card-body">
                                     <div class="form-check mb-2">
                                         <input class="form-check-input" type="checkbox" id="sb-auto-enabled">
-                                        <label class="form-check-label" for="sb-auto-enabled">Enable auto backup</label>
+                                        <label class="form-check-label" for="sb-auto-enabled" data-i18n="Enable auto backup">Enable auto backup</label>
                                     </div>
                                     <div class="row g-2 mb-2">
                                         <div class="col-4">
-                                            <label class="form-label small" for="sb-auto-hours">Interval (hours)</label>
+                                            <label class="form-label small" for="sb-auto-hours" data-i18n="Interval (hours)">Interval (hours)</label>
                                             <input type="number" class="form-control form-control-sm" id="sb-auto-hours" min="1" max="720" value="24">
                                         </div>
                                         <div class="col-4">
-                                            <label class="form-label small" for="sb-auto-keep">Keep copies</label>
+                                            <label class="form-label small" for="sb-auto-keep" data-i18n="Keep copies">Keep copies</label>
                                             <input type="number" class="form-control form-control-sm" id="sb-auto-keep" min="1" max="100" value="7">
                                         </div>
                                         <div class="col-4 d-flex align-items-end">
-                                            <button type="button" class="btn btn-sm btn-outline-primary w-100" id="sb-auto-save">Save settings</button>
+                                            <button type="button" class="btn btn-sm btn-outline-primary w-100" id="sb-auto-save" data-i18n="Save settings">Save settings</button>
                                         </div>
                                     </div>
                                     <div class="mb-2">
-                                        <label class="form-label small" for="sb-auto-dir">Backup directory</label>
+                                        <label class="form-label small" for="sb-auto-dir" data-i18n="Backup directory">Backup directory</label>
                                         <input type="text" class="form-control form-control-sm" id="sb-auto-dir"
-                                            placeholder="Empty = auto-backups under the app data directory">
-                                        <div class="form-text">Prefer another disk or cloud drive; system reinstall or disk failure can remove backups in the app data directory.</div>
+                                            placeholder="Empty = auto-backups under the app data directory" data-i18n-placeholder="Empty = auto-backups under the app data directory">
+                                        <div class="form-text" data-i18n="Prefer another disk or cloud drive; system reinstall or disk failure can remove backups in the app data directory.">Prefer another disk or cloud drive; system reinstall or disk failure can remove backups in the app data directory.</div>
                                     </div>
                                     <div class="d-flex flex-wrap gap-2 mb-2">
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-backup-now">Back up now</button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-undo">Undo last restore</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-backup-now" data-i18n="Back up now">Back up now</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-undo" data-i18n="Undo last restore">Undo last restore</button>
                                     </div>
-                                    <div class="text-secondary small mb-2" id="sb-auto-status">Loading…</div>
+                                    <div class="text-secondary small mb-2" id="sb-auto-status" data-i18n="Loading…">Loading…</div>
                                     <table class="table table-sm table-hover align-middle mb-0" id="sb-versions">
-                                        <thead><tr><th>Time</th><th>Type</th><th>Size</th><th>Action</th></tr></thead>
-                                        <tbody id="sb-versions-body"><tr><td colspan="4" class="text-secondary">No backups yet</td></tr></tbody>
+                                        <thead><tr><th data-i18n="Time">Time</th><th data-i18n="Type">Type</th><th data-i18n="Size">Size</th><th data-i18n="Action">Action</th></tr></thead>
+                                        <tbody id="sb-versions-body"><tr><td colspan="4" class="text-secondary" data-i18n="No backups yet">No backups yet</td></tr></tbody>
                                     </table>
-                                    <p class="text-secondary small mt-2 mb-0">Restore is incremental: local-only profiles and sessions are preserved. A pre-restore snapshot is created and can be undone.</p>
+                                    <p class="text-secondary small mt-2 mb-0" data-i18n="Restore is incremental: local-only profiles and sessions are preserved. A pre-restore snapshot is created and can be undone.">Restore is incremental: local-only profiles and sessions are preserved. A pre-restore snapshot is created and can be undone.</p>
                                 </div>
                             </div>
 
                             <!-- Multi-device sync -->
                             <div class="card mb-3">
-                                <div class="card-header fw-bold">Multi-device sync</div>
+                                <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-cloud-arrow-up"></i></span><div><h6 data-i18n="Multi-device sync">Multi-device sync</h6></div></div>
                                 <div class="card-body">
-                                    <p class="text-secondary small">Keep a copy on version conflicts. WebDAV uses ETag and GitHub uses blob SHA for conditional writes. Machine-specific paths (PBIP path, local library path) are never synced.</p>
+                                    <p class="text-secondary small" data-i18n="Keep a copy on version conflicts. WebDAV uses ETag and GitHub uses blob SHA for conditional writes. Machine-specific paths (PBIP path, local library path) are never synced.">Keep a copy on version conflicts. WebDAV uses ETag and GitHub uses blob SHA for conditional writes. Machine-specific paths (PBIP path, local library path) are never synced.</p>
                                     <div class="mb-2">
-                                        <label class="form-label small" for="sb-sync-kind">Sync target</label>
+                                        <label class="form-label small" for="sb-sync-kind" data-i18n="Sync target">Sync target</label>
                                         <select class="form-select form-select-sm" id="sb-sync-kind">
-                                            <option value="">Disabled</option>
-                                            <option value="folder">Local / network folder</option>
+                                            <option value="" data-i18n="Disabled">Disabled</option>
+                                            <option value="folder" data-i18n="Local / network folder">Local / network folder</option>
                                             <option value="webdav">WebDAV</option>
-                                            <option value="github">GitHub repository</option>
+                                            <option value="github" data-i18n="GitHub repository">GitHub repository</option>
                                         </select>
                                     </div>
                                     <div class="mb-2 d-none" id="sb-row-target">
-                                        <label class="form-label small" for="sb-sync-target" id="sb-label-target">Sync target</label>
-                                        <input type="text" class="form-control form-control-sm" id="sb-sync-target" placeholder="Fill in for the selected channel">
+                                        <label class="form-label small" for="sb-sync-target" id="sb-label-target" data-i18n="Sync target">Sync target</label>
+                                        <input type="text" class="form-control form-control-sm" id="sb-sync-target" placeholder="Fill in for the selected channel" data-i18n-placeholder="Fill in for the selected channel">
                                         <div class="form-text" id="sb-sync-target-hint"></div>
                                     </div>
                                     <div class="mb-2 d-none" id="sb-row-username">
-                                        <label class="form-label small" for="sb-sync-username">Username</label>
+                                        <label class="form-label small" for="sb-sync-username" data-i18n="Username">Username</label>
                                         <input type="text" class="form-control form-control-sm" id="sb-sync-username" autocomplete="off">
                                     </div>
                                     <div class="mb-2 d-none" id="sb-row-password">
-                                        <label class="form-label small" for="sb-sync-password">Password</label>
+                                        <label class="form-label small" for="sb-sync-password" data-i18n="Password">Password</label>
                                         <input type="password" class="form-control form-control-sm" id="sb-sync-password" autocomplete="new-password">
                                     </div>
                                     <div class="mb-2 d-none" id="sb-row-token">
@@ -2456,47 +2456,47 @@
                                     </div>
                                     <div class="row g-2 mb-2">
                                         <div class="col-6 d-none" id="sb-row-branch">
-                                            <label class="form-label small" for="sb-sync-branch">Branch</label>
-                                            <input type="text" class="form-control form-control-sm" id="sb-sync-branch" placeholder="Empty = default branch">
+                                            <label class="form-label small" for="sb-sync-branch" data-i18n="Branch">Branch</label>
+                                            <input type="text" class="form-control form-control-sm" id="sb-sync-branch" placeholder="Empty = default branch" data-i18n-placeholder="Empty = default branch">
                                         </div>
                                         <div class="col-6 d-none" id="sb-row-path">
-                                            <label class="form-label small" for="sb-sync-path">Remote file name</label>
+                                            <label class="form-label small" for="sb-sync-path" data-i18n="Remote file name">Remote file name</label>
                                             <input type="text" class="form-control form-control-sm" id="sb-sync-path" placeholder="nexus/nexus.nexus-backup">
                                         </div>
                                     </div>
                                     <div class="mb-2">
-                                        <label class="form-label small" for="sb-sync-passphrase">Sync encryption password</label>
+                                        <label class="form-label small" for="sb-sync-passphrase" data-i18n="Sync encryption password">Sync encryption password</label>
                                         <input type="password" class="form-control form-control-sm" id="sb-sync-passphrase"
-                                            placeholder="Both sides must match; leave empty to keep the saved value" autocomplete="new-password">
-                                        <div class="form-text" id="sb-sync-secret-hint">Saved value; leave empty to keep the original.</div>
+                                            placeholder="Both sides must match; leave empty to keep the saved value" data-i18n-placeholder="Both sides must match; leave empty to keep the saved value" autocomplete="new-password">
+                                        <div class="form-text" id="sb-sync-secret-hint" data-i18n="Saved value; leave empty to keep the original.">Saved value; leave empty to keep the original.</div>
                                     </div>
                                     <div class="form-check mb-1">
                                         <input class="form-check-input" type="checkbox" id="sb-sync-secrets">
-                                        <label class="form-check-label" for="sb-sync-secrets">Sync secret</label>
+                                        <label class="form-check-label" for="sb-sync-secrets" data-i18n="Sync secret">Sync secret</label>
                                     </div>
                                     <div class="form-check mb-1">
                                         <input class="form-check-input" type="checkbox" id="sb-sync-conversations">
-                                        <label class="form-check-label" for="sb-sync-conversations">Sync chat history</label>
+                                        <label class="form-check-label" for="sb-sync-conversations" data-i18n="Sync chat history">Sync chat history</label>
                                     </div>
                                     <div class="form-check mb-1">
                                         <input class="form-check-input" type="checkbox" id="sb-sync-follow">
-                                        <label class="form-check-label" for="sb-sync-follow">Remote only (never upload local)</label>
+                                        <label class="form-check-label" for="sb-sync-follow" data-i18n="Remote only (never upload local)">Remote only (never upload local)</label>
                                     </div>
                                     <div class="form-check mb-2">
                                         <input class="form-check-input" type="checkbox" id="sb-sync-auto-enabled">
-                                        <label class="form-check-label" for="sb-sync-auto-enabled">Auto sync</label>
+                                        <label class="form-check-label" for="sb-sync-auto-enabled" data-i18n="Auto sync">Auto sync</label>
                                     </div>
                                     <div class="mb-3" style="max-width: 220px;">
-                                        <label class="form-label small" for="sb-sync-auto-minutes">Auto sync interval (minutes, 0 = manual only)</label>
+                                        <label class="form-label small" for="sb-sync-auto-minutes" data-i18n="Auto sync interval (minutes, 0 = manual only)">Auto sync interval (minutes, 0 = manual only)</label>
                                         <input type="number" class="form-control form-control-sm" id="sb-sync-auto-minutes" min="0" max="1440" value="0">
                                     </div>
                                     <div class="d-flex flex-wrap gap-2 mb-2">
-                                        <button type="button" class="btn btn-sm btn-outline-primary" id="sb-sync-save">Save sync settings</button>
-                                        <button type="button" class="btn btn-sm btn-outline-primary" id="sb-sync-now">Sync now</button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-sync-upload">Overwrite remote with local</button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-sync-reset">Clear sync state</button>
+                                        <button type="button" class="btn btn-sm btn-outline-primary" id="sb-sync-save" data-i18n="Save sync settings">Save sync settings</button>
+                                        <button type="button" class="btn btn-sm btn-outline-primary" id="sb-sync-now" data-i18n="Sync now">Sync now</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-sync-upload" data-i18n="Overwrite remote with local">Overwrite remote with local</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-sync-reset" data-i18n="Clear sync state">Clear sync state</button>
                                     </div>
-                                    <div class="text-secondary small" id="sb-sync-status">Loading…</div>
+                                    <div class="text-secondary small" id="sb-sync-status" data-i18n="Loading…">Loading…</div>
                                 </div>
                             </div>
                         </div>
@@ -2526,8 +2526,9 @@
                             </div>
                             <div class="col-md-7">
                                 <div class="card h-100 border-0 shadow-sm">
+                                    <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-info-circle"></i></span><div><h6 data-i18n="About Nexus">About Nexus</h6></div></div>
                                     <div class="card-body p-4">
-                                        <h5 class="card-title mb-3" data-i18n="About Nexus">About Nexus</h5>
+                                        <h5 class="card-title mb-3 d-none" data-i18n="About Nexus">About Nexus</h5>
                                         <p class="text-muted small" data-i18n="Nexus is a local-first Power BI semantic model workbench: DAX editing, model lineage, PBIP/TMDL offline editing, field parameters, MCP server, and AI chat in one desktop app.">Nexus is a local-first Power BI semantic model workbench: DAX editing, model lineage, PBIP/TMDL offline editing, field parameters, MCP server, and AI chat in one desktop app.</p>
                                         <div class="d-flex flex-wrap gap-2 mb-3">
                                             <span class="badge text-bg-light border">Rust</span>
@@ -2550,8 +2551,9 @@
                         </div>
 
                         <div class="card mt-3 border-0 shadow-sm">
+                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-file-earmark-text"></i></span><div><h6 data-i18n="License">License</h6></div></div>
                             <div class="card-body p-4">
-                                <h5 class="card-title mb-3" data-i18n="License">License</h5>
+                                <h5 class="card-title mb-3 d-none" data-i18n="License">License</h5>
                                 <p class="small mb-2" data-i18n="Nexus is licensed under the PolyForm Noncommercial License 1.0.0. It is free to use for personal, educational, and other non-commercial purposes; commercial use requires a separate license.">Nexus is licensed under the PolyForm Noncommercial License 1.0.0. It is free to use for personal, educational, and other non-commercial purposes; commercial use requires a separate license.</p>
                                 <p class="small text-muted mb-0"><a href="https://polyformproject.org/licenses/noncommercial/1.0.0/" target="_blank" rel="noopener" data-i18n="PolyForm Noncommercial License 1.0.0">PolyForm Noncommercial License 1.0.0</a></p>
                             </div>
