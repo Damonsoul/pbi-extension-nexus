@@ -1726,6 +1726,7 @@
         'Current version': '当前版本',
         'Latest version': '最新版本',
         'View full release notes': '查看完整发布说明',
+        'Download failed. You can download the installer manually:': '下载失败，可手动下载安装包后运行：',
         'Update now': '立即更新',
         'Re-register external tool': '重新注册外部工具',
         'Saved': '已保存',

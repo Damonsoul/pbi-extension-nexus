@@ -2639,6 +2639,11 @@
                         </div>
                         <div id="nexus-update-progress-detail" class="small text-muted mt-1"></div>
                     </div>
+                    <!-- 下载/校验失败时给出手动下载直链（不依赖应用内下载通道） -->
+                    <div id="nexus-update-modal-manual" class="alert alert-warning small mt-3 d-none">
+                        <div class="fw-semibold mb-1" data-i18n="Download failed. You can download the installer manually:">Download failed. You can download the installer manually:</div>
+                        <a id="nexus-update-modal-manual-link" href="#" target="_blank" rel="noopener" style="word-break:break-all;"></a>
+                    </div>
                     <div class="mb-3">
                         <label class="form-label fw-bold" data-i18n="Release notes">Release notes</label>
                         <div id="nexus-update-modal-notes" class="markdown-content small" style="max-height:320px;overflow-y:auto"></div>

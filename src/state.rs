@@ -64,14 +64,13 @@ pub struct AppState {
     pub token_usage: Mutex<HashMap<String, Value>>,
 }
 
-/// 独立 HTTP 客户端（自更新等后台请求，不与聊天超时共用）。
-pub fn http_client_checked(timeout_secs: u64) -> Result<reqwest::Client, String> {
-    // reqwest 0.12 不读取 Windows 的 WinINET 代理设置；更新检查/安装会从
-    // api.github.com 下载发布包，必须显式带上系统代理，否则在仅配置
-    // HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings
-    // 的机器上会直接连接失败（应用内表现为“Update check failed”）。
-    let mut builder =
-        reqwest::Client::builder().timeout(std::time::Duration::from_secs(timeout_secs));
+/// 给客户端 builder 挂上环境变量或 Windows 系统代理。
+///
+/// reqwest 0.12 不读取 Windows 的 WinINET 代理设置；更新检查/安装会从
+/// api.github.com 下载发布包，必须显式带上系统代理，否则在仅配置
+/// HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings
+/// 的机器上会直接连接失败（应用内表现为“Update check failed”）。
+fn with_env_or_system_proxy(mut builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
     let mut proxy_value = None;
     for key in [
         "HTTPS_PROXY",
@@ -99,7 +98,32 @@ pub fn http_client_checked(timeout_secs: u64) -> Result<reqwest::Client, String>
             builder = builder.proxy(p);
         }
     }
-    builder.build().map_err(|e| e.to_string())
+    builder
+}
+
+/// 独立 HTTP 客户端（自更新等后台请求，不与聊天超时共用）。
+pub fn http_client_checked(timeout_secs: u64) -> Result<reqwest::Client, String> {
+    let builder =
+        reqwest::Client::builder().timeout(std::time::Duration::from_secs(timeout_secs));
+    with_env_or_system_proxy(builder)
+        .build()
+        .map_err(|e| e.to_string())
+}
+
+/// 大文件流式下载专用客户端：**不设总超时**。
+///
+/// `ClientBuilder::timeout()` 是从连接开始一直计到响应体读完的总时限；
+/// 用它下载几十 MB 的安装包时，只要耗时超过时限就会在下载中途被掐断
+/// （reqwest 把 body 层的超时包装成 “error decoding response body”）。
+/// 这里改为连接超时 + 单次读取超时：连接建立慢、单块读取卡死仍能及时报错，
+/// 而整体下载时长不受限制；中途断流由调用方带 `Range` 续传重试兜底。
+pub fn http_download_client() -> Result<reqwest::Client, String> {
+    let builder = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(30))
+        .read_timeout(std::time::Duration::from_secs(60));
+    with_env_or_system_proxy(builder)
+        .build()
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(windows)]

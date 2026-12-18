@@ -3873,6 +3873,152 @@ fn emit_update_progress(app: &tauri::AppHandle, stage: &str, downloaded: u64, to
     );
 }
 
+/// 把错误及其 `source` 链拼成一行：reqwest 的 `Display` 只有顶层文案
+/// （如 "error decoding response body"），断流、超时等真正原因在 source 链里。
+fn error_chain(err: &(dyn std::error::Error + 'static)) -> String {
+    let mut parts = vec![err.to_string()];
+    let mut source = err.source();
+    while let Some(s) = source {
+        let text = s.to_string();
+        if !text.is_empty() && !parts.iter().any(|p| p == &text) {
+            parts.push(text);
+        }
+        source = s.source();
+    }
+    parts.join("：")
+}
+
+/// 解析 `Content-Range: bytes <start>-<end>/<total>` 中的起始偏移与总大小。
+/// 总大小未知时写作 `*`，返回 `None`。
+fn content_range_start_total(headers: &reqwest::header::HeaderMap) -> Option<(u64, Option<u64>)> {
+    let value = headers
+        .get(reqwest::header::CONTENT_RANGE)?
+        .to_str()
+        .ok()?;
+    let rest = value.trim().strip_prefix("bytes ")?;
+    let (range, total) = rest.split_once('/')?;
+    let start = range.split_once('-')?.0.trim().parse::<u64>().ok()?;
+    let total = total.trim();
+    let total = if total == "*" {
+        None
+    } else {
+        Some(total.parse::<u64>().ok()?)
+    };
+    Some((start, total))
+}
+
+/// 流式下载安装包，带进度推送与断线续传。
+///
+/// GitHub Release 资源支持 `Range` 请求：中途断流（代理抖动、连接重置、
+/// 单次读取超时等）时保留已收到的字节，带 `Range: bytes=<已下载>-` 重新
+/// 请求同一地址，返回 206 时接着写；若服务器忽略 Range 返回 200，则从头重下。
+/// 重试之间短暂等待，次数耗尽后返回带底层原因的错误。
+async fn download_asset_resumable(
+    client: &reqwest::Client,
+    url: &str,
+    app: &tauri::AppHandle,
+) -> Result<(Vec<u8>, Option<u64>), String> {
+    const MAX_ATTEMPTS: u32 = 5;
+    // 进度按 256 KB 节流，避免每收到一小块就跨进程推一次事件。
+    const PROGRESS_STEP: u64 = 256 * 1024;
+
+    let mut bytes: Vec<u8> = Vec::new();
+    let mut total: Option<u64> = None;
+    let mut next_report = PROGRESS_STEP;
+    let mut last_error = String::from("下载安装包失败");
+
+    for attempt in 1..=MAX_ATTEMPTS {
+        if attempt > 1 {
+            tokio::time::sleep(std::time::Duration::from_secs(attempt as u64 - 1)).await;
+        }
+        let mut req = client.get(url).header("User-Agent", "Nexus-Updater");
+        if !bytes.is_empty() {
+            req = req.header(reqwest::header::RANGE, format!("bytes={}-", bytes.len()));
+        }
+        let response = match req.send().await {
+            Ok(r) => r,
+            Err(e) => {
+                last_error = format!("下载安装包失败：{}", error_chain(&e));
+                continue;
+            }
+        };
+        let status = response.status();
+        if !status.is_success() {
+            last_error = format!("下载安装包失败：HTTP {status}");
+            // 4xx（除 408/429）重试无意义，直接返回。
+            if status.is_client_error() && status.as_u16() != 408 && status.as_u16() != 429 {
+                return Err(last_error);
+            }
+            continue;
+        }
+        let content_length = response.content_length();
+        if status == reqwest::StatusCode::PARTIAL_CONTENT {
+            match content_range_start_total(response.headers()) {
+                Some((start, range_total)) if start == bytes.len() as u64 => {
+                    total =
+                        range_total.or_else(|| content_length.map(|n| n + bytes.len() as u64));
+                }
+                _ => {
+                    // 续传起点与本地数据对不上：丢弃已下载内容，从头重下。
+                    bytes.clear();
+                    total = content_length;
+                    next_report = PROGRESS_STEP;
+                    continue;
+                }
+            }
+        } else {
+            // 200 OK：服务器忽略 Range（或首次下载），从头开始。
+            if !bytes.is_empty() {
+                bytes.clear();
+                next_report = PROGRESS_STEP;
+            }
+            total = content_length;
+        }
+        let mut stream = response;
+        let mut interrupted = false;
+        loop {
+            match stream.chunk().await {
+                Ok(Some(chunk)) => {
+                    bytes.extend_from_slice(&chunk);
+                    let downloaded = bytes.len() as u64;
+                    if downloaded >= next_report || total == Some(downloaded) {
+                        emit_update_progress(app, "downloading", downloaded, total);
+                        next_report = downloaded + PROGRESS_STEP;
+                    }
+                }
+                Ok(None) => break,
+                Err(e) => {
+                    last_error = format!("下载安装包失败：{}", error_chain(&e));
+                    interrupted = true;
+                    break;
+                }
+            }
+        }
+        let downloaded = bytes.len() as u64;
+        // 数据已收齐时，即使连接在收尾阶段报错也视为成功。
+        if let Some(expected) = total {
+            if downloaded == expected {
+                emit_update_progress(app, "downloading", downloaded, total);
+                return Ok((bytes, total));
+            }
+        }
+        if !interrupted {
+            if total.is_none() {
+                emit_update_progress(app, "downloading", downloaded, Some(downloaded));
+                return Ok((bytes, Some(downloaded)));
+            }
+            // 流正常结束但长度与 Content-Length 不符：当作断流续传。
+            last_error = format!(
+                "下载安装包不完整（已收到 {downloaded} / {} 字节）",
+                total.unwrap_or(0)
+            );
+        }
+        // 保留已下载字节，下一轮带 Range 续传。
+        emit_update_progress(app, "downloading", downloaded, total);
+    }
+    Err(format!("{last_error}（已重试 {MAX_ATTEMPTS} 次）"))
+}
+
 #[tauri::command]
 pub async fn updater_install(
     app: tauri::AppHandle,
@@ -3893,35 +4039,14 @@ pub async fn updater_install(
     let download_url = format!(
         "https://github.com/{repo}/releases/download/v{version}/{asset_name}"
     );
-    // 流式下载：分块读取并推送进度，替代一次性 bytes()（后者会让界面在几十秒里毫无反馈）。
-    let response = client
-        .get(&download_url)
-        .header("User-Agent", "Nexus-Updater")
-        .send()
+    // 流式下载：分块读取并推送进度，断线自动 Range 续传。
+    // 不能用上面 30 秒总超时的 client：总时限覆盖整个响应体读取，大安装包必然中途被掐断。
+    let download_client = crate::state::http_download_client().map_err(|e| e.to_string())?;
+    let manual_hint = format!("\n可手动下载安装包：{download_url}");
+    let (bytes, total) = download_asset_resumable(&download_client, &download_url, &app)
         .await
-        .map_err(|e| format!("下载安装包失败：{e}"))?
-        .error_for_status()
-        .map_err(|e| format!("下载安装包失败：{e}"))?;
-    let total = response.content_length();
-    let mut downloaded: u64 = 0;
-    // 进度按 256 KB 节流，避免每收到一小块就跨进程推一次事件。
-    const PROGRESS_STEP: u64 = 256 * 1024;
-    let mut next_report = PROGRESS_STEP;
-    let mut bytes: Vec<u8> = Vec::with_capacity(total.unwrap_or(0) as usize);
-    let mut stream = response;
-    while let Some(chunk) = stream
-        .chunk()
-        .await
-        .map_err(|e| format!("下载安装包失败：{e}"))?
-    {
-        bytes.extend_from_slice(&chunk);
-        downloaded += chunk.len() as u64;
-        if downloaded >= next_report || total == Some(downloaded) {
-            emit_update_progress(&app, "downloading", downloaded, total);
-            next_report = downloaded + PROGRESS_STEP;
-        }
-    }
-    emit_update_progress(&app, "downloading", downloaded, total.or(Some(downloaded)));
+        .map_err(|e| format!("{e}{manual_hint}"))?;
+    let downloaded = bytes.len() as u64;
     emit_update_progress(&app, "verifying", downloaded, total);
     // SEC-004: 先下载校验清单，再校验安装包哈希；任何一步失败都不提权启动。
     let sums_url = format!(
@@ -3932,14 +4057,14 @@ pub async fn updater_install(
         .header("User-Agent", "Nexus-Updater")
         .send()
         .await
-        .map_err(|e| format!("下载校验清单失败：{e}"))?
+        .map_err(|e| format!("下载校验清单失败：{}{manual_hint}", error_chain(&e)))?
         .error_for_status()
-        .map_err(|e| format!("校验清单不可用：{e}"))?
+        .map_err(|e| format!("校验清单不可用：{}{manual_hint}", error_chain(&e)))?
         .text()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("下载校验清单失败：{}{manual_hint}", error_chain(&e)))?;
     let expected = checksum_for_asset(&sums_text, &asset_name)
-        .ok_or_else(|| format!("校验清单中找不到资源 {asset_name} 的 SHA-256"))?;
+        .ok_or_else(|| format!("校验清单中找不到资源 {asset_name} 的 SHA-256{manual_hint}"))?;
     let actual = sha256_hex(&bytes);
     if !actual.eq_ignore_ascii_case(&expected) {
         return Err(format!(
@@ -4062,6 +4187,57 @@ abc123  other.exe
             Some("2.1.20")
         );
         assert_eq!(default_asset_name("2.1.20"), "Nexus_2.1.20_x64-setup-full.exe");
+    }
+
+    #[test]
+    fn content_range_parser_reads_start_and_total() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(
+            reqwest::header::CONTENT_RANGE,
+            "bytes 20971520-72078280/72078281".parse().unwrap(),
+        );
+        assert_eq!(
+            content_range_start_total(&headers),
+            Some((20971520, Some(72078281)))
+        );
+        headers.insert(
+            reqwest::header::CONTENT_RANGE,
+            "bytes 100-199/*".parse().unwrap(),
+        );
+        assert_eq!(content_range_start_total(&headers), Some((100, None)));
+        headers.insert(reqwest::header::CONTENT_RANGE, "bytes */100".parse().unwrap());
+        assert_eq!(content_range_start_total(&headers), None);
+        assert_eq!(content_range_start_total(&reqwest::header::HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn error_chain_includes_underlying_causes() {
+        #[derive(Debug)]
+        struct Inner;
+        impl std::fmt::Display for Inner {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("connection reset by peer")
+            }
+        }
+        impl std::error::Error for Inner {}
+
+        #[derive(Debug)]
+        struct Outer(Inner);
+        impl std::fmt::Display for Outer {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("error decoding response body")
+            }
+        }
+        impl std::error::Error for Outer {
+            fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+                Some(&self.0)
+            }
+        }
+
+        assert_eq!(
+            error_chain(&Outer(Inner)),
+            "error decoding response body：connection reset by peer"
+        );
     }
 
     #[test]
