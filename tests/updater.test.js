@@ -14,7 +14,8 @@ function harness(options = {}) {
   const elements = {};
   ['nexus-update-status', 'nexus-update-version', 'nexus-update-install', 'tb-update', 'tb-update-dot',
    'cfg-auto-check-update', 'auto-check-update-msg', 'nexus-update-modal-summary',
-   'nexus-update-modal-notes', 'nexus-update-modal-link', 'nexusUpdateModal'].forEach(mk);
+   'nexus-update-modal-notes', 'nexus-update-modal-link', 'nexusUpdateModal',
+   'nexus-update-modal-manual', 'nexus-update-modal-manual-link'].forEach(mk);
   function mk(id) {
     if (!elements[id]) {
       elements[id] = {
@@ -259,6 +260,59 @@ test('index.html 更新弹窗包含进度条结构', () => {
   assert.match(html, /id="nexus-update-progress"/, '应有进度条容器');
   assert.match(html, /id="nexus-update-progress-bar"/, '应有进度条');
   assert.match(html, /id="nexus-update-progress-detail"/, '应有下载体积明细');
+  assert.match(html, /id="nexus-update-modal-manual"/, '应有手动下载提示容器');
+  assert.match(html, /id="nexus-update-modal-manual-link"[^>]*target="_blank"/, '手动下载链接应在新窗口打开');
+});
+
+test('下载失败时在弹窗给出可点击的手动下载直链', async () => {
+  const h = harness({
+    checkResult: {
+      success: true, update_available: true, latest_version: '2.2.0',
+      asset_name: 'Nexus_2.2.0_x64-setup-full.exe',
+      release_url: 'https://github.com/Damonsoul/pbi-extension-nexus/releases/tag/v2.2.0',
+    },
+    installResult: { success: false, msg: '下载安装包失败：connection reset' },
+  });
+  h.mk('tb-update'); h.mk('tb-update-dot'); h.mk('nexus-update-status'); h.mk('nexus-update-install');
+  h.mk('nexus-update-progress'); h.mk('nexus-update-progress-bar');
+  h.mk('nexus-update-progress-label'); h.mk('nexus-update-progress-pct'); h.mk('nexus-update-progress-detail');
+  await h.w.nexusCheckUpdate(true);
+  await h.w.nexusInstallUpdate();
+  assert.ok(!h.elements['nexus-update-modal-manual'].classList.contains('d-none'), '失败后应显示手动下载区');
+  const link = h.elements['nexus-update-modal-manual-link'];
+  assert.strictEqual(
+    link.attrs.href,
+    'https://github.com/Damonsoul/pbi-extension-nexus/releases/download/v2.2.0/Nexus_2.2.0_x64-setup-full.exe'
+  );
+  assert.match(link.textContent, /releases\/download\/v2\.2\.0/);
+});
+
+test('下载抛错时也显示手动下载链接，并在重新下载前隐藏', async () => {
+  const h = harness({
+    checkResult: {
+      success: true, update_available: true, latest_version: '2.2.0',
+      asset_name: 'Nexus_2.2.0_x64-setup-full.exe',
+      release_url: 'https://github.com/Damonsoul/pbi-extension-nexus/releases/tag/v2.2.0',
+    },
+  });
+  h.mk('tb-update'); h.mk('tb-update-dot'); h.mk('nexus-update-status'); h.mk('nexus-update-install');
+  h.mk('nexus-update-progress'); h.mk('nexus-update-progress-bar');
+  h.mk('nexus-update-progress-label'); h.mk('nexus-update-progress-pct'); h.mk('nexus-update-progress-detail');
+  let rejectNext = true;
+  h.api.updater_install = async () => {
+    if (rejectNext) {
+      rejectNext = false;
+      throw new Error('下载安装包失败：error decoding response body');
+    }
+    return { success: true };
+  };
+  await h.w.nexusCheckUpdate(true);
+  await h.w.nexusInstallUpdate();
+  assert.ok(!h.elements['nexus-update-modal-manual'].classList.contains('d-none'), '异常路径也应显示手动下载区');
+  assert.strictEqual(h.calls.alerts.length, 1, '失败应弹出错误提示');
+  // 再次点击更新时隐藏上次的手动下载提示。
+  await h.w.nexusInstallUpdate();
+  assert.ok(h.elements['nexus-update-modal-manual'].classList.contains('d-none'));
 });
 
 /* ===== 安装后重启提示 ===== */

@@ -126,6 +126,45 @@
         if (pct) pct.textContent = "";
         var detail = el("nexus-update-progress-detail");
         if (detail) detail.textContent = "";
+        hideManualDownload();
+    }
+    /** 由发布信息拼出安装包直链；拿不到 tag 地址时退回发布页。 */
+    function manualDownloadUrl(info) {
+        if (!info) return "";
+        var releaseUrl = String(info.release_url || "").trim();
+        var asset = String(info.asset_name || "").trim();
+        var marker = "/releases/tag/";
+        var idx = releaseUrl.indexOf(marker);
+        if (idx >= 0 && asset) {
+            return releaseUrl.slice(0, idx) + "/releases/download/"
+                + releaseUrl.slice(idx + marker.length) + "/" + encodeURIComponent(asset);
+        }
+        return releaseUrl;
+    }
+    /** 下载/校验失败时在更新弹窗里给出可点击的手动下载链接。 */
+    function showManualDownload(message) {
+        var box = el("nexus-update-modal-manual");
+        var link = el("nexus-update-modal-manual-link");
+        var url = manualDownloadUrl(_latest);
+        if (!url && message) {
+            // 后端错误文案里带有直链（如发布信息缺失时），从中提取兜底。
+            var m = String(message).match(/https:\/\/github\.com\/[^\s"'<>]+/);
+            if (m) url = m[0];
+        }
+        if (box) box.classList.remove("d-none");
+        if (link) {
+            if (url) {
+                link.textContent = url;
+                link.setAttribute("href", url);
+            } else {
+                link.textContent = "";
+                link.setAttribute("href", "#");
+            }
+        }
+    }
+    function hideManualDownload() {
+        var box = el("nexus-update-modal-manual");
+        if (box) box.classList.add("d-none");
     }
     /** 安装器已启动：提示用户重启以完成替换（安装进程会占用应用目录）。 */
     function promptRestart() {
@@ -192,6 +231,7 @@
     function showModal() {
         var node = el("nexusUpdateModal");
         if (!node) return;
+        hideManualDownload();
         var notesNode = el("nexus-update-modal-notes");
         if (notesNode && _latest) {
             var notes = String(_latest.release_notes || "").trim();
@@ -337,10 +377,12 @@
         try {
             var r = await a.updater_install(target || undefined);
             if (!r || r.success === false) {
-                setStatus("Update failed", (r && (r.msg || r.error)) || "Unknown error");
+                var failMsg = (r && (r.msg || r.error)) || "Unknown error";
+                setStatus("Update failed", failMsg);
                 showInstall(true);
+                showManualDownload(failMsg);
                 if (typeof window.nexusAlert === "function") {
-                    window.nexusAlert((r && (r.msg || r.error)) || t("Update failed"), t("Check for updates"));
+                    window.nexusAlert(failMsg, t("Check for updates"));
                 }
                 return;
             }
@@ -348,8 +390,13 @@
             updateProgress("installing", 0, 0);
             promptRestart();
         } catch (e) {
-            setStatus("Update failed", String((e && e.message) || e));
+            var errMsg = String((e && e.message) || e);
+            setStatus("Update failed", errMsg);
             showInstall(true);
+            showManualDownload(errMsg);
+            if (typeof window.nexusAlert === "function") {
+                window.nexusAlert(errMsg, t("Check for updates"));
+            }
         } finally {
             _installing = false;
             if (confirmBtn) confirmBtn.disabled = false;
