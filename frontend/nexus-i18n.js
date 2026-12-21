@@ -572,7 +572,7 @@
         "Check tools to let AI run them automatically. Unchecked tools will ask for approval.": "勾选以下工具以授予 AI 自动执行的权限。未勾选的工具在调用时将向您发起审批弹窗。",
         "Edit in place (overwrite)": "原地修改 (覆盖)",
         "TOM semantic model": "TOM 语义模型", "DAX function library": "DAX 函数库",
-        "PBIP report operations": "PBIP 报告操作", "Agnes AI tools": "Agnes AI 工具",
+        "PBIP offline project": "PBIP 离线项目", "Agnes AI tools": "Agnes AI 工具",
         "HTML chart measures": "HTML 图表度量值",
     });
 

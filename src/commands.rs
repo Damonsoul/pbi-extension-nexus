@@ -16,6 +16,20 @@ use crate::core::{
 use crate::state::AppState;
 use tauri_plugin_opener::OpenerExt;
 
+/// 截断发给模型的工具输出：保留前 `limit` 个字符并追加说明。
+/// 只作用于回传给模型的 `content`，界面卡片仍展示完整结果。
+fn truncate_tool_output(content: &str, limit: usize) -> String {
+    let total = content.chars().count();
+    if total <= limit {
+        return content.to_string();
+    }
+    let mut out: String = content.chars().take(limit).collect();
+    out.push_str(&format!(
+        "\n\n[工具输出已截断：原始 {total} 字符，仅保留前 {limit} 字符。请缩小范围、分页读取或改用更精确的工具。]"
+    ));
+    out
+}
+
 fn marked_error(raw: &str) -> String {
     let info = error_hints::classify_error(Some(raw));
     let code = info
@@ -796,6 +810,8 @@ async fn chat_stream_with_tools(
     // 已执行工具的简短台账（名称 + 结果状态）：轮数耗尽时并入收尾说明，
     // 也用于「模型轮空响应」的错误上下文。
     let mut executed_tools: Vec<String> = Vec::new();
+    // 工具输出上限：超长结果只把截断后的版本发给模型，避免撑爆上下文或触发网关超时。
+    let tool_output_limit = cfgmod::get_i64(&cfg, "tool_output_limit", 10000).max(1000) as usize;
 
     for round in 0..MAX_TOOL_ROUNDS {
         if state
@@ -1217,7 +1233,8 @@ async fn chat_stream_with_tools(
                 }
             };
             if tool_failed {
-                messages.push(json!({"role":"tool","tool_call_id":id,"content":content}));
+                let model_content = truncate_tool_output(&content, tool_output_limit);
+                messages.push(json!({"role":"tool","tool_call_id":id,"content":model_content}));
                 continue;
             }
             let (ui_value, value_type, value_preview) =
@@ -1250,7 +1267,8 @@ async fn chat_stream_with_tools(
                     "block": result_block,
                 }),
             );
-            messages.push(json!({"role":"tool","tool_call_id":id,"content":content}));
+            let model_content = truncate_tool_output(&content, tool_output_limit);
+            messages.push(json!({"role":"tool","tool_call_id":id,"content":model_content}));
         }
 
         // 轮数耗尽：不再静默退出。向用户输出收尾说明（带已执行工具摘要），
@@ -4210,6 +4228,18 @@ pub fn app_exit(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_output_truncation_keeps_short_and_marks_long() {
+        assert_eq!(truncate_tool_output("abc", 10), "abc");
+        assert_eq!(truncate_tool_output(&"数".repeat(10), 10), "数".repeat(10));
+        let long = "数".repeat(20);
+        let cut = truncate_tool_output(&long, 10);
+        assert!(cut.starts_with(&"数".repeat(10)));
+        assert!(!cut.starts_with(&"数".repeat(11)));
+        assert!(cut.contains("原始 20 字符"));
+        assert!(cut.contains("仅保留前 10 字符"));
+    }
 
     #[test]
     fn checksum_parser_reads_asset_entry() {

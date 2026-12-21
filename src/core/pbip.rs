@@ -7,11 +7,80 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-/// TMDL 关系/层级解析正则（编译一次，循环内复用）。
+/// 旧式 TMDL 关系端点写法（`from 'Table'[Column]`），保留作兼容回退。
 static RE_REL_FROM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)from\s+\['([^']+)'\]\s*\[([^\]]+)\]").unwrap());
 static RE_REL_TO: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)to\s+\['([^']+)'\]\s*\[([^\]]+)\]").unwrap());
+
+/// 解析 TMDL 关系端点引用：支持 TMDL 2.x 的 `表.列`（如 `fromColumn: Sales.Date`、
+/// `'My Table'.'My Column'`）以及旧式 `'表'[列]` / `表[列]`。
+pub fn parse_rel_col(raw: &str) -> Option<(String, String)> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Some(open) = s.find('[') {
+        if s.ends_with(']') && open + 1 < s.len() {
+            let table = s[..open].trim().trim_matches('\'').trim().to_string();
+            let col = s[open + 1..s.len() - 1]
+                .trim()
+                .trim_matches('\'')
+                .trim()
+                .to_string();
+            if !table.is_empty() && !col.is_empty() {
+                return Some((table, col));
+            }
+        }
+    }
+    // 点号分隔：取最后一个不在引号内的 '.'
+    let mut in_quote = false;
+    let mut split_at = None;
+    for (idx, ch) in s.char_indices() {
+        if ch == '\'' {
+            in_quote = !in_quote;
+        } else if ch == '.' && !in_quote {
+            split_at = Some(idx);
+        }
+    }
+    let pos = split_at?;
+    let table = s[..pos].trim().trim_matches('\'').trim().to_string();
+    let col = s[pos + 1..].trim().trim_matches('\'').trim().to_string();
+    if table.is_empty() || col.is_empty() {
+        return None;
+    }
+    Some((table, col))
+}
+
+/// 从 relationship 文本块中提取 (from, to) 两端。
+fn parse_relationship_endpoints(txt: &str) -> Option<((String, String), (String, String))> {
+    let mut from = None;
+    let mut to = None;
+    for line in txt.lines() {
+        let t = line.trim();
+        let low = t.to_ascii_lowercase();
+        if low.starts_with("fromcolumn") {
+            if let Some((_, v)) = t.split_once(':') {
+                from = parse_rel_col(v);
+            }
+        } else if low.starts_with("tocolumn") {
+            if let Some((_, v)) = t.split_once(':') {
+                to = parse_rel_col(v);
+            }
+        }
+    }
+    if let (Some(f), Some(t)) = (from, to) {
+        return Some((f, t));
+    }
+    let re = &*RE_REL_FROM;
+    let to_re = &*RE_REL_TO;
+    let f = re.captures(txt)?;
+    let t = to_re.captures(txt)?;
+    Some((
+        (f[1].to_string(), f[2].to_string()),
+        (t[1].to_string(), t[2].to_string()),
+    ))
+}
 static RE_HIER_LEVEL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^Level\s+(\d+)\s*[:=]\s*(.*)$").unwrap());
 static RE_HIER_COLUMN: LazyLock<Regex> =
@@ -231,14 +300,14 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                         .collect::<Vec<_>>()
                         .join("\n")
                 );
-                let re = &*RE_REL_FROM;
-                let to_re = &*RE_REL_TO;
-                if let (Some(f), Some(t)) = (re.captures(&txt), to_re.captures(&txt)) {
+                let (rel_name, _, _) = parse_header("relationship", &stripped);
+                if let Some(((ft, fc), (tt, tc))) = parse_relationship_endpoints(&txt) {
                     out["relationships"].as_array_mut().unwrap().push(json!({
-                        "fromTable": f.get(1).unwrap().as_str(),
-                        "fromColumn": f.get(2).unwrap().as_str(),
-                        "toTable": t.get(1).unwrap().as_str(),
-                        "toColumn": t.get(2).unwrap().as_str(),
+                        "name": rel_name,
+                        "fromTable": ft,
+                        "fromColumn": fc,
+                        "toTable": tt,
+                        "toColumn": tc,
                     }));
                 }
                 i = end;
@@ -576,6 +645,145 @@ pub fn scan_pbip_project(path_str: &str) -> Value {
         "tree": {"name": root.file_name().unwrap_or_default().to_string_lossy(), "type": "folder", "path": root.to_string_lossy(), "children": tree_children},
         "summary": summary, "tables": tables, "measures": measures, "columns": columns,
         "hierarchies": hierarchies, "relationships": relationships, "tables_full": tables_full,
+    })
+}
+
+/// 面向 AI 的紧凑项目概览：只含表/列/度量值名称、关系、报表页面与文件清单，
+/// 不返回度量值表达式（示例项目完整 scan 约 510KB，紧凑概览约几 KB）。
+pub fn scan_pbip_summary(path_str: &str) -> Value {
+    if path_str.is_empty() {
+        return json!({"success": false, "error": "未配置 PBIP 路径"});
+    }
+    let root = Path::new(path_str);
+    if !root.is_dir() {
+        return json!({"success": false, "error": format!("路径不存在或不是目录: {}", path_str)});
+    }
+    let sm_dir = match find_subdir_suffix(root, ".SemanticModel") {
+        Some(d) => d,
+        None => return json!({"success": false, "error": "未找到 .SemanticModel 文件夹"}),
+    };
+    let def_dir = sm_dir.join("definition");
+    if !def_dir.is_dir() {
+        return json!({"success": false, "error": "未找到 definition/ 目录（TMDL 格式）"});
+    }
+    let mut files = Vec::new();
+    collect_with_suffix(&def_dir, ".tmdl", &mut files);
+    files.sort();
+    let mut table_map: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+    let mut relationships: Vec<Value> = Vec::new();
+    let mut tmdl_files: Vec<String> = Vec::new();
+    for f in &files {
+        let rel = rel_string(&def_dir, f);
+        tmdl_files.push(rel.clone());
+        let parsed = parse_tmdl_file(f);
+        if let Some(arr) = parsed["tables_full"].as_array() {
+            for t in arr {
+                let name = t["name"].as_str().unwrap_or("").to_string();
+                if name.is_empty() {
+                    continue;
+                }
+                table_map.entry(name.clone()).or_insert_with(|| {
+                    json!({"name": name, "file": rel, "columns": [], "measures": []})
+                });
+            }
+        }
+        if let Some(arr) = parsed["columns"].as_array() {
+            for c in arr {
+                let tname = c["table"].as_str().unwrap_or("");
+                let cname = c["name"].as_str().unwrap_or("");
+                if cname.is_empty() {
+                    continue;
+                }
+                if let Some(entry) = table_map.get_mut(tname) {
+                    if let Some(cols) = entry["columns"].as_array_mut() {
+                        if !cols.iter().any(|x| x.as_str() == Some(cname)) {
+                            cols.push(json!(cname));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(arr) = parsed["measures"].as_array() {
+            for m in arr {
+                let tname = m["table"].as_str().unwrap_or("");
+                let mname = m["name"].as_str().unwrap_or("");
+                if mname.is_empty() {
+                    continue;
+                }
+                if let Some(entry) = table_map.get_mut(tname) {
+                    if let Some(ms) = entry["measures"].as_array_mut() {
+                        if !ms.iter().any(|x| x.as_str() == Some(mname)) {
+                            ms.push(json!(mname));
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(arr) = parsed["relationships"].as_array() {
+            relationships.extend(arr.iter().cloned());
+        }
+    }
+    let tables: Vec<Value> = table_map
+        .into_values()
+        .map(|mut t| {
+            let cc = t["columns"].as_array().map(|a| a.len()).unwrap_or(0);
+            let mc = t["measures"].as_array().map(|a| a.len()).unwrap_or(0);
+            t["columnCount"] = json!(cc);
+            t["measureCount"] = json!(mc);
+            t
+        })
+        .collect();
+    let columns_total: usize = tables
+        .iter()
+        .map(|t| t["columnCount"].as_u64().unwrap_or(0) as usize)
+        .sum();
+    let measures_total: usize = tables
+        .iter()
+        .map(|t| t["measureCount"].as_u64().unwrap_or(0) as usize)
+        .sum();
+    let pages_raw = list_report_pages(path_str);
+    let pages: Vec<Value> = pages_raw["pages"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| {
+            json!({
+                "name": p["name"],
+                "displayName": p["displayName"],
+                "width": p["width"],
+                "height": p["height"],
+                "visualCount": p["visual_count"],
+                "hidden": p["is_hidden"],
+                "pageType": p["page_type"],
+            })
+        })
+        .collect();
+    let name = root
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_string();
+    let summary = format!(
+        "PBIP 项目「{}」：{} 张表，{} 个度量值，{} 个列，{} 个关系，{} 个报表页面，{} 个 TMDL 文件",
+        name,
+        tables.len(),
+        measures_total,
+        columns_total,
+        relationships.len(),
+        pages.len(),
+        tmdl_files.len()
+    );
+    json!({
+        "success": true,
+        "root": root.to_string_lossy(),
+        "name": name,
+        "summary": summary,
+        "tables": tables,
+        "relationships": relationships,
+        "pages": pages,
+        "tmdlFiles": tmdl_files,
+        "hint": "度量值表达式请用 pbip_read_measure；TMDL 原文用 pbip_read_tmdl；页面视觉对象用 pbip_get_page_layout。",
     })
 }
 
@@ -1074,6 +1282,41 @@ pub fn update_measure(
     json!({"success": true, "msg": format!("已更新度量值 {}", final_name)})
 }
 
+/// 读取单个度量值的完整定义（表达式 + 属性），供 AI 精确查看而不必读整份 TMDL。
+pub fn get_measure(path_str: &str, table: &str, name: &str) -> Value {
+    let root = Path::new(path_str);
+    let (_, rel, lines) = match tmdl_file_for(root, table) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let (s, e) = match find_measure_range(&lines, name) {
+        Some(v) => v,
+        None => {
+            return json!({"success": false, "error": format!("未找到度量值 {}（表 {}）", name, table)})
+        }
+    };
+    let (n, expr, props) = measure_parts(&lines, s, e);
+    let get = |k: &str| {
+        props
+            .get(k)
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .unwrap_or_default()
+    };
+    json!({
+        "success": true,
+        "table": table,
+        "name": n,
+        "expression": expr,
+        "expressionChars": expr.chars().count(),
+        "formatString": get("formatstring"),
+        "displayFolder": get("displayfolder"),
+        "description": get("description"),
+        "isHidden": truthy(&get("ishidden")),
+        "file": rel,
+    })
+}
+
 fn all_measures(root: &Path) -> Vec<(String, String, String)> {
     let mut out = Vec::new();
     let sm = match find_subdir_suffix(root, ".SemanticModel") {
@@ -1117,6 +1360,64 @@ fn all_measures(root: &Path) -> Vec<(String, String, String)> {
     out
 }
 
+/// 去掉 DAX 字符串字面量（"..."，"" 为转义）与注释（//、/* */），
+/// 避免把字面量里的 [..] 片段误判成列引用。
+fn strip_dax_literals(expr: &str) -> String {
+    let chars: Vec<char> = expr.chars().collect();
+    let mut out = String::with_capacity(expr.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' {
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == '"' {
+                    if i + 1 < chars.len() && chars[i + 1] == '"' {
+                        i += 2;
+                        continue;
+                    }
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            out.push(' ');
+        } else if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            out.push(' ');
+        } else if c == '/' && i + 1 < chars.len() && chars[i + 1] == '*' {
+            i += 2;
+            while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                i += 1;
+            }
+            i = (i + 2).min(chars.len());
+            out.push(' ');
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// 当前表 TMDL 中声明的列名（小写），用于解析无限定符的 [列] 引用。
+fn table_column_names(lines: &[String]) -> HashSet<String> {
+    let mut set = HashSet::new();
+    for line in lines {
+        let t = line.trim_start();
+        if let Some(rest) = t.strip_prefix("column ") {
+            let name_part = rest.split('=').next().unwrap_or(rest).trim();
+            let name = name_part.trim_matches('\'').trim();
+            if !name.is_empty() {
+                set.insert(name.to_ascii_lowercase());
+            }
+        }
+    }
+    set
+}
+
 pub fn get_measure_lineage(
     path_str: &str,
     table: &str,
@@ -1133,29 +1434,44 @@ pub fn get_measure_lineage(
         None => return json!({"success": false, "msg": format!("未找到度量值 {}", measure)}),
     };
     let (_, expr, _) = measure_parts(&lines, s, e);
+    let cleaned = strip_dax_literals(&expr);
+    let own_cols = table_column_names(&lines);
     let all = all_measures(root);
     let known: HashSet<String> = all.iter().map(|(_, n, _)| n.to_ascii_lowercase()).collect();
     let re = Regex::new(r"(?:'([^']+)'|([A-Za-z_][\w \u{4e00}-\u{9fff}]*))?\[([^\]]+)\]").unwrap();
     let mut depends_measures = Vec::new();
     let mut depends_columns = Vec::new();
+    let mut unresolved = Vec::new();
     let mut seen_m = HashSet::new();
     let mut seen_c = HashSet::new();
-    for cap in re.captures_iter(&expr) {
+    let mut seen_u = HashSet::new();
+    for cap in re.captures_iter(&cleaned) {
         let ref_table = cap
             .get(1)
             .or_else(|| cap.get(2))
             .map(|m| m.as_str().trim())
             .unwrap_or("");
         let token = cap.get(3).unwrap().as_str().trim();
-        if known.contains(&token.to_ascii_lowercase()) {
-            if seen_m.insert(token.to_ascii_lowercase()) {
+        if token.is_empty() {
+            continue;
+        }
+        let lower = token.to_ascii_lowercase();
+        if known.contains(&lower) {
+            if seen_m.insert(lower) {
                 depends_measures.push(token.to_string());
             }
-        } else if include_columns {
-            let key = format!("{}.{}", ref_table, token);
-            if seen_c.insert(key.to_lowercase()) {
+        } else if ref_table.is_empty() && own_cols.contains(&lower) {
+            // 无限定符且是当前表的列
+            if include_columns && seen_c.insert(format!("{}.{}", table, token).to_lowercase()) {
+                depends_columns.push(json!({"table": table, "column": token}));
+            }
+        } else if !ref_table.is_empty() {
+            if include_columns && seen_c.insert(format!("{}.{}", ref_table, token).to_lowercase()) {
                 depends_columns.push(json!({"table": ref_table, "column": token}));
             }
+        } else if seen_u.insert(lower) {
+            // 既不是已知度量值，也不是当前表的列：离线模型中可能已缺失/被改名
+            unresolved.push(token.to_string());
         }
     }
     let mut used_by = Vec::new();
@@ -1164,7 +1480,8 @@ pub fn get_measure_lineage(
         if n.eq_ignore_ascii_case(measure) {
             continue;
         }
-        if re.captures_iter(e).any(|c| {
+        let other = strip_dax_literals(e);
+        if re.captures_iter(&other).any(|c| {
             c.get(3)
                 .unwrap()
                 .as_str()
@@ -1176,7 +1493,9 @@ pub fn get_measure_lineage(
     }
     json!({"success": true, "table": table, "measure": measure,
            "dependsOnMeasures": depends_measures, "dependsOnColumns": depends_columns,
-           "usedBy": used_by, "note": "基于 TMDL 静态引用扫描，非 TOM 实时血缘"})
+           "unresolvedRefs": unresolved,
+           "usedBy": used_by,
+           "note": "基于 TMDL 静态引用扫描，非 TOM 实时血缘；unresolvedRefs 为未匹配到度量值或当前表列的引用（如 ADDCOLUMNS 扩展列 @y 或已缺失对象）"})
 }
 
 fn report_definition(root: &Path) -> Option<PathBuf> {
@@ -1365,6 +1684,158 @@ pub fn list_page_visuals(path_str: &str, page_name: &str) -> Value {
             .cmp(b["name"].as_str().unwrap_or(""))
     });
     json!({"success": true, "visuals": visuals})
+}
+
+/// 把页面 id 或显示名（如「第 1 页」）解析为页面 id。
+pub fn resolve_page_name(path_str: &str, page: &str) -> Option<String> {
+    let key = page.trim();
+    if key.is_empty() {
+        return None;
+    }
+    let pages = list_report_pages(path_str);
+    let arr = pages["pages"].as_array()?;
+    for p in arr {
+        if p["name"].as_str() == Some(key) {
+            return Some(key.to_string());
+        }
+    }
+    for p in arr {
+        if p["displayName"]
+            .as_str()
+            .map(|d| d.eq_ignore_ascii_case(key))
+            .unwrap_or(false)
+        {
+            return p["name"].as_str().map(|s| s.to_string());
+        }
+    }
+    None
+}
+
+fn visual_field_ref(field: &Value) -> Option<Value> {
+    if let Some(col) = field.get("Column") {
+        let table = col
+            .pointer("/Expression/SourceRef/Entity")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let prop = col.get("Property").and_then(|v| v.as_str()).unwrap_or("");
+        if !prop.is_empty() {
+            return Some(json!({
+                "kind": "column", "table": table, "name": prop,
+                "ref": format!("{}[{}]", table, prop),
+            }));
+        }
+    }
+    if let Some(m) = field.get("Measure") {
+        let table = m
+            .pointer("/Expression/SourceRef/Entity")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let prop = m.get("Property").and_then(|v| v.as_str()).unwrap_or("");
+        if !prop.is_empty() {
+            return Some(json!({
+                "kind": "measure", "table": table, "name": prop,
+                "ref": format!("{}[{}]", table, prop),
+            }));
+        }
+    }
+    if let Some(agg) = field.get("Aggregation") {
+        if let Some(inner) = agg.get("Expression") {
+            if let Some(mut r) = visual_field_ref(inner) {
+                r["kind"] = json!("aggregation");
+                return Some(r);
+            }
+        }
+    }
+    if let Some(h) = field.get("HierarchyLevel") {
+        let table = h
+            .pointer("/Expression/Hierarchy/Expression/SourceRef/Entity")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let hname = h
+            .pointer("/Expression/Hierarchy/Property")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let level = h.get("Level").and_then(|v| v.as_str()).unwrap_or("");
+        if !hname.is_empty() {
+            return Some(json!({
+                "kind": "hierarchyLevel", "table": table, "name": hname, "level": level,
+                "ref": format!("{}[{}].[{}]", table, hname, level),
+            }));
+        }
+    }
+    None
+}
+
+/// 读取某个视觉对象在 visual.json 里绑定的字段（按数据角色分组）。
+pub fn get_visual_bindings(path_str: &str, page: &str, visual: &str) -> Value {
+    let root = Path::new(path_str);
+    let def = match report_definition(root) {
+        Some(d) => d,
+        None => return json!({"success": false, "error": "未找到 .Report 文件夹或 definition/ 目录"}),
+    };
+    let page_name = resolve_page_name(path_str, page).unwrap_or_else(|| page.trim().to_string());
+    let vdir = def.join("pages").join(&page_name).join("visuals");
+    let candidates = [
+        vdir.join(visual).join("visual.json"),
+        vdir.join(format!("{visual}.json")),
+        vdir.join(visual),
+    ];
+    let vp = match candidates.iter().find(|p| p.is_file()).cloned() {
+        Some(p) => p,
+        None => {
+            return json!({"success": false, "error": format!("未找到视觉对象 {}（页面 {}）", visual, page_name)})
+        }
+    };
+    let vj: Value = match read_text(&vp).and_then(|s| serde_json::from_str(&s).ok()) {
+        Some(v) => v,
+        None => return json!({"success": false, "error": "无法解析 visual.json"}),
+    };
+    let visual_type = vj
+        .pointer("/visual/visualType")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let title = vj
+        .pointer("/visual/title/text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let mut bindings = Vec::new();
+    if let Some(qs) = vj
+        .pointer("/visual/query/queryState")
+        .and_then(|v| v.as_object())
+    {
+        let mut roles: Vec<&String> = qs.keys().collect();
+        roles.sort();
+        for role in roles {
+            let projs = qs[role]
+                .get("projections")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let mut fields = Vec::new();
+            for p in projs {
+                if let Some(mut f) = p.get("field").and_then(visual_field_ref) {
+                    if let Some(qr) = p.get("queryRef").and_then(|v| v.as_str()) {
+                        f["queryRef"] = json!(qr);
+                    }
+                    fields.push(f);
+                }
+            }
+            if !fields.is_empty() {
+                bindings.push(json!({"role": role, "fields": fields}));
+            }
+        }
+    }
+    json!({
+        "success": true,
+        "page": page_name,
+        "visual": visual,
+        "visualType": visual_type,
+        "title": title,
+        "bindings": bindings,
+        "path": rel_string(&def, &vp),
+    })
 }
 
 pub fn report_info(path_str: &str) -> Value {
@@ -1812,6 +2283,161 @@ mod tests {
         assert_eq!(r["deleted"], 2, "unexpected: {r}");
         let v = parse_tmdl_file(&def.join("Sales.tmdl"));
         assert_eq!(v["measures"].as_array().unwrap().len(), 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn lineage_ignores_string_literals_and_reports_unresolved() {
+        let cleaned = strip_dax_literals(
+            "VAR x = \"a [Fake] \"\"b\"\" [AlsoFake]\" // [Comment]\n& /* [Block] */ [Real]",
+        );
+        assert!(!cleaned.contains("Fake"));
+        assert!(!cleaned.contains("Comment"));
+        assert!(!cleaned.contains("Block"));
+        assert!(cleaned.contains("[Real]"));
+
+        let root = std::env::temp_dir().join(format!(
+            "nexus-lineage-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let def = root.join("Model.SemanticModel").join("definition");
+        fs::create_dir_all(&def).unwrap();
+        fs::write(
+            def.join("Sales.tmdl"),
+            "table 'Sales'\n    column Amount\n        dataType: Double\n    measure Total = SUM ( 'Sales'[Amount] )\n    measure Html = \"[\" & [Total] & \"[Ghost]\" & [Missing]\n",
+        )
+        .unwrap();
+        let p = root.to_str().unwrap();
+        let line = get_measure_lineage(p, "Sales", "Html", true);
+        assert_eq!(line["success"], true, "unexpected: {line}");
+        assert_eq!(line["dependsOnMeasures"], json!(["Total"]));
+        assert_eq!(line["dependsOnColumns"], json!([]));
+        assert_eq!(line["unresolvedRefs"], json!(["Missing"]));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn relationship_parsing_supports_tmdl_dot_syntax() {
+        assert_eq!(
+            parse_rel_col("Sales.Date"),
+            Some(("Sales".to_string(), "Date".to_string()))
+        );
+        assert_eq!(
+            parse_rel_col("'My Table'.'My Column'"),
+            Some(("My Table".to_string(), "My Column".to_string()))
+        );
+        assert_eq!(
+            parse_rel_col("'Sales'[Date]"),
+            Some(("Sales".to_string(), "Date".to_string()))
+        );
+        let dir = std::env::temp_dir().join(format!(
+            "nexus-pbip-rel-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("relationships.tmdl");
+        fs::write(
+            &p,
+            "relationship Relationship\n\tfromColumn: Sales.Date\n\ttoColumn: DateTable.Date\n",
+        )
+        .unwrap();
+        let v = parse_tmdl_file(&p);
+        let rels = v["relationships"].as_array().unwrap();
+        assert_eq!(rels.len(), 1, "unexpected: {v}");
+        assert_eq!(rels[0]["fromTable"], "Sales");
+        assert_eq!(rels[0]["fromColumn"], "Date");
+        assert_eq!(rels[0]["toTable"], "DateTable");
+        assert_eq!(rels[0]["toColumn"], "Date");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scan_summary_is_compact_and_lists_pages() {
+        let root = std::env::temp_dir().join(format!(
+            "nexus-pbip-summary-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let def = root.join("Demo.SemanticModel").join("definition");
+        fs::create_dir_all(def.join("tables")).unwrap();
+        fs::write(
+            def.join("tables").join("Sales.tmdl"),
+            "table 'Sales'\n    measure Total = SUM(Sales[Amount])\n        formatString: \"0.00\"\n    column Amount\n        dataType: Double\n",
+        )
+        .unwrap();
+        fs::write(
+            def.join("relationships.tmdl"),
+            "relationship Relationship\n\tfromColumn: Sales.Date\n\ttoColumn: DateTable.Date\n",
+        )
+        .unwrap();
+        let rdef = root.join("Demo.Report").join("definition");
+        fs::create_dir_all(rdef.join("pages").join("p1")).unwrap();
+        fs::write(rdef.join("report.json"), "{}").unwrap();
+        fs::write(
+            rdef.join("pages").join("pages.json"),
+            r#"{"pageOrder":["p1"],"activePageName":"p1"}"#,
+        )
+        .unwrap();
+        fs::write(
+            rdef.join("pages").join("p1").join("page.json"),
+            r#"{"name":"p1","displayName":"首页","width":1920,"height":1080}"#,
+        )
+        .unwrap();
+        let p = root.to_str().unwrap();
+        let s = scan_pbip_summary(p);
+        assert_eq!(s["success"], true, "unexpected: {s}");
+        assert_eq!(s["tables"][0]["name"], "Sales");
+        assert_eq!(s["tables"][0]["columnCount"], 1);
+        assert_eq!(s["tables"][0]["measureCount"], 1);
+        assert_eq!(s["tables"][0]["measures"][0], "Total");
+        assert_eq!(s["tables"][0]["columns"][0], "Amount");
+        assert_eq!(s["relationships"].as_array().unwrap().len(), 1);
+        assert_eq!(s["pages"][0]["displayName"], "首页");
+        assert_eq!(s["tmdlFiles"].as_array().unwrap().len(), 2);
+        assert!(!serde_json::to_string(&s).unwrap().contains("SUM(Sales"));
+        let m = get_measure(p, "Sales", "Total");
+        assert_eq!(m["success"], true, "unexpected: {m}");
+        assert_eq!(m["expression"], "SUM(Sales[Amount])");
+        assert_eq!(m["formatString"], "0.00");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn visual_bindings_and_page_resolution() {
+        let root = std::env::temp_dir().join(format!(
+            "nexus-pbip-bind-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let rdef = root.join("Demo.Report").join("definition");
+        let vdir = rdef
+            .join("pages")
+            .join("p1")
+            .join("visuals")
+            .join("v1");
+        fs::create_dir_all(&vdir).unwrap();
+        fs::write(rdef.join("report.json"), "{}").unwrap();
+        fs::write(
+            rdef.join("pages").join("pages.json"),
+            r#"{"pageOrder":["p1"],"activePageName":"p1"}"#,
+        )
+        .unwrap();
+        fs::write(
+            rdef.join("pages").join("p1").join("page.json"),
+            r#"{"name":"p1","displayName":"首页","width":1920,"height":1080}"#,
+        )
+        .unwrap();
+        fs::write(
+            vdir.join("visual.json"),
+            r#"{"name":"v1","visual":{"visualType":"tableEx","query":{"queryState":{"Values":{"projections":[{"field":{"Column":{"Expression":{"SourceRef":{"Entity":"Sales"}},"Property":"Region"}},"queryRef":"Sales.Region"}]}}}}}"#,
+        )
+        .unwrap();
+        let p = root.to_str().unwrap();
+        assert_eq!(resolve_page_name(p, "首页").as_deref(), Some("p1"));
+        assert_eq!(resolve_page_name(p, "p1").as_deref(), Some("p1"));
+        let b = get_visual_bindings(p, "首页", "v1");
+        assert_eq!(b["success"], true, "unexpected: {b}");
+        assert_eq!(b["visualType"], "tableEx");
+        assert_eq!(b["bindings"][0]["role"], "Values");
+        assert_eq!(b["bindings"][0]["fields"][0]["ref"], "Sales[Region]");
         let _ = fs::remove_dir_all(&root);
     }
 }
