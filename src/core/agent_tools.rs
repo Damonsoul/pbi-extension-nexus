@@ -29,15 +29,6 @@ pub fn definitions() -> Vec<Value> {
             }),
         ),
         tool(
-            "pbip_scan",
-            "扫描 PBIP 项目目录结构",
-            json!({
-                "type":"object",
-                "properties":{"path":{"type":"string","description":"PBIP 项目目录"}},
-                "required":["path"]
-            }),
-        ),
-        tool(
             "agnes_chat",
             "调用 Agnes AI 文本模型",
             json!({
@@ -614,6 +605,7 @@ pub fn definitions() -> Vec<Value> {
         ),
     ];
     tools.append(&mut html_tools);
+    tools.append(&mut pbip_tools());
     tools
 }
 
@@ -626,6 +618,167 @@ fn tool(name: &str, desc: &str, params: Value) -> Value {
             "parameters": params,
         }
     })
+}
+
+/// PBIP 离线项目工具：配置了 pbip_path 时自动提供给模型，无需在权限面板勾选。
+fn pbip_tools() -> Vec<Value> {
+    let path_prop = json!({"type":"string","description":"PBIP 项目目录（可选，默认使用配置的 PBIP 路径）"});
+    let schema = |extra: Value, required: &[&str]| -> Value {
+        let mut props = match extra {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        props.insert("path".into(), path_prop.clone());
+        let mut obj = Map::new();
+        obj.insert("type".into(), json!("object"));
+        obj.insert("properties".into(), Value::Object(props));
+        obj.insert("required".into(), json!(required));
+        Value::Object(obj)
+    };
+    vec![
+        tool(
+            "pbip_scan",
+            "扫描 PBIP 项目概览：表、列、度量值名称、关系、报表页面、TMDL 文件（不含度量值表达式）",
+            schema(json!({}), &[]),
+        ),
+        tool(
+            "pbip_list_files",
+            "列出 PBIP 语义模型 definition 下的全部 TMDL 文件（相对路径）",
+            schema(json!({}), &[]),
+        ),
+        tool(
+            "pbip_read_tmdl",
+            "分段读取 PBIP 的 TMDL 文件原文（按字符分页，默认每次 8000 字符）",
+            schema(
+                json!({
+                    "relative": {"type":"string","description":"相对 definition/ 的 TMDL 路径，如 tables/Sales.tmdl（见 pbip_list_files）"},
+                    "offset": {"type":"integer","description":"起始字符偏移，默认 0"},
+                    "max_chars": {"type":"integer","description":"本次最多返回字符数，默认 8000"}
+                }),
+                &["relative"],
+            ),
+        ),
+        tool(
+            "pbip_read_measure",
+            "读取 PBIP 离线模型中单个度量值的 DAX 表达式与属性",
+            schema(
+                json!({
+                    "table": {"type":"string","description":"表名"},
+                    "name": {"type":"string","description":"度量值名称"}
+                }),
+                &["table", "name"],
+            ),
+        ),
+        tool(
+            "pbip_measure_lineage",
+            "查看 PBIP 离线模型中度量值的依赖关系（血缘）",
+            schema(
+                json!({
+                    "table": {"type":"string","description":"表名"},
+                    "measure": {"type":"string","description":"度量值名称"},
+                    "include_columns": {"type":"boolean","description":"是否包含列级依赖，默认 false"},
+                    "mermaid": {"type":"boolean","description":"返回 Mermaid 图（默认 false 返回依赖清单）"},
+                    "depth": {"type":"integer","description":"mermaid 模式下的深度，默认 2"},
+                    "direction": {"type":"string","description":"mermaid 模式方向：down/up/both，默认 both"}
+                }),
+                &["table", "measure"],
+            ),
+        ),
+        tool(
+            "pbip_list_pages",
+            "列出 PBIP 报表的页面（页面 id、显示名、尺寸、视觉对象数量）",
+            schema(json!({}), &[]),
+        ),
+        tool(
+            "pbip_get_page_layout",
+            "查看 PBIP 报表某页的页面信息与全部视觉对象的位置/类型/尺寸",
+            schema(
+                json!({
+                    "page": {"type":"string","description":"页面 id 或显示名（如「第 1 页」）"}
+                }),
+                &["page"],
+            ),
+        ),
+        tool(
+            "pbip_get_visual_bindings",
+            "查看 PBIP 报表某视觉对象绑定的字段与数据角色",
+            schema(
+                json!({
+                    "page": {"type":"string","description":"页面 id 或显示名"},
+                    "visual": {"type":"string","description":"视觉对象名称/id（见 pbip_get_page_layout）"}
+                }),
+                &["page", "visual"],
+            ),
+        ),
+        tool(
+            "pbip_write_tmdl",
+            "整文件写入 PBIP 的 TMDL 文件（覆盖写入，执行前会请求用户审批）",
+            schema(
+                json!({
+                    "relative": {"type":"string","description":"相对 definition/ 的 TMDL 路径"},
+                    "content": {"type":"string","description":"完整的 TMDL 文件内容"}
+                }),
+                &["relative", "content"],
+            ),
+        ),
+        tool(
+            "pbip_measure_add",
+            "在 PBIP 离线模型中新增度量值（写入 TMDL；同名且 force_update=true 时覆盖）",
+            schema(
+                json!({
+                    "table": {"type":"string","description":"写入哪张表"},
+                    "name": {"type":"string","description":"度量值名称"},
+                    "expression": {"type":"string","description":"DAX 表达式"},
+                    "description": {"type":"string","description":"说明（可选）"},
+                    "display_folder": {"type":"string","description":"显示文件夹（可选）"},
+                    "format_string": {"type":"string","description":"格式字符串（可选）"},
+                    "is_hidden": {"type":"boolean","description":"是否隐藏（可选）"},
+                    "force_update": {"type":"boolean","description":"同名时是否覆盖，默认 false"}
+                }),
+                &["table", "name", "expression"],
+            ),
+        ),
+        tool(
+            "pbip_measure_update",
+            "修改 PBIP 离线模型中已有度量值的表达式/名称/属性（写入 TMDL）",
+            schema(
+                json!({
+                    "table": {"type":"string","description":"度量值所在表"},
+                    "name": {"type":"string","description":"原度量值名称"},
+                    "new_name": {"type":"string","description":"新名称（可选，留空保持不变）"},
+                    "expression": {"type":"string","description":"新 DAX 表达式（可选，留空保持不变）"},
+                    "description": {"type":"string","description":"新说明（可选）"},
+                    "display_folder": {"type":"string","description":"新显示文件夹（可选）"},
+                    "format_string": {"type":"string","description":"新格式字符串（可选）"}
+                }),
+                &["table", "name"],
+            ),
+        ),
+        tool(
+            "pbip_measure_delete",
+            "删除 PBIP 离线模型中的度量值（执行前会请求用户审批）",
+            schema(
+                json!({
+                    "table": {"type":"string","description":"度量值所在表"},
+                    "name": {"type":"string","description":"度量值名称"}
+                }),
+                &["table", "name"],
+            ),
+        ),
+        tool(
+            "pbip_apply_theme",
+            "为 PBIP 报表应用 Power BI 主题（写入 report.json 与主题文件，执行前会请求用户审批）",
+            schema(
+                json!({
+                    "theme_json": {"type":"string","description":"主题 JSON（字符串或对象），包含 name/dataColors 等 Power BI 主题属性"},
+                    "theme_name": {"type":"string","description":"主题名称（可选）"},
+                    "file_name": {"type":"string","description":"主题文件名（可选，如 MyTheme.json）"},
+                    "apply_report_settings": {"type":"boolean","description":"是否同时更新报告设置，默认 true"}
+                }),
+                &[],
+            ),
+        ),
+    ]
 }
 
 /// 读取用户允许的工具名；为空表示不启用工具。
@@ -650,33 +803,36 @@ pub fn selected(cfg: &Map<String, Value>) -> Vec<Value> {
         "search_model",
         "save_report",
     ];
+    // 配置了 PBIP 项目目录时，PBIP 离线工具自动提供给模型，无需在权限面板逐个勾选。
+    let pbip_on = !cfgmod::get_str(cfg, "pbip_path").trim().is_empty();
+    let picked = |name: &str| {
+        implicit.contains(&name)
+            || (pbip_on && name.starts_with("pbip_"))
+            || allowed.iter().any(|a| a == name)
+    };
+    let name_of = |t: &Value| -> String {
+        t.get("function")
+            .and_then(|f| f.get("name"))
+            .and_then(|n| n.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
     if !allowed.is_empty() {
-        // 用户在设置中显式选择了工具时，只暴露所选工具；模型读取工具始终可用。
+        // 用户在设置中显式选择了工具时，只暴露所选工具；模型读取工具与 PBIP 工具组始终可用。
         return definitions()
             .into_iter()
-            .filter(|t| {
-                let name = t
-                    .get("function")
-                    .and_then(|f| f.get("name"))
-                    .and_then(|n| n.as_str())
-                    .unwrap_or("");
-                implicit.contains(&name) || allowed.iter().any(|a| a == name)
-            })
+            .filter(|t| picked(&name_of(t)))
             .collect();
     }
     definitions()
         .into_iter()
         .filter(|t| {
-            let name = t
-                .get("function")
-                .and_then(|f| f.get("name"))
-                .and_then(|n| n.as_str())
-                .unwrap_or("");
+            let name = name_of(t);
             // 可选 HTML 图表组未勾选时完全不注册；其余工具在 empty allowed 时全部可用。
             if name.starts_with("add_html_") || name == "list_html_themes" {
                 return false;
             }
-            implicit.contains(&name) || allowed.iter().any(|a| a == name)
+            picked(&name)
         })
         .collect()
 }
@@ -785,9 +941,15 @@ async fn model_lookup(
 /// Target identity for approval grants: a grant for model A must not
 /// auto-allow the same tool/args on model B.
 pub fn approval_target(state: &AppState) -> String {
-    pbi_conn(state)
-        .map(|(port, catalog)| format!("{port}:{catalog}"))
-        .unwrap_or_default()
+    if let Ok((port, catalog)) = pbi_conn(state) {
+        return format!("{port}:{catalog}");
+    }
+    // 未连接 Power BI 时，PBIP 离线写操作按项目目录区分审批授权。
+    let pbip_path = cfgmod::get_str(&crate::core::config::load_config(), "pbip_path");
+    if !pbip_path.trim().is_empty() {
+        return format!("pbip:{pbip_path}");
+    }
+    String::new()
 }
 
 fn pbi_conn(state: &AppState) -> Result<(u16, String), String> {
@@ -854,6 +1016,32 @@ fn arg_str(args: &Map<String, Value>, key: &str) -> String {
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string()
+}
+
+fn arg_bool(args: &Map<String, Value>, key: &str, default: bool) -> bool {
+    args.get(key).and_then(|v| v.as_bool()).unwrap_or(default)
+}
+
+fn arg_usize(args: &Map<String, Value>, key: &str, default: usize) -> usize {
+    args.get(key)
+        .and_then(|v| v.as_u64())
+        .map(|v| v as usize)
+        .unwrap_or(default)
+}
+
+/// PBIP 工具的目标目录：显式 path 参数优先，否则取配置中的 pbip_path。
+fn pbip_target(cfg: &Map<String, Value>, args: &Map<String, Value>) -> Result<String, String> {
+    let p = arg_str(args, "path");
+    let target = if p.trim().is_empty() {
+        cfgmod::get_str(cfg, "pbip_path")
+    } else {
+        p
+    };
+    if target.trim().is_empty() {
+        Err("未配置 PBIP 路径：请先在设置中指定 PBIP 项目目录，或在参数 path 中传入项目目录。".to_string())
+    } else {
+        Ok(target)
+    }
 }
 
 /// Python `Repository.get_package_code` 的 Rust 等价：mode=auto 先本地后在线，
@@ -969,13 +1157,205 @@ pub async fn run(
             ))
         }
         "pbip_scan" => {
-            let path = arg_str(args, "path");
-            let target = if path.is_empty() {
-                cfgmod::get_str(cfg, "pbip_path")
+            let target = pbip_target(cfg, args)?;
+            Ok(compact(&pbip::scan_pbip_summary(&target)))
+        }
+        "pbip_list_files" => {
+            let target = pbip_target(cfg, args)?;
+            Ok(compact(&pbip::list_tmdl_files(&target)))
+        }
+        "pbip_read_tmdl" => {
+            let target = pbip_target(cfg, args)?;
+            let relative = arg_str(args, "relative");
+            if relative.trim().is_empty() {
+                return Ok(compact(&json!({"success": false, "error": "缺少参数 relative，请先调用 pbip_list_files 查看文件列表"})));
+            }
+            let r = pbip::read_tmdl_file(&target, &relative);
+            if r["success"].as_bool() != Some(true) {
+                return Ok(compact(&r));
+            }
+            let content = r["content"].as_str().unwrap_or("");
+            let total = content.chars().count();
+            let offset = arg_usize(args, "offset", 0).min(total);
+            let max_chars = arg_usize(args, "max_chars", 8000).clamp(500, 40000);
+            let slice: String = content.chars().skip(offset).take(max_chars).collect();
+            let end = offset + slice.chars().count();
+            let truncated = end < total;
+            let mut out = json!({
+                "success": true,
+                "path": relative,
+                "content": slice,
+                "offset": offset,
+                "totalChars": total,
+                "truncated": truncated,
+                "nextOffset": if truncated { json!(end) } else { Value::Null },
+            });
+            if truncated {
+                out["hint"] = json!(format!(
+                    "内容未读完：已返回第 {}-{} 个字符（共 {} 字符），可用 offset={} 继续读取。",
+                    offset + 1,
+                    end,
+                    total,
+                    end
+                ));
+            }
+            Ok(compact(&out))
+        }
+        "pbip_read_measure" => {
+            let target = pbip_target(cfg, args)?;
+            let table = arg_str(args, "table");
+            let name = arg_str(args, "name");
+            Ok(compact(&pbip::get_measure(&target, &table, &name)))
+        }
+        "pbip_measure_lineage" => {
+            let target = pbip_target(cfg, args)?;
+            let table = arg_str(args, "table");
+            let measure = arg_str(args, "measure");
+            let include_columns = arg_bool(args, "include_columns", false);
+            if arg_bool(args, "mermaid", false) {
+                let depth = arg_usize(args, "depth", 2).clamp(1, 6);
+                let dir = arg_str(args, "direction");
+                let dir = if dir.trim().is_empty() {
+                    "both".to_string()
+                } else {
+                    dir
+                };
+                Ok(compact(&pbip::measure_lineage_mermaid(
+                    &target,
+                    &measure,
+                    depth,
+                    &dir,
+                    include_columns,
+                )))
             } else {
-                path
+                Ok(compact(&pbip::get_measure_lineage(
+                    &target,
+                    &table,
+                    &measure,
+                    include_columns,
+                )))
+            }
+        }
+        "pbip_list_pages" => {
+            let target = pbip_target(cfg, args)?;
+            Ok(compact(&pbip::list_report_pages(&target)))
+        }
+        "pbip_get_page_layout" => {
+            let target = pbip_target(cfg, args)?;
+            let page = arg_str(args, "page");
+            if page.trim().is_empty() {
+                return Ok(compact(&json!({"success": false, "error": "缺少参数 page，请先调用 pbip_list_pages 查看页面"})));
+            }
+            let resolved = match pbip::resolve_page_name(&target, &page) {
+                Some(r) => r,
+                None => {
+                    return Ok(compact(&json!({
+                        "success": false,
+                        "error": format!("未找到页面 {page}，请用 pbip_list_pages 查看页面 id 与显示名")
+                    })))
+                }
             };
-            Ok(compact(&pbip::scan_pbip_project(&target)))
+            let pages = pbip::list_report_pages(&target);
+            let info = pages["pages"]
+                .as_array()
+                .and_then(|a| {
+                    a.iter()
+                        .find(|p| p["name"].as_str() == Some(resolved.as_str()))
+                })
+                .cloned()
+                .unwrap_or(json!({}));
+            let visuals = pbip::list_page_visuals(&target, &resolved);
+            if visuals["success"].as_bool() != Some(true) {
+                return Ok(compact(&visuals));
+            }
+            Ok(compact(&json!({
+                "success": true,
+                "page": info,
+                "visuals": visuals["visuals"],
+            })))
+        }
+        "pbip_get_visual_bindings" => {
+            let target = pbip_target(cfg, args)?;
+            let page = arg_str(args, "page");
+            let visual = arg_str(args, "visual");
+            Ok(compact(&pbip::get_visual_bindings(&target, &page, &visual)))
+        }
+        "pbip_write_tmdl" => {
+            let target = pbip_target(cfg, args)?;
+            let relative = arg_str(args, "relative");
+            let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("");
+            if relative.trim().is_empty() {
+                return Ok(compact(&json!({"success": false, "error": "缺少参数 relative"})));
+            }
+            Ok(compact(&pbip::write_tmdl_file(&target, &relative, content)))
+        }
+        "pbip_measure_add" => {
+            let target = pbip_target(cfg, args)?;
+            let table = arg_str(args, "table");
+            let name = arg_str(args, "name");
+            let expr = arg_str(args, "expression");
+            let desc = arg_str(args, "description");
+            let folder = arg_str(args, "display_folder");
+            let fmt = arg_str(args, "format_string");
+            let is_hidden = args.get("is_hidden").and_then(|v| v.as_bool());
+            let force = arg_bool(args, "force_update", false);
+            Ok(compact(&pbip::add_measure(
+                &target,
+                &table,
+                &name,
+                &expr,
+                opt(&desc),
+                opt(&folder),
+                opt(&fmt),
+                is_hidden,
+                force,
+            )))
+        }
+        "pbip_measure_update" => {
+            let target = pbip_target(cfg, args)?;
+            let table = arg_str(args, "table");
+            let name = arg_str(args, "name");
+            let new_name = arg_str(args, "new_name");
+            let expr = arg_str(args, "expression");
+            let desc = arg_str(args, "description");
+            let fmt = arg_str(args, "format_string");
+            let folder = arg_str(args, "display_folder");
+            Ok(compact(&pbip::update_measure(
+                &target,
+                &table,
+                "measure",
+                &name,
+                &new_name,
+                &expr,
+                opt(&desc),
+                opt(&fmt),
+                opt(&folder),
+            )))
+        }
+        "pbip_measure_delete" => {
+            let target = pbip_target(cfg, args)?;
+            let table = arg_str(args, "table");
+            let name = arg_str(args, "name");
+            Ok(compact(&pbip::delete_measure(&target, &table, &name)))
+        }
+        "pbip_apply_theme" => {
+            let target = pbip_target(cfg, args)?;
+            let theme_json = match args.get("theme_json") {
+                Some(Value::String(s)) if !s.trim().is_empty() => Some(s.clone()),
+                Some(v @ Value::Object(_)) => Some(v.to_string()),
+                _ => None,
+            };
+            let theme_name = arg_str(args, "theme_name");
+            let file_name = arg_str(args, "file_name");
+            let apply_settings = arg_bool(args, "apply_report_settings", true);
+            Ok(compact(&pbip::apply_report_theme(
+                &target,
+                theme_json.as_deref(),
+                opt(&theme_name),
+                opt(&file_name),
+                None,
+                apply_settings,
+            )))
         }
         "agnes_chat" => {
             let prompt = arg_str(args, "prompt");
@@ -2016,9 +2396,35 @@ mod tests {
             == Some("get_model_schema")));
         assert_eq!(
             definitions().len(),
-            61,
-            "应迁移 Python ALL_TOOLS + 可选 HTML 工具 + 原内置工具"
+            73,
+            "应迁移 Python ALL_TOOLS + 可选 HTML 工具 + 原内置工具 + PBIP 离线工具"
         );
+    }
+
+    #[test]
+    fn selected_exposes_pbip_tools_only_when_path_configured() {
+        let names = |cfg: &Map<String, Value>| -> Vec<String> {
+            selected(cfg)
+                .iter()
+                .map(|t| {
+                    t["function"]["name"]
+                        .as_str()
+                        .unwrap_or("")
+                        .to_string()
+                })
+                .collect()
+        };
+        let mut cfg = Map::new();
+        cfg.insert("allowed_tools".into(), json!(["web_search"]));
+        assert!(!names(&cfg).iter().any(|n| n.starts_with("pbip_")));
+        cfg.insert("pbip_path".into(), json!("D:/Project/tmp/html示例"));
+        let with_path = names(&cfg);
+        assert!(with_path.iter().any(|n| n == "pbip_scan"));
+        assert!(with_path.iter().any(|n| n == "pbip_get_page_layout"));
+        assert!(with_path.iter().any(|n| n == "web_search"));
+        assert!(with_path.iter().any(|n| n == "get_model_schema"));
+        let pbip_count = with_path.iter().filter(|n| n.starts_with("pbip_")).count();
+        assert_eq!(pbip_count, 13);
     }
 
     #[test]

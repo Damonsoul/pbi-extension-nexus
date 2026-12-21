@@ -154,6 +154,10 @@ pub fn requires_approval(tool_name: &str) -> bool {
             | "delete_local_library_package"
             | "install_library_package"
             | "add_calculated_table"
+            // PBIP 离线写操作：整文件覆盖、删除度量值、改写 report.json 主题。
+            | "pbip_write_tmdl"
+            | "pbip_measure_delete"
+            | "pbip_apply_theme"
     )
 }
 
@@ -534,6 +538,9 @@ mod tests {
             "delete_local_library_package",
             "install_library_package",
             "add_calculated_table",
+            "pbip_write_tmdl",
+            "pbip_measure_delete",
+            "pbip_apply_theme",
         ] {
             assert!(requires_approval(name), "{name} must require approval");
         }
