@@ -218,10 +218,21 @@ pub async fn execute(port: u16, query: &str, catalog: &str, top_n: usize) -> Res
                 "catalog": catalog,
                 "topN": top_n,
             });
-            match crate::core::native_dotnet::call_native(&native_payload) {
+            // call_native 是阻塞 FFI（首次调用还要加载 ADOMD 程序集），放进阻塞线程池，
+            // 避免占住 tokio worker 让其它异步命令排队。
+            let native = tokio::task::spawn_blocking(move || {
+                crate::core::native_dotnet::call_native(&native_payload)
+            })
+            .await
+            .map_err(|e| format!("ADOMD 查询任务异常：{e}"))?;
+            match native {
                 Ok(value) => Ok(value),
                 Err(native_err) => {
-                    if !crate::core::native_dotnet::native_available() {
+                    let native_ok =
+                        tokio::task::spawn_blocking(crate::core::native_dotnet::native_available)
+                            .await
+                            .unwrap_or(false);
+                    if !native_ok {
                         let mut value =
                             execute_via_adomd_powershell(port, query, catalog, top_n).await?;
                         if let Some(obj) = value.as_object_mut() {
@@ -1116,10 +1127,20 @@ pub async fn model_tree_via_adomd(port: u16, catalog: &str) -> Result<Value, Str
             "catalog": catalog,
             "topN": 50_000,
         });
-        let value = match crate::core::native_dotnet::call_native(&native_payload) {
+        // 阻塞 FFI 放到阻塞线程池，三路 join3 各自并行且不占用 tokio worker。
+        let native = tokio::task::spawn_blocking(move || {
+            crate::core::native_dotnet::call_native(&native_payload)
+        })
+        .await
+        .map_err(|e| format!("ADOMD 查询 {label} 任务异常：{e}"))?;
+        let value = match native {
             Ok(value) => value,
             Err(native_err) => {
-                if !crate::core::native_dotnet::native_available() {
+                let native_ok =
+                    tokio::task::spawn_blocking(crate::core::native_dotnet::native_available)
+                        .await
+                        .unwrap_or(false);
+                if !native_ok {
                     execute_via_adomd_powershell(port, statement, catalog, 50_000)
                         .await
                         .map_err(|e| format!("ADOMD 查询 {label} 失败：{e}"))?

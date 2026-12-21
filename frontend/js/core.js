@@ -239,11 +239,19 @@ async function registerPbiExternalTool() {
 }
 
 async function scanPorts(isAutoInit = false) {
+    // 扫描在后台线程执行（不再卡住窗口），这里给刷新按钮一个旋转态并禁用以防重复触发。
+    const scanBtn = document.getElementById('btn-scan-ports');
+    const scanIcon = scanBtn ? scanBtn.querySelector('i') : null;
+    if (scanBtn) scanBtn.disabled = true;
+    if (scanIcon) scanIcon.className = 'spinner-border spinner-border-sm';
     let instances = [];
     try {
         const raw = await appBridge.api.scan_ports();
         instances = Array.isArray(raw) ? raw : ((raw && raw.instances) || []);
-    } catch (e) { instances = []; }
+    } catch (e) { instances = []; } finally {
+        if (scanBtn) scanBtn.disabled = false;
+        if (scanIcon) scanIcon.className = 'bi bi-arrow-clockwise';
+    }
     const s = document.getElementById('port-select');
     s.innerHTML = '';
 
@@ -272,12 +280,13 @@ async function connectPBI() {
     const optionText = selectEl.options[selectEl.selectedIndex].text;
     const pbiName = optionText.replace(/\s*\(\d+\)$/, '').trim();
     const btn = document.getElementById('btn-conn');
-    btn.innerText = '...';
+    const tr = (key) => (window.nexusT ? window.nexusT(key) : key);
+    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>' + tr('Connecting...');
     btn.disabled = true;
     // 下拉框行内提示：检查中 / 已连接 / 失败
     selectEl.classList.remove('is-valid', 'is-invalid');
     const r = await appBridge.api.connect_pbi(p);
-    btn.innerText = 'Connect';
+    btn.innerText = tr('Connect');
     btn.disabled = false;
     if (r.success) {
         selectEl.classList.add('is-valid');
