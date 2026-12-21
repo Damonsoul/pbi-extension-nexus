@@ -3469,6 +3469,37 @@ pub fn mcp_exe_path() -> Result<String, String> {
     Ok(dir.join("nexus-mcp.exe").to_string_lossy().to_string())
 }
 
+/// 生成 MCP 写操作 token（32 位十六进制，基于 UUID v4 随机源）。
+fn new_mcp_token() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}
+
+/// 读取 MCP 写操作 token；尚未生成时自动生成并写入配置（config 键 `mcp_token`）。
+/// 设置页把该值填进各客户端配置片段的 NEXUS_MCP_TOKEN 环境变量，
+/// 与 nexus-mcp.exe 的 authorize_write 校验对应。
+#[tauri::command]
+pub fn mcp_token_get_or_create(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
+    let existing = cfgmod::get_str(&cfg, "mcp_token");
+    if !existing.is_empty() {
+        return Ok(json!({ "token": existing }));
+    }
+    let token = new_mcp_token();
+    cfg.insert("mcp_token".into(), json!(token));
+    cfgmod::save_config(&cfg).map_err(|e| format!("保存配置失败: {e}"))?;
+    Ok(json!({ "token": token }))
+}
+
+/// 重新生成 MCP 写操作 token。旧 token 立即失效，已复制的客户端配置需更新。
+#[tauri::command]
+pub fn mcp_token_regenerate(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
+    let token = new_mcp_token();
+    cfg.insert("mcp_token".into(), json!(token));
+    cfgmod::save_config(&cfg).map_err(|e| format!("保存配置失败: {e}"))?;
+    Ok(json!({ "token": token }))
+}
+
 /* ============================================================
  * 应用内自更新：GitHub Release 检查 / 下载 / 启动安装器
  * 仓库由配置 updater_repo（owner/repo）指定，未配置时只读本地版本。
@@ -4287,5 +4318,14 @@ abc123  other.exe
     fn tool_round_cap_is_raise_above_six() {
         // 修复点：6 轮上限曾把长工具链会话截断在 tool_result 处
         assert!(MAX_TOOL_ROUNDS > 6);
+    }
+
+    #[test]
+    fn mcp_token_is_32_hex_and_unique() {
+        let a = new_mcp_token();
+        let b = new_mcp_token();
+        assert_eq!(a.len(), 32);
+        assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
+        assert_ne!(a, b);
     }
 }

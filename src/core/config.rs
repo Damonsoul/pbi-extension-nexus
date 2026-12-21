@@ -52,6 +52,8 @@ pub fn defaults() -> Config {
     m.insert("volcengine_api_key".into(), json!(""));
     m.insert("extra_body_options".into(), json!({}));
     m.insert("pbip_path".into(), json!(""));
+    // MCP 写操作 token：首次打开 MCP 设置时生成，写入客户端配置的 NEXUS_MCP_TOKEN。
+    m.insert("mcp_token".into(), json!(""));
     m.insert("http_timeout".into(), json!(600));
     m.insert("http_max_retries".into(), json!(2));
     m.insert("auto_compact".into(), json!(true));

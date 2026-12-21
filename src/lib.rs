@@ -371,6 +371,8 @@ pub fn run() {
             commands::chat_attachment_from_path,
             commands::chat_attachment_content,
             commands::mcp_exe_path,
+            commands::mcp_token_get_or_create,
+            commands::mcp_token_regenerate,
             commands::chat_normalize_message,
             // Token 用量
             commands::token_info,

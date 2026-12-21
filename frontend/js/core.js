@@ -1030,20 +1030,97 @@ async function nexusMcpExePath() {
     return '';
 }
 
+async function nexusMcpToken(regenerate) {
+    try {
+        const r = regenerate
+            ? await appBridge.api.mcp_token_regenerate()
+            : await appBridge.api.mcp_token_get_or_create();
+        if (r && typeof r === 'object' && typeof r.token === 'string') return r.token;
+        if (typeof r === 'string') return r;
+    } catch (e) {}
+    return '';
+}
+
+function nexusMcpSnippets(exe, token) {
+    const exePath = exe || 'C:\\Program Files\\Nexus\\nexus-mcp.exe';
+    const tok = token || '<NEXUS_MCP_TOKEN>';
+    const jsonSnippet = JSON.stringify({
+        mcpServers: {
+            nexus: {
+                command: exePath,
+                args: [],
+                env: { NEXUS_MCP_TOKEN: tok }
+            }
+        }
+    }, null, 2);
+    return {
+        desktop: jsonSnippet,
+        code: 'claude mcp add nexus -e NEXUS_MCP_TOKEN=' + tok + ' -- "' + exePath + '"',
+        dsh: jsonSnippet,
+        workbuddy: jsonSnippet
+    };
+}
+
+function nexusApplyMcpSnippets(exe, token) {
+    const snippets = nexusMcpSnippets(exe, token);
+    for (const kind of Object.keys(snippets)) {
+        const el = document.getElementById('nexus-mcp-' + kind);
+        if (el) el.textContent = snippets[kind];
+    }
+}
+
 async function nexusFillMcpPaths() {
-    const exe = await nexusMcpExePath();
+    const [exe, token] = await Promise.all([nexusMcpExePath(), nexusMcpToken(false)]);
     const pathEl = document.getElementById('nexus-mcp-exe-path');
     if (pathEl && exe) pathEl.textContent = exe;
-    if (!exe) return;
-    // Replace the placeholder path in every snippet with the real install path.
-    const placeholderJson = 'C:\\Program Files\\Nexus\\nexus-mcp.exe';
-    const placeholderPlain = 'C:\Program Files\Nexus\nexus-mcp.exe';
-    const exeJson = exe.split(String.fromCharCode(92)).join("\\");
-    for (const id of ['nexus-mcp-desktop', 'nexus-mcp-code', 'nexus-mcp-dsh', 'nexus-mcp-workbuddy']) {
-        const el = document.getElementById(id);
-        if (!el) continue;
-        el.textContent = el.textContent.split(placeholderJson).join(exeJson).split(placeholderPlain).join(exe);
+    const tokenEl = document.getElementById('nexus-mcp-token');
+    if (tokenEl) tokenEl.value = token;
+    nexusApplyMcpSnippets(exe, token);
+}
+
+function nexusMcpToggleToken() {
+    const inp = document.getElementById('nexus-mcp-token');
+    const eye = document.getElementById('nexus-mcp-token-eye');
+    if (!inp) return;
+    const show = inp.type === 'password';
+    inp.type = show ? 'text' : 'password';
+    if (eye) {
+        const icon = eye.querySelector('i');
+        if (icon) icon.className = show ? 'bi bi-eye-slash' : 'bi bi-eye';
+        eye.title = window.nexusT ? window.nexusT(show ? 'Hide token' : 'Show token') : (show ? 'Hide token' : 'Show token');
     }
+}
+
+async function nexusMcpCopyToken() {
+    const inp = document.getElementById('nexus-mcp-token');
+    const token = inp ? inp.value : '';
+    const tr = (k) => (window.nexusT ? window.nexusT(k) : k);
+    if (!token) { toast(tr('MCP token unavailable')); return; }
+    try {
+        await navigator.clipboard.writeText(token);
+        toast(tr('MCP token copied'));
+    } catch (e) {
+        const prev = inp.type;
+        inp.type = 'text';
+        inp.select();
+        try { document.execCommand('copy'); toast(tr('MCP token copied')); } catch (_) {}
+        inp.type = prev;
+    }
+}
+
+async function nexusMcpRegenerateToken() {
+    const tr = (k) => (window.nexusT ? window.nexusT(k) : k);
+    if (typeof nexusConfirm === 'function' && !await nexusConfirm(
+        tr('Regenerate the MCP token? Existing client configs will stop working for write tools until you copy the snippets again and restart the agent.'),
+        tr('Regenerate MCP token')
+    )) return;
+    const token = await nexusMcpToken(true);
+    if (!token) { toast(tr('Could not regenerate MCP token')); return; }
+    const inp = document.getElementById('nexus-mcp-token');
+    if (inp) inp.value = token;
+    const exe = await nexusMcpExePath();
+    nexusApplyMcpSnippets(exe, token);
+    toast(tr('MCP token regenerated. Copy the snippets again and restart the agent.'));
 }
 
 async function nexusCopyMcpConfig(kind) {

@@ -491,6 +491,17 @@
         "Use nexus-mcp.exe with any stdio MCP client. Copy one of these snippets into the agent config, then restart the agent.": "可通过任意 stdio MCP 客户端使用 nexus-mcp.exe。复制下面的配置到 Agent 配置文件，然后重启 Agent。",
         "Copy JSON": "复制 JSON", "Copy command": "复制命令",
         "MCP configuration copied": "MCP 配置已复制",
+        "MCP write token (NEXUS_MCP_TOKEN)": "MCP 写操作令牌（NEXUS_MCP_TOKEN）",
+        "Read tools (queries, model overview, lineage, HTML previews) work without a token. Write tools — add / update / delete measure, batch delete, and local DAX library changes — are rejected unless nexus-mcp runs with NEXUS_MCP_TOKEN set and the tool call carries the same token.": "读工具（查询、模型概览、血缘、HTML 预览等）无需令牌即可使用。写工具（新增/更新/删除度量值、批量删除、本地 DAX 函数库改动）要求 nexus-mcp 进程设置了 NEXUS_MCP_TOKEN，且工具调用携带相同的令牌，否则一律拒绝。",
+        "The token is generated locally and stored in the Nexus config on this machine. Each snippet below already includes it as the NEXUS_MCP_TOKEN environment variable. When you ask an agent to run a write tool, give it this token and have the call pass the token argument (for example {\"token\": \"...\"}).": "令牌在本机生成并保存在 Nexus 配置中。下方每段配置片段都已把它写进 NEXUS_MCP_TOKEN 环境变量。让 Agent 执行写工具时，需要把令牌告诉它，并在工具调用参数里附带 token 参数（例如 {\"token\": \"...\"}）。",
+        "Regenerating creates a new token immediately. Previously copied client configs keep the old token and write calls fail until you copy the snippets again and restart the agent; read tools are unaffected.": "重新生成后旧令牌立即失效。之前复制过的客户端配置仍带旧令牌，写操作会失败，需要重新复制下方配置并重启 Agent；读工具不受影响。",
+        "Token": "令牌", "Copy token": "复制令牌", "Regenerate": "重新生成",
+        "Show token": "显示令牌", "Hide token": "隐藏令牌",
+        "MCP token copied": "MCP 令牌已复制", "MCP token unavailable": "MCP 令牌不可用",
+        "Could not regenerate MCP token": "重新生成 MCP 令牌失败",
+        "MCP token regenerated. Copy the snippets again and restart the agent.": "MCP 令牌已重新生成，请重新复制下方配置并重启 Agent。",
+        "Regenerate the MCP token? Existing client configs will stop working for write tools until you copy the snippets again and restart the agent.": "要重新生成 MCP 令牌吗？重新生成后，已复制的客户端配置在更新片段并重启 Agent 之前将无法执行写工具。",
+        "Regenerate MCP token": "重新生成 MCP 令牌",
     });
 
     // 模型工具说明英文（权限面板显示）

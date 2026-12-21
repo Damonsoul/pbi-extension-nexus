@@ -2305,6 +2305,23 @@
                                 <p class="text-muted small mb-3" data-i18n="Use nexus-mcp.exe with any stdio MCP client. Copy one of these snippets into the agent config, then restart the agent.">Use nexus-mcp.exe with any stdio MCP client. Copy one of these snippets into the agent config, then restart the agent.</p>
                                 <p class="text-muted small" data-i18n="Install path:">Install path:</p>
                                 <pre class="nexus-code-block small mb-3" id="nexus-mcp-exe-path">(resolving...)</pre>
+
+                                <div class="card bg-body-tertiary border-0 mb-4">
+                                    <div class="card-body py-3">
+                                        <h6 class="mb-2" data-i18n="MCP write token (NEXUS_MCP_TOKEN)">MCP write token (NEXUS_MCP_TOKEN)</h6>
+                                        <p class="text-muted small mb-2" data-i18n="Read tools (queries, model overview, lineage, HTML previews) work without a token. Write tools — add / update / delete measure, batch delete, and local DAX library changes — are rejected unless nexus-mcp runs with NEXUS_MCP_TOKEN set and the tool call carries the same token.">Read tools (queries, model overview, lineage, HTML previews) work without a token. Write tools — add / update / delete measure, batch delete, and local DAX library changes — are rejected unless nexus-mcp runs with NEXUS_MCP_TOKEN set and the tool call carries the same token.</p>
+                                        <p class="text-muted small mb-2" data-i18n="The token is generated locally and stored in the Nexus config on this machine. Each snippet below already includes it as the NEXUS_MCP_TOKEN environment variable. When you ask an agent to run a write tool, give it this token and have the call pass the token argument (for example {&quot;token&quot;: &quot;...&quot;}).">The token is generated locally and stored in the Nexus config on this machine. Each snippet below already includes it as the NEXUS_MCP_TOKEN environment variable. When you ask an agent to run a write tool, give it this token and have the call pass the token argument (for example {"token": "..."}).</p>
+                                        <p class="text-muted small mb-3" data-i18n="Regenerating creates a new token immediately. Previously copied client configs keep the old token and write calls fail until you copy the snippets again and restart the agent; read tools are unaffected.">Regenerating creates a new token immediately. Previously copied client configs keep the old token and write calls fail until you copy the snippets again and restart the agent; read tools are unaffected.</p>
+                                        <label class="form-label small mb-1" for="nexus-mcp-token" data-i18n="Token">Token</label>
+                                        <div class="input-group input-group-sm">
+                                            <input type="password" class="form-control font-monospace" id="nexus-mcp-token" readonly value="" autocomplete="off" spellcheck="false">
+                                            <button class="btn btn-outline-secondary" type="button" id="nexus-mcp-token-eye" onclick="nexusMcpToggleToken()" title="Show token" data-i18n-title="Show token"><i class="bi bi-eye"></i></button>
+                                            <button class="btn btn-outline-secondary" type="button" onclick="nexusMcpCopyToken()" data-i18n="Copy token">Copy token</button>
+                                            <button class="btn btn-outline-danger" type="button" onclick="nexusMcpRegenerateToken()" data-i18n="Regenerate">Regenerate</button>
+                                        </div>
+                                    </div>
+                                </div>
+
                                 <h6 class="mt-3">Claude Desktop</h6>
                                 <div class="d-flex align-items-center gap-2 mb-2">
                                     <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="nexusCopyMcpConfig('desktop')" data-i18n="Copy JSON">Copy JSON</button>
@@ -2313,7 +2330,10 @@
   "mcpServers": {
     "nexus": {
       "command": "C:\\Program Files\\Nexus\\nexus-mcp.exe",
-      "args": []
+      "args": [],
+      "env": {
+        "NEXUS_MCP_TOKEN": "&lt;NEXUS_MCP_TOKEN&gt;"
+      }
     }
   }
 }</pre>
@@ -2321,7 +2341,7 @@
                                 <div class="d-flex align-items-center gap-2 mb-2">
                                     <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="nexusCopyMcpConfig('code')" data-i18n="Copy command">Copy command</button>
                                 </div>
-                                <pre class="nexus-code-block small mb-3" id="nexus-mcp-code">claude mcp add nexus -- "C:\Program Files\Nexus\nexus-mcp.exe"</pre>
+                                <pre class="nexus-code-block small mb-3" id="nexus-mcp-code">claude mcp add nexus -e NEXUS_MCP_TOKEN=&lt;NEXUS_MCP_TOKEN&gt; -- "C:\Program Files\Nexus\nexus-mcp.exe"</pre>
                                 <h6>DeepSeek Harness (DSH)</h6>
                                 <div class="d-flex align-items-center gap-2 mb-2">
                                     <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="nexusCopyMcpConfig('dsh')" data-i18n="Copy JSON">Copy JSON</button>
@@ -2331,7 +2351,10 @@
   "mcpServers": {
     "nexus": {
       "command": "C:\\Program Files\\Nexus\\nexus-mcp.exe",
-      "args": []
+      "args": [],
+      "env": {
+        "NEXUS_MCP_TOKEN": "&lt;NEXUS_MCP_TOKEN&gt;"
+      }
     }
   }
 }</pre>
@@ -2344,7 +2367,10 @@
   "mcpServers": {
     "nexus": {
       "command": "C:\\Program Files\\Nexus\\nexus-mcp.exe",
-      "args": []
+      "args": [],
+      "env": {
+        "NEXUS_MCP_TOKEN": "&lt;NEXUS_MCP_TOKEN&gt;"
+      }
     }
   }
 }</pre>

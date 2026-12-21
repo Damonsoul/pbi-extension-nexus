@@ -1323,6 +1323,12 @@
     const mcp_exe_path = soft(async function () {
         return await ti("mcp_exe_path", {});
     });
+    const mcp_token_get_or_create = soft(async function () {
+        return await ti("mcp_token_get_or_create", {});
+    });
+    const mcp_token_regenerate = soft(async function () {
+        return await ti("mcp_token_regenerate", {});
+    });
 
     const agnes_chat = soft(async function (prompt, system) {
         return await ti("agnes_chat", { prompt: prompt || "", system: system || null });
@@ -1865,6 +1871,7 @@ async function browse_folder() {
         updater_check, updater_install, app_info, app_exit,
         // misc
         log_js_error, log_js_diagnostic, get_static_resource, mcp_exe_path,
+        mcp_token_get_or_create, mcp_token_regenerate,
     };
 
     // 把一次流式结果写回 record.json（Rust chat_stream 本身只返回文本，不落盘）。
