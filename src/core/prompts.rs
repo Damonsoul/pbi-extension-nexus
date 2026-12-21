@@ -75,6 +75,14 @@ pub const SYSTEM_PROMPT: &str = r#"你是一个 Power BI DAX 专家助手 (Nexus
 const ENV_TEMPLATE: &str =
     "\n\n运行环境：provider={provider}，model={model}。工具以本次会话实际暴露的函数为准。";
 
+const PBIP_TEMPLATE: &str =
+    "\n\nPBIP 离线项目（Power BI Project，直接读写磁盘文件，无需连接 Power BI）：\n\
+     - 项目目录：{path}\n\
+     - 所有 pbip_* 工具默认作用于该项目目录，path 参数可省略。\n\
+     - 先调用 pbip_scan 获取表、列、度量值名称、关系、报表页面与文件清单，再按需用 pbip_list_files / pbip_read_measure / pbip_read_tmdl / pbip_list_pages / pbip_get_page_layout / pbip_get_visual_bindings / pbip_measure_lineage 查看细节。\n\
+     - pbip_read_tmdl 按字符分页返回，大文件不要一次读完，按 hint 中的 offset 续读。\n\
+     - 修改前先读取当前内容；写入后用对应读取工具核对结果。pbip_write_tmdl、pbip_measure_delete、pbip_apply_theme 会触发用户审批。";
+
 /// 从配置中取出已启用的工具名，兼容数组与对象映射两种形式。
 fn configured_tools(cfg: &Map<String, Value>) -> Option<Vec<String>> {
     let value = cfg.get("enabled_tools").or_else(|| cfg.get("tools"))?;
@@ -138,6 +146,14 @@ pub fn system_prompt(cfg: &Map<String, Value>) -> String {
                 "- 本次会话未启用字段参数工具；不要尝试用 add_calculated_table 伪造字段参数。\n",
             );
         }
+    }
+    let pbip_path = cfg
+        .get("pbip_path")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if !pbip_path.is_empty() {
+        out.push_str(&PBIP_TEMPLATE.replace("{path}", pbip_path));
     }
     out
 }
@@ -207,6 +223,29 @@ const TOOL_DOCS: &[(&str, &str)] = &[
     ("create_field_parameter", "新建 Power BI 字段参数表"),
     ("update_field_parameter", "用完整新列表更新字段参数表"),
     ("delete_field_parameter", "删除字段参数表（需用户明确要求）"),
+    // PBIP 离线项目工具
+    (
+        "pbip_scan",
+        "扫描 PBIP 项目概览（表/列/度量值名/关系/页面/文件，不含 DAX）",
+    ),
+    ("pbip_list_files", "列出 PBIP 语义模型 definition 下的 TMDL 文件"),
+    (
+        "pbip_read_tmdl",
+        "分段读取 PBIP 的 TMDL 原文（offset/max_chars 分页）",
+    ),
+    ("pbip_read_measure", "读取 PBIP 离线模型中单个度量值的 DAX 与属性"),
+    (
+        "pbip_measure_lineage",
+        "查看 PBIP 离线模型中度量值的依赖关系（可选 Mermaid）",
+    ),
+    ("pbip_list_pages", "列出 PBIP 报表页面"),
+    ("pbip_get_page_layout", "查看 PBIP 报表某页的页面信息与视觉对象布局"),
+    ("pbip_get_visual_bindings", "查看 PBIP 报表某视觉对象绑定的字段"),
+    ("pbip_write_tmdl", "整文件写入 PBIP 的 TMDL 文件（需审批）"),
+    ("pbip_measure_add", "在 PBIP 离线模型中新增度量值"),
+    ("pbip_measure_update", "修改 PBIP 离线模型中已有度量值"),
+    ("pbip_measure_delete", "删除 PBIP 离线模型中的度量值（需审批）"),
+    ("pbip_apply_theme", "为 PBIP 报表应用 Power BI 主题（需审批）"),
 ];
 
 /// 生成给 function-calling 模型的工具说明，未登记的工具以通用说明列出。
@@ -284,6 +323,20 @@ mod tests {
         assert!(intro.contains("2. execute_dax：执行 DAX 查询并返回结果"));
         assert!(intro.contains("3. custom_tool："));
         assert!(tool_intro(&[]).is_empty());
+    }
+
+    #[test]
+    fn system_prompt_injects_pbip_section_when_path_configured() {
+        let mut cfg = Map::new();
+        assert!(!system_prompt(&cfg).contains("PBIP 离线项目"));
+        cfg.insert("pbip_path".into(), json!("D:/Project/tmp/html示例"));
+        let prompt = system_prompt(&cfg);
+        assert!(prompt.contains("PBIP 离线项目"));
+        assert!(prompt.contains("D:/Project/tmp/html示例"));
+        assert!(prompt.contains("pbip_scan"));
+        assert!(prompt.contains("pbip_read_tmdl"));
+        let intro = tool_intro(&["pbip_get_page_layout".to_string()]);
+        assert!(intro.contains("查看 PBIP 报表某页的页面信息与视觉对象布局"));
     }
 
     #[test]
