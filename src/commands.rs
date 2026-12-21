@@ -2475,14 +2475,22 @@ pub fn token_reset(state: State<'_, Arc<AppState>>, session_id: String) -> Resul
 
 /// 扫描本地 Power BI Desktop 实例（端口 / 报表名 / PID），供左下角连接区使用。
 /// 启动时自检 .NET 8 / hostfxr / 托管桥接是否可用，供前端提示安装运行时。
+///
+/// 两个命令都会做重活（CoreCLR 初始化、PowerShell/WMI 进程与端口枚举，耗时 1~10 秒），
+/// 必须 `async` + `spawn_blocking`：同步 `#[tauri::command]` 在 Windows 上直接跑在
+/// WebView2 的 UI 线程里，会把整个窗口卡死到扫描结束。
 #[tauri::command]
-pub fn dotnet_status() -> Result<Value, String> {
-    Ok(crate::core::native_dotnet::dotnet_status())
+pub async fn dotnet_status() -> Result<Value, String> {
+    tokio::task::spawn_blocking(crate::core::native_dotnet::dotnet_status)
+        .await
+        .map_err(|e| format!("dotnet_status 任务异常：{e}"))
 }
 
 #[tauri::command]
-pub fn scan_ports() -> Result<Value, String> {
-    let list = pbi_ports::scan_ports();
+pub async fn scan_ports() -> Result<Value, String> {
+    let list = tokio::task::spawn_blocking(pbi_ports::scan_ports)
+        .await
+        .map_err(|e| format!("scan_ports 任务异常：{e}"))?;
     Ok(json!({"success": true, "instances": list}))
 }
 
@@ -2561,24 +2569,41 @@ pub async fn xmla_connect(state: State<'_, Arc<AppState>>, port: u16) -> Result<
     }
 
     // 降级：进程内 .NET/ADOMD（主），PowerShell 仅作运行时不可用时的兜底。
-    let native = crate::core::native_dotnet::call_native(&json!({
+    // call_native 是阻塞 FFI（首次调用还要加载 ADOMD 程序集并 JIT，可能耗时 1~2 秒），
+    // 放进 spawn_blocking，避免占住 tokio worker 让其它异步命令排队。
+    let native_payload = json!({
         "op": "adomd.query",
         "port": port,
         "query": "SELECT [CATALOG_NAME] FROM $SYSTEM.DBSCHEMA_CATALOGS",
         "catalog": "",
         "topN": 1,
-    }));
+    });
+    let native = match tokio::task::spawn_blocking(move || {
+        crate::core::native_dotnet::call_native(&native_payload)
+    })
+    .await
+    {
+        Ok(r) => r,
+        Err(e) => Err(format!("ADOMD 查询任务异常：{e}")),
+    };
     let adomd = match native {
         Ok(v) => Ok(v),
-        Err(e) if crate::core::native_dotnet::native_available() => Err(e),
-        Err(_) => {
-            xmla::execute_via_adomd_powershell(
-                port,
-                "SELECT [CATALOG_NAME] FROM $SYSTEM.DBSCHEMA_CATALOGS",
-                "",
-                1,
-            )
-            .await
+        Err(e) => {
+            let native_ok =
+                tokio::task::spawn_blocking(crate::core::native_dotnet::native_available)
+                    .await
+                    .unwrap_or(false);
+            if native_ok {
+                Err(e)
+            } else {
+                xmla::execute_via_adomd_powershell(
+                    port,
+                    "SELECT [CATALOG_NAME] FROM $SYSTEM.DBSCHEMA_CATALOGS",
+                    "",
+                    1,
+                )
+                .await
+            }
         }
     };
 
@@ -2634,8 +2659,17 @@ pub async fn xmla_connect(state: State<'_, Arc<AppState>>, port: u16) -> Result<
             *state.pbi.lock().map_err(|e| e.to_string())? =
                 Some(json!({"port": port, "catalog": db, "transport": transport}));
             // 成功连接后预热 TOM，后续模型工具写入直接复用同一连接。
-            if crate::core::native_dotnet::native_available() {
-                crate::core::native_dotnet::connect_tom(port).map_err(|e| e.clone())?;
+            let native_ok =
+                tokio::task::spawn_blocking(crate::core::native_dotnet::native_available)
+                    .await
+                    .unwrap_or(false);
+            if native_ok {
+                let tom = tokio::task::spawn_blocking(move || {
+                    crate::core::native_dotnet::connect_tom(port)
+                })
+                .await
+                .map_err(|e| format!("TOM 预热任务异常：{e}"))?;
+                tom?;
             }
             Ok(json!({"success": true, "port": port, "database": db,
                       "msg": format!("已连接: {db}"), "transport": transport}))

@@ -974,6 +974,7 @@
         "Common tasks": "常用任务",
         "Compact mode": "短行模式",
         "Connect": "连接",
+        "Connecting...": "连接中...",
         "Connect a model": "连接一个模型",
         "Connected": "已连接",
         "Connection retry count": "连接失败重试次数 （次）",

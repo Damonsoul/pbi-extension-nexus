@@ -627,7 +627,11 @@ async fn tmsl_with_tom_fallback(
         Ok(v) => Ok(v),
         Err(native_err) => {
             // 只有进程内 .NET 不可用时才回退 PowerShell；业务写入失败不应重复执行。
-            if !crate::core::native_dotnet::native_available() {
+            let native_ok =
+                tokio::task::spawn_blocking(crate::core::native_dotnet::native_available)
+                    .await
+                    .unwrap_or(false);
+            if !native_ok {
                 request
                     .with_bundled_assembly_dir()
                     .apply()
@@ -681,13 +685,22 @@ pub async fn deploy_tmdl_content(
     // 与 tom_measure_apply / execute_tmsl_native 一致：native bridge 的
     // TOM 连接是进程级状态，调用 call_native 前必须确保连到目标端口。
     // 之前这里直接 call_native，MCP 新进程未连接时会报「TOM 未连接」。
-    let result = crate::core::native_dotnet::ensure_tom(port)
-        .map_err(|e| e.to_string())
-        .and_then(|_| crate::core::native_dotnet::call_native(&payload));
+    // 阻塞 FFI 放进阻塞线程池，避免占住 tokio worker。
+    let result = tokio::task::spawn_blocking(move || {
+        crate::core::native_dotnet::ensure_tom(port)
+            .map_err(|e| e.to_string())
+            .and_then(|_| crate::core::native_dotnet::call_native(&payload))
+    })
+    .await
+    .map_err(|e| format!("TMDL 部署任务异常：{e}"))?;
     let value = match result {
         Ok(v) => v,
         Err(native_err) => {
-            if !crate::core::native_dotnet::native_available() {
+            let native_ok =
+                tokio::task::spawn_blocking(crate::core::native_dotnet::native_available)
+                    .await
+                    .unwrap_or(false);
+            if !native_ok {
                 let legacy = json!({
                     "port": port,
                     "catalog": catalog,
@@ -1283,8 +1296,12 @@ impl<'a> TomMeasureRequest<'a> {
     /// 执行进程内 .NET TOM 写入（主路径）。失败时返回托管异常的可读信息。
     pub async fn apply_native(&self) -> Result<Value, String> {
         let payload = self.native_payload()?;
-        crate::core::native_dotnet::tom_measure_apply(&payload)
-            .map_err(|e| write_error(self.action.label(), &e))
+        let label = self.action.label();
+        // TOM 调用是阻塞 FFI（可能还要先连上模型），放进阻塞线程池。
+        tokio::task::spawn_blocking(move || crate::core::native_dotnet::tom_measure_apply(&payload))
+            .await
+            .map_err(|e| format!("TOM 写入任务异常：{e}"))?
+            .map_err(|e| write_error(label, &e))
     }
 
     /// 真正执行 TOM PowerShell 写入。成功返回服务端/脚本结果 JSON，失败返回带降级提示的错误。
