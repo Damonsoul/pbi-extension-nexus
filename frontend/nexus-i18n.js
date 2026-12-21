@@ -14,7 +14,7 @@
         en: {
             // ── 通用 ──────────────────────────────────────────
             "模型视图": "Model View", "案例看板": "Dashboard", "函数市场": "Function Market",
-            "DAX 函数": "DAX Functions", "智能对话": "AI Chat", "精选文章": "Articles",
+            "DAX 函数": "DAX Functions", "智能对话": "AI Chat", "精选文章": "Articles", "资讯": "News",
             "使用帮助": "Help", "关于 Nexus": "About Nexus", "系统设置": "Settings",
             "Power BI 连接": "Power BI Connection", "连接": "Connect", "未连接": "Not connected",
             "已连接": "Connected", "自动": "Auto", "白天": "Light", "夜间": "Dark",
@@ -1222,6 +1222,7 @@
         "New measure (open inline form)": "新增度量值（打开内联表单）",
         "New relationship": "新建关系",
         "New version found": "发现新版本",
+        "News": "资讯",
         "Nexus Help · Updated with each release": "Nexus 使用帮助 · 内容随版本更新",
         "No results": "无结果",
         "No results available": "无可用结果",
@@ -1645,6 +1646,7 @@
         'HTML measure editor': 'HTML 度量值编辑器',
         'HTML source · live preview': 'HTML 源码 · 实时预览',
         'Featured Power BI articles': 'Power BI 精选文章',
+        'Dashboards and featured articles: browse boards, read updates and tutorials.': '仪表板与精选文章：浏览看板，阅读更新与教程。',
         'No matching articles': '没有匹配的文章',
         'No articles loaded': '未能加载文章',
         'Check your network, or set a content source in Settings.': '请检查网络，或在设置中配置内容源地址。',

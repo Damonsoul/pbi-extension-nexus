@@ -134,8 +134,7 @@ pub fn run() {
             let show = MenuItem::with_id(app, "show", "打开 Nexus", true, None::<&str>)?;
             let nav_model = MenuItem::with_id(app, "nav-model", "模型视图", true, None::<&str>)?;
             let nav_chat = MenuItem::with_id(app, "nav-chat", "智能对话", true, None::<&str>)?;
-            let nav_dashboard =
-                MenuItem::with_id(app, "nav-dashboard", "仪表板", true, None::<&str>)?;
+            let nav_news = MenuItem::with_id(app, "nav-news", "资讯", true, None::<&str>)?;
             let nav_settings = MenuItem::with_id(app, "nav-settings", "设置", true, None::<&str>)?;
             let status = MenuItem::with_id(app, "status", "查看运行状态", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
@@ -145,7 +144,7 @@ pub fn run() {
                     &show,
                     &nav_model,
                     &nav_chat,
-                    &nav_dashboard,
+                    &nav_news,
                     &nav_settings,
                     &status,
                     &quit,
@@ -164,7 +163,7 @@ pub fn run() {
                         "show" => Some("model"),
                         "nav-model" => Some("model"),
                         "nav-chat" => Some("chat"),
-                        "nav-dashboard" => Some("dashboard"),
+                        "nav-news" => Some("news"),
                         "nav-settings" => Some("settings"),
                         "status" => Some("__status__"),
                         "quit" => {

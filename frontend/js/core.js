@@ -98,6 +98,11 @@ function setImgWithFallback(img, localUrl, cdnUrl) {
 }
 
 function showPage(pageId) {
+    // 「仪表板」「精选文章」已合并进「资讯」页的两个 tab；旧调用仍直达对应 tab。
+    let newsTab = null;
+    if (pageId === 'dashboard') { pageId = 'news'; newsTab = 'dashboard'; }
+    else if (pageId === 'articles') { pageId = 'news'; newsTab = 'articles'; }
+
     document.querySelectorAll('.page').forEach(el => el.classList.add('d-none'));
     const targetPage = document.getElementById('page-' + pageId);
     if (targetPage) targetPage.classList.remove('d-none');
@@ -109,7 +114,8 @@ function showPage(pageId) {
     // 进入页面后，确定性同步内部 Bootstrap tab：保证每个 .nav-tabs
     // 仅一个按钮高亮、仅一个 tab-pane 处于 show active（避免两个内容堆叠）。
     syncPageTabs(targetPage);
-    
+    if (newsTab) activateNewsTab(newsTab);
+
     const navId = 'nav-' + pageId;
     const activeLink = document.getElementById(navId);
     if(activeLink) activeLink.classList.add('active');
@@ -172,7 +178,7 @@ function showPage(pageId) {
             }, 100);
         }
     }
-    if (pageId === 'articles' && typeof renderArticles === 'function') renderArticles();
+    if (pageId === 'news' && typeof renderArticles === 'function') renderArticles();
     // 进入模型视图页时初始化Query builder（模型树拖源在模型页，必须在此页激活）
     if (pageId === 'model' && typeof initQueryBuilder === 'function') initQueryBuilder();
     // 进入聊天或设置页时，同步「Agnes 图片理解」开关状态
@@ -189,6 +195,24 @@ function showPage(pageId) {
         var lang = localStorage.getItem('nexus_ui_lang') || 'zh';
         if (window.nexusApplyLang) window.nexusApplyLang(lang);
     } catch (e) {}
+}
+
+// 激活「资讯」页内的指定 tab（dashboard / articles），供 showPage 兼容旧页面 id。
+function activateNewsTab(tab) {
+    const btn = document.getElementById('news-tab-' + tab);
+    if (!btn) return;
+    if (window.bootstrap && window.bootstrap.Tab) {
+        window.bootstrap.Tab.getOrCreateInstance(btn).show();
+        return;
+    }
+    const tabs = btn.closest('.nav-tabs');
+    if (tabs) tabs.querySelectorAll('.nav-link').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const target = document.querySelector(btn.getAttribute('data-bs-target'));
+    if (!target) return;
+    const content = target.closest('.tab-content');
+    if (content) content.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('show', 'active'));
+    target.classList.add('show', 'active');
 }
 
 // 进入任意页面时，确定性同步该页面内所有 Bootstrap tab（模型视图 / 系统设置等）：

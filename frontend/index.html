@@ -383,8 +383,8 @@
                 <a class="nav-link active" id="nav-model" onclick="showPage('model')" data-page-node-id="4LFOd7WnjMUyS3p5AofF9p">
                     <i class="bi bi-diagram-3-fill" data-page-node-id="EoFVuKQcofOyvBgguAtiD8"></i> <span class="sidebar-label" data-page-node-id="Qp1Od7O2t41wUHpbam5gvl" data-i18n="Model">Model</span>
                 </a>
-                <a class="nav-link position-relative" id="nav-dashboard" onclick="showPage('dashboard')" data-page-node-id="TsqyiFRJIXX47zQ4Jryay2">
-                    <i class="bi bi-bar-chart-fill" data-page-node-id="oCpzoIOgbdV8C4vSrlzCOb"></i> <span class="sidebar-label" data-page-node-id="30XFuVcaCH6z9blY74suKQ" data-i18n="Dashboard">Dashboard</span>
+                <a class="nav-link position-relative" id="nav-news" onclick="showPage('news')" data-page-node-id="TsqyiFRJIXX47zQ4Jryay2">
+                    <i class="bi bi-newspaper" data-page-node-id="oCpzoIOgbdV8C4vSrlzCOb"></i> <span class="sidebar-label" data-page-node-id="30XFuVcaCH6z9blY74suKQ" data-i18n="News">News</span>
                     <span id="sidebar-badge"
                         class="position-absolute top-50 end-0 translate-middle-y me-3 badge rounded-pill bg-danger d-none"
                         style="font-size: 0.6rem;" data-page-node-id="YHwGehMOphRRT2fcK7RTXk">NEW</span>
@@ -397,12 +397,6 @@
                 </a>
                 <a class="nav-link" id="nav-chat" onclick="showPage('chat')" data-page-node-id="SNVPoOM5G0PHrJJ9i9dEhv">
                     <i class="bi bi-chat-dots-fill" data-page-node-id="KzFiW9iK1B7X3P3n7YUwxm"></i> <span class="sidebar-label" data-page-node-id="n17cSzKDreCGj8Habu4GPC" data-i18n="AI Chat">AI Chat</span>
-                </a>
-                <a class="nav-link position-relative" id="nav-articles" onclick="showPage('articles')" data-page-node-id="IOd7OvgFjlWjRH327GAu9c">
-                    <i class="bi bi-journal-richtext" data-page-node-id="zUr79SBj7RytPqWCzCAB8S"></i> <span class="sidebar-label" data-page-node-id="PHfHrxPeP41sj22OnpXDOE" data-i18n="Articles">Articles</span>
-                    <span id="sidebar-badge-articles"
-                        class="position-absolute top-50 end-0 translate-middle-y me-3 badge rounded-pill bg-danger d-none"
-                        style="font-size: 0.6rem;" data-page-node-id="KjRDuj91bIyHCYZ5rvZVEk">NEW</span>
                 </a>
                 <a class="nav-link" id="nav-help" onclick="showPage('help')" data-page-node-id="a5NUYjYhttgoBoR9nKacfC">
                     <i class="bi bi-life-preserver" data-page-node-id="JiOs7C1FDQaEjQzfJyUFAa"></i> <span class="sidebar-label" data-page-node-id="7T2CXR3vhvKWaDAo3q3zso" data-i18n="Help">Help</span>
@@ -1324,23 +1318,83 @@
                 </div>
             </template>
 
-            <!--  PAGE 1:    -->
-            <div id="page-dashboard" class="page h-100 d-none d-flex flex-column" data-page-node-id="azJoEaF5BvRh1fxvOwcUpG">
-                <div id="dashboard-intro" class="p-3 bg-white border-bottom d-none" data-page-node-id="IgqXzw1JvIFe9cECWbM0QA">
-                    <div class="d-flex align-items-start" data-page-node-id="7t6hQGHtJLMD42udQmhH4C">
-                        <i class="bi bi-info-circle-fill text-primary me-2 mt-1" data-page-node-id="ZaAQeZCOquHsln4tnTHJdd"></i>
-                        <span id="dashboard-intro-text" class="text-secondary small" data-page-node-id="MqGmhhlPKmIEVEbNW88mgm"></span>
-                    </div>
+            <!--  PAGE 1: 资讯（仪表板 / 精选文章） -->
+            <div id="page-news" class="page h-100 d-none d-flex flex-column" data-page-node-id="azJoEaF5BvRh1fxvOwcUpG">
+                <div class="bg-white px-3 pt-2 border-bottom">
+                    <ul class="nav nav-tabs border-bottom-0" id="news-tabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active" id="news-tab-dashboard" data-bs-toggle="tab"
+                                data-bs-target="#news-pane-dashboard" type="button" role="tab"
+                                aria-controls="news-pane-dashboard" aria-selected="true"
+                                data-i18n="Dashboard">Dashboard</button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link" id="news-tab-articles" data-bs-toggle="tab"
+                                data-bs-target="#news-pane-articles" type="button" role="tab"
+                                aria-controls="news-pane-articles" aria-selected="false"
+                                data-i18n="Articles">Articles</button>
+                        </li>
+                    </ul>
                 </div>
-                <div class="bg-white px-3 pt-2 border-bottom" data-page-node-id="T2dVKa39tkZVCgLryr3LxK">
-                    <ul class="nav nav-tabs border-bottom-0" id="dashboard-tabs" data-page-node-id="8IgW7GuCceMGdrz0MaZKUQ"></ul>
-                </div>
-                <div class="flex-grow-1 bg-light position-relative" id="iframe-wrapper" data-page-node-id="PqrFHKxBQllMFmU9UWati5">
-                    <div id="dashboard-loader" class="position-absolute top-50 start-50 translate-middle text-center" data-page-node-id="zEF7q3KmqZ67yZAGpjI4NB">
-                        <div class="spinner-border text-primary mb-2" data-page-node-id="FErPxRDePNaLN6HzQYc3I4"></div>
-                        <div class="text-muted small" data-page-node-id="S5BDHhlwDi51ebmtFiBsCn">Center...</div>
+                <div class="tab-content flex-grow-1 overflow-hidden position-relative">
+                    <div class="tab-pane fade show active h-100" id="news-pane-dashboard" role="tabpanel"
+                        aria-labelledby="news-tab-dashboard">
+                        <div class="h-100 d-flex flex-column">
+                            <div id="dashboard-intro" class="p-3 bg-white border-bottom d-none" data-page-node-id="IgqXzw1JvIFe9cECWbM0QA">
+                                <div class="d-flex align-items-start" data-page-node-id="7t6hQGHtJLMD42udQmhH4C">
+                                    <i class="bi bi-info-circle-fill text-primary me-2 mt-1" data-page-node-id="ZaAQeZCOquHsln4tnTHJdd"></i>
+                                    <span id="dashboard-intro-text" class="text-secondary small" data-page-node-id="MqGmhhlPKmIEVEbNW88mgm"></span>
+                                </div>
+                            </div>
+                            <div class="bg-white px-3 pt-2 border-bottom" data-page-node-id="T2dVKa39tkZVCgLryr3LxK">
+                                <ul class="nav nav-tabs border-bottom-0" id="dashboard-tabs" data-page-node-id="8IgW7GuCceMGdrz0MaZKUQ"></ul>
+                            </div>
+                            <div class="flex-grow-1 bg-light position-relative" id="iframe-wrapper" data-page-node-id="PqrFHKxBQllMFmU9UWati5">
+                                <div id="dashboard-loader" class="position-absolute top-50 start-50 translate-middle text-center" data-page-node-id="zEF7q3KmqZ67yZAGpjI4NB">
+                                    <div class="spinner-border text-primary mb-2" data-page-node-id="FErPxRDePNaLN6HzQYc3I4"></div>
+                                    <div class="text-muted small" data-page-node-id="S5BDHhlwDi51ebmtFiBsCn">Center...</div>
+                                </div>
+                                <iframe id="main-iframe" class="iframe-container d-none" src="" sandbox="allow-scripts allow-same-origin" data-page-node-id="IsmWqDEZR3vha4uKOIHRy9"></iframe>
+                            </div>
+                        </div>
                     </div>
-                    <iframe id="main-iframe" class="iframe-container d-none" src="" sandbox="allow-scripts allow-same-origin" data-page-node-id="IsmWqDEZR3vha4uKOIHRy9"></iframe>
+                    <div class="tab-pane fade h-100" id="news-pane-articles" role="tabpanel"
+                        aria-labelledby="news-tab-articles">
+                        <div class="h-100 d-flex flex-column bg-white" data-page-node-id="m1WitHKee3dkgxcmOCeMUG">
+                            <div class="p-3 border-bottom bg-light d-flex justify-content-between align-items-center" data-page-node-id="H3PHuC8Y9REUvGTaIRKDpN">
+                                <h5 class="mb-0 text-primary" data-page-node-id="9YnEMS9vLWzIEPcbOSzzh7"><i class="bi bi-wechat" data-page-node-id="i6dDJrHexXBSsuk2r10w5T"></i> Featured Power BI articles</h5>
+                                <button class="btn btn-sm btn-outline-secondary" onclick="refreshArticles()" data-page-node-id="YH4sZZDhxvlMSf2LZsarE5"><i
+                                        class="bi bi-arrow-clockwise" data-page-node-id="kbbd2QtqAA48wcPuP0ZUfP"></i> Refresh</button>
+                            </div>
+
+                            <div class="flex-grow-1 overflow-auto p-4" style="background-color: var(--bs-tertiary-bg);" data-page-node-id="QxgeZHC529piwS2I7cr46u">
+                                <div class="container-fluid" style="max-width: 1100px;" data-page-node-id="OSGQ27fXKbe3XGok2KoQpo">
+                                    <div class="row" data-page-node-id="PBpNCwPBxfO1ezJ5UiPKiK">
+                                        <div class="col-md-9" data-page-node-id="pvZq5CDu7GKD0Z8jDsKmlL">
+                                            <div class="mb-3" data-page-node-id="f1mbZfAyoz41GnRWhGCi1V">
+                                                <div class="input-group" data-page-node-id="Vw33QdU7zZR4F8CpDZzK6R">
+                                                    <span class="input-group-text bg-white" data-page-node-id="gkk245thf6nUF67QTmFNCJ"><i class="bi bi-search" data-page-node-id="umbPd78y7qOx2W37863DFB"></i></span>
+                                                    <input type="text" class="form-control" id="article-search"
+                                                        placeholder="" onkeyup="searchArticles()" data-page-node-id="Cn0BQF0gsVjywKmMCg2i9j">
+                                                </div>
+                                            </div>
+                                            <div id="article-list" class="d-flex flex-column gap-3" data-page-node-id="35B30AqIg6UYOVcLQKJJBM"></div>
+                                        </div>
+                                        <div class="col-md-3" data-page-node-id="8LhqIbRdX56yHYxgPSNIoF">
+                                            <div class="card shadow-sm border-0 sticky-sidebar" data-page-node-id="XS9cgd0TgrOUduTSTwLfUq">
+                                                <div class="card-body text-center" data-page-node-id="jwZmm9gJbIwPPwIDuN3kom">
+                                                    <h6 class="fw-bold mb-3 text-dark" data-page-node-id="iBhdksu2CZCTtAXdMXV9H3" data-i18n="Follow &quot;More Than BI&quot;">Follow "More Than BI"</h6>
+                                                    <img id="wechat-qr-sidebar" src="" class="img-fluid rounded mb-2"
+                                                        style="max-width: 160px;" alt="Buzhibi QR code" data-page-node-id="YFVd31mxhXBUgB9U5SO7lU">
+                                                    <p class="small text-muted mb-0" data-page-node-id="vT0QO5iUpYEGMvDn8A5J8S">Power BI</p>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -1565,44 +1619,7 @@
                 </div>
             </div>
 
-            <!--  PAGE 4:    -->
-            <div id="page-articles" class="page h-100 d-none" data-page-node-id="SB7XA7yHRi5ileDdtr45bL">
-                <div class="h-100 d-flex flex-column bg-white" data-page-node-id="m1WitHKee3dkgxcmOCeMUG">
-                    <div class="p-3 border-bottom bg-light d-flex justify-content-between align-items-center" data-page-node-id="H3PHuC8Y9REUvGTaIRKDpN">
-                        <h5 class="mb-0 text-primary" data-page-node-id="9YnEMS9vLWzIEPcbOSzzh7"><i class="bi bi-wechat" data-page-node-id="i6dDJrHexXBSsuk2r10w5T"></i> Featured Power BI articles</h5>
-                        <button class="btn btn-sm btn-outline-secondary" onclick="refreshArticles()" data-page-node-id="YH4sZZDhxvlMSf2LZsarE5"><i
-                                class="bi bi-arrow-clockwise" data-page-node-id="kbbd2QtqAA48wcPuP0ZUfP"></i> Refresh</button>
-                    </div>
-
-                    <div class="flex-grow-1 overflow-auto p-4" style="background-color: var(--bs-tertiary-bg);" data-page-node-id="QxgeZHC529piwS2I7cr46u">
-                        <div class="container-fluid" style="max-width: 1100px;" data-page-node-id="OSGQ27fXKbe3XGok2KoQpo">
-                            <div class="row" data-page-node-id="PBpNCwPBxfO1ezJ5UiPKiK">
-                                <div class="col-md-9" data-page-node-id="pvZq5CDu7GKD0Z8jDsKmlL">
-                                    <div class="mb-3" data-page-node-id="f1mbZfAyoz41GnRWhGCi1V">
-                                        <div class="input-group" data-page-node-id="Vw33QdU7zZR4F8CpDZzK6R">
-                                            <span class="input-group-text bg-white" data-page-node-id="gkk245thf6nUF67QTmFNCJ"><i class="bi bi-search" data-page-node-id="umbPd78y7qOx2W37863DFB"></i></span>
-                                            <input type="text" class="form-control" id="article-search"
-                                                placeholder="" onkeyup="searchArticles()" data-page-node-id="Cn0BQF0gsVjywKmMCg2i9j">
-                                        </div>
-                                    </div>
-                                    <div id="article-list" class="d-flex flex-column gap-3" data-page-node-id="35B30AqIg6UYOVcLQKJJBM"></div>
-                                </div>
-                                <div class="col-md-3" data-page-node-id="8LhqIbRdX56yHYxgPSNIoF">
-                                    <div class="card shadow-sm border-0 sticky-sidebar" data-page-node-id="XS9cgd0TgrOUduTSTwLfUq">
-                                        <div class="card-body text-center" data-page-node-id="jwZmm9gJbIwPPwIDuN3kom">
-                                            <h6 class="fw-bold mb-3 text-dark" data-page-node-id="iBhdksu2CZCTtAXdMXV9H3" data-i18n="Follow &quot;More Than BI&quot;">Follow "More Than BI"</h6>
-                                            <img id="wechat-qr-sidebar" src="" class="img-fluid rounded mb-2"
-                                                style="max-width: 160px;" alt="Buzhibi QR code" data-page-node-id="YFVd31mxhXBUgB9U5SO7lU">
-                                            <p class="small text-muted mb-0" data-page-node-id="vT0QO5iUpYEGMvDn8A5J8S">Power BI</p>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
+            <!--  PAGE 4: (已合并到「资讯」页的精选文章 tab) -->
             <!--  PAGE 5:    -->
             <!--  PAGE:    -->
             <div id="page-help" class="page h-100 d-none">
@@ -1781,11 +1798,11 @@
                                     <span class="help-map-desc">Browse the table/measure tree and lineage; edit DAX, format strings and display folders.</span>
                                     <button type="button" class="help-map-go" onclick="showPage('model')">Open</button>
                                 </div>
-                                <div class="help-map-row" data-help-text="Dashboard cards metrics examples">
-                                    <span class="help-map-ico"><i class="bi bi-columns-gap"></i></span>
-                                    <span class="help-map-name" data-i18n="Dashboard">Dashboard</span>
-                                    <span class="help-map-desc">Browse metric cards and reusable examples by scenario to find a reference quickly.</span>
-                                    <button type="button" class="help-map-go" onclick="showPage('dashboard')">Open</button>
+                                <div class="help-map-row" data-help-text="News dashboard articles updates tutorials">
+                                    <span class="help-map-ico"><i class="bi bi-newspaper"></i></span>
+                                    <span class="help-map-name" data-i18n="News">News</span>
+                                    <span class="help-map-desc">Dashboards and featured articles: browse boards, read updates and tutorials.</span>
+                                    <button type="button" class="help-map-go" onclick="showPage('news')">Open</button>
                                 </div>
                                 <div class="help-map-row" data-help-text="Function library local online install daxlib import export">
                                     <span class="help-map-ico"><i class="bi bi-grid-1x2"></i></span>
@@ -1804,12 +1821,6 @@
                                     <span class="help-map-name" data-i18n="AI Chat">AI Chat</span>
                                     <span class="help-map-desc">Edit the model in natural language; @ references, tool approvals and automatic context compaction.</span>
                                     <button type="button" class="help-map-go" onclick="showPage('chat')">Open</button>
-                                </div>
-                                <div class="help-map-row" data-help-text="Articles updates tutorials read unread">
-                                    <span class="help-map-ico"><i class="bi bi-journal-text"></i></span>
-                                    <span class="help-map-name" data-i18n="Articles">Articles</span>
-                                    <span class="help-map-desc">Version updates and featured articles; unread items are marked and reading is tracked automatically.</span>
-                                    <button type="button" class="help-map-go" onclick="showPage('articles')">Open</button>
                                 </div>
                                 <div class="help-map-row" data-help-text="About version updates">
                                     <span class="help-map-ico"><i class="bi bi-info-circle"></i></span>
@@ -3026,7 +3037,7 @@
     <script src="js/theme.js?v=1.0"></script>
     <!-- Help page interactions (search filter / anchor navigation / accordion) -->
     <script src="js/help.js?v=1.0"></script>
-    <script src="js/core.js?v=6.5"></script>
+    <script src="js/core.js?v=6.6"></script>
     <script src="js/model_tree.js?v=1.0"></script>
     <script src="js/dax_functions.js"></script>
     <script src="js/dax_highlight.js"></script>
@@ -3038,7 +3049,7 @@
     <script src="js/store.js?v=1.4"></script>
     <script src="js/chat.js?v=7.11"></script>
     <script src="js/html_workspace.js"></script>
-    <script src="js/dashboard.js?v=8.1"></script>
+    <script src="js/dashboard.js?v=8.2"></script>
         <!-- Sync and backup settings page -->
     <script src="js/sync_backup.js?v=1.0"></script>
 </body>
