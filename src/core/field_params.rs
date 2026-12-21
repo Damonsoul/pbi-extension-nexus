@@ -395,45 +395,45 @@ pub fn build_parameter_tmdl(params: &[Value]) -> Result<String, String> {
             s.push_str(&format!("/// {line}\n"));
         }
         s.push_str(&format!("table '{table}' =\n"));
-        s.push_str(&format!("    column '{table}' =\n"));
-        s.push_str(&format!("        dataType: {data_type}\n"));
-        s.push_str(&format!("        sourceColumn: {source_column}\n"));
-        s.push_str(&format!("        sortByColumn: '{order_col}'\n"));
-        s.push_str("        summarizeBy: none\n");
-        s.push_str("        isHidden: true\n");
+        s.push_str(&format!("\tcolumn '{table}' =\n"));
+        s.push_str(&format!("\t\tdataType: {data_type}\n"));
+        s.push_str(&format!("\t\tsourceColumn: {source_column}\n"));
+        s.push_str(&format!("\t\tsortByColumn: '{order_col}'\n"));
+        s.push_str("\t\tsummarizeBy: none\n");
+        s.push_str("\t\tisHidden: true\n");
         s.push_str(&format!(
-            "        annotation {SUMMARIZATION_ANNOTATION}: Automatic\n"
+            "\t\tannotation {SUMMARIZATION_ANNOTATION}: Automatic\n"
         ));
-        s.push_str(&format!("    column '{field_col}' =\n"));
-        s.push_str("        dataType: String\n");
-        s.push_str(&format!("        sourceColumn: {SRC_FIELD}\n"));
-        s.push_str(&format!("        sortByColumn: '{order_col}'\n"));
-        s.push_str("        summarizeBy: none\n");
-        s.push_str("        isHidden: true\n");
+        s.push_str(&format!("\tcolumn '{field_col}' =\n"));
+        s.push_str("\t\tdataType: String\n");
+        s.push_str(&format!("\t\tsourceColumn: {SRC_FIELD}\n"));
+        s.push_str(&format!("\t\tsortByColumn: '{order_col}'\n"));
+        s.push_str("\t\tsummarizeBy: none\n");
+        s.push_str("\t\tisHidden: true\n");
         s.push_str(&format!(
-            "        annotation {SUMMARIZATION_ANNOTATION}: Automatic\n"
+            "\t\tannotation {SUMMARIZATION_ANNOTATION}: Automatic\n"
         ));
         s.push_str(&format!(
-            "        extendedProperty {PARAMETER_METADATA_NAME}: {PARAMETER_METADATA_VALUE}\n"
+            "\t\textendedProperty {PARAMETER_METADATA_NAME}: {PARAMETER_METADATA_VALUE}\n"
         ));
-        s.push_str(&format!("    column '{order_col}' =\n"));
-        s.push_str("        dataType: Int64\n");
-        s.push_str(&format!("        sourceColumn: {SRC_ORDER}\n"));
-        s.push_str("        summarizeBy: none\n");
-        s.push_str("        isHidden: true\n");
+        s.push_str(&format!("\tcolumn '{order_col}' =\n"));
+        s.push_str("\t\tdataType: Int64\n");
+        s.push_str(&format!("\t\tsourceColumn: {SRC_ORDER}\n"));
+        s.push_str("\t\tsummarizeBy: none\n");
+        s.push_str("\t\tisHidden: true\n");
         s.push_str(&format!(
-            "        annotation {SUMMARIZATION_ANNOTATION}: Automatic\n"
+            "\t\tannotation {SUMMARIZATION_ANNOTATION}: Automatic\n"
         ));
-        s.push_str(&format!("    partition '{table}' =\n"));
-        s.push_str("        mode: import\n");
-        s.push_str("        source =\n");
-        s.push_str("            expression =\n");
-        s.push_str("                {\n");
+        s.push_str(&format!("\tpartition '{table}' =\n"));
+        s.push_str("\t\tmode: import\n");
+        s.push_str("\t\tsource =\n");
+        s.push_str("\t\t\texpression =\n");
+        s.push_str("\t\t\t\t{\n");
         for (i, row) in rows.iter().enumerate() {
             let comma = if i + 1 == rows.len() { "" } else { "," };
-            s.push_str(&format!("                    {row}{comma}\n"));
+            s.push_str(&format!("\t\t\t\t\t{row}{comma}\n"));
         }
-        s.push_str("                }");
+        s.push_str("\t\t\t\t}");
         blocks.push(s);
     }
     Ok(blocks.join("\n\n"))

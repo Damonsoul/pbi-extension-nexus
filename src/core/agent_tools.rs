@@ -712,11 +712,11 @@ fn pbip_tools() -> Vec<Value> {
         ),
         tool(
             "pbip_write_tmdl",
-            "整文件写入 PBIP 的 TMDL 文件（覆盖写入，执行前会请求用户审批）",
+            "整文件写入 PBIP 的 TMDL 文件（覆盖写入，执行前会请求用户审批）。必须提供完整文件内容并遵守 TMDL 语法：用 Tab 缩进（顶层对象声明顶格，属性缩进 1 个 Tab，多行表达式再深 1 个 Tab）；不要写 // 注释，对象说明用与对象同缩进的 /// 行；写前先读取原文件并保留其余内容。只改度量值时优先用 pbip_measure_add / pbip_measure_update。",
             schema(
                 json!({
-                    "relative": {"type":"string","description":"相对 definition/ 的 TMDL 路径"},
-                    "content": {"type":"string","description":"完整的 TMDL 文件内容"}
+                    "relative": {"type":"string","description":"相对 definition/ 的 TMDL 路径，如 database.tmdl、tables/Sales.tmdl"},
+                    "content": {"type":"string","description":"完整的 TMDL 文件内容（Tab 缩进，无 // 注释）"}
                 }),
                 &["relative", "content"],
             ),
