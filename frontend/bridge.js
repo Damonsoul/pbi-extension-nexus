@@ -467,9 +467,13 @@
             if (!port) return { success: false, msg: "Not connected" };
             const it = (item_type || "").toLowerCase();
             if (it === "measure" || it === "name" || it === "expr" || it === "desc" || it === "format" || it === "folder" || it === "rename") {
+                const targetName = (new_name === undefined || new_name === null || String(new_name).trim() === "")
+                    ? old_name
+                    : String(new_name).trim();
                 const r = await ti("xmla_update_measure", {
                     port, catalog, table,
                     name: old_name,
+                    new_name: targetName,
                     expr: expr || "",
                     desc: desc === undefined || desc === null ? null : String(desc),
                     display_folder: display_folder === undefined || display_folder === null ? null : String(display_folder),

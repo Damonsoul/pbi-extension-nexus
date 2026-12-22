@@ -66,11 +66,11 @@ test('index.html：功能地图的模块名都带 data-i18n 可切中英文', ()
   const html = readFrontend('index.html');
   const block = html.slice(html.indexOf('<div class="help-map">'), html.indexOf('</section>', html.indexOf('<div class="help-map">')));
   const names = [...block.matchAll(/<span class="help-map-name"([^>]*)>([^<]+)<\/span>/g)];
-  assert.strictEqual(names.length, 8, '功能地图应有 8 个模块名');
+  assert.strictEqual(names.length, 7, '功能地图应有 7 个模块名（仪表板与精选文章已合并为资讯）');
   for (const [, attrs, label] of names) {
     assert.match(attrs, /\bdata-i18n="[^"]+"/, `模块名缺少 data-i18n: ${label}`);
   }
-  assert.ok(names.some((m) => m[2] === 'Dashboard' && m[1].includes('data-i18n="Dashboard"')), 'Dashboard 必须可翻译');
+  assert.ok(names.some((m) => m[2] === 'News' && m[1].includes('data-i18n="News"')), 'News 必须可翻译');
 });
 
 test('内容：任务卡与功能地图的 page 必须是真实存在的菜单页', () => {
