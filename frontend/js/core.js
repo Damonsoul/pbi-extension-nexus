@@ -322,7 +322,13 @@ async function connectPBI() {
         selectEl.classList.add('is-invalid');
         selectEl.title = '';
         window.currentConnectedPbiName = null;
-        window.nexusAlert(r.msg || 'Connect failed', 'Connect failed');
+        // 连接失败详情是结构化诊断 JSON（error/environment/suggestions/log_file）：
+        // 走四段式诊断弹窗；没有结构化详情时才退回纯文本可复制弹窗。
+        if (r._detail && typeof window.nexusConnectError === 'function') {
+            window.nexusConnectError(r._detail, { title: 'Connect failed', port: p });
+        } else {
+            window.nexusAlert(r.msg || 'Connect failed', 'Connect failed');
+        }
     }
     if (r.success && typeof initModelView === 'function') initModelView();
     try { nexusMentionItems = null; nexusMentionCacheAt = 0; } catch (e) {}
