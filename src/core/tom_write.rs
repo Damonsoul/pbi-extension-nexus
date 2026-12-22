@@ -517,13 +517,15 @@ fn tmsl_create(catalog: &str, table: &str, def: &Value) -> Value {
     })
 }
 
-fn tmsl_alter(catalog: &str, table: &str, def: &Value) -> Value {
+/// `object_name` 与 `def["name"]` 分开：重命名时 object 必须引用**旧**名字，
+/// def 里放**新**名字，否则 TMSL 找不到要改的对象。
+fn tmsl_alter(catalog: &str, table: &str, object_name: &str, def: &Value) -> Value {
     json!({
         "alter": {
             "object": {
                 "database": catalog,
                 "table": table,
-                "measure": def["name"]
+                "measure": object_name
             },
             "measure": def
         }
@@ -590,6 +592,7 @@ async fn tmsl_with_tom_fallback(
     catalog: &str,
     table: &str,
     name: &str,
+    new_name: Option<&str>,
     expr: Option<&str>,
     desc: Option<&str>,
     display_folder: Option<&str>,
@@ -615,6 +618,7 @@ async fn tmsl_with_tom_fallback(
         catalog,
         table,
         name,
+        new_name,
         expression: expr,
         description: desc,
         display_folder,
@@ -777,6 +781,7 @@ pub async fn add_measure(
         catalog,
         table,
         name,
+        None,
         Some(expr),
         desc,
         display_folder,
@@ -787,7 +792,7 @@ pub async fn add_measure(
     .await
 }
 
-/// 修改已有度量值（TMSL alter）。
+/// 修改已有度量值（TMSL alter）。`new_name` 非空且与原名称不同时同时重命名。
 /// 注意：TMSL alter 是对象级替换，Option 为 None 的字段不会发送；
 /// 若目标实例将其重置为默认值，请先读取原值再一次性提交全字段。
 pub async fn update_measure(
@@ -795,6 +800,7 @@ pub async fn update_measure(
     catalog: &str,
     table: &str,
     name: &str,
+    new_name: Option<&str>,
     expr: &str,
     desc: Option<&str>,
     display_folder: Option<&str>,
@@ -805,13 +811,20 @@ pub async fn update_measure(
     validate_identifier(name, "度量值名称")?;
     validate_expression(expr)?;
 
-    let def = measure_definition(name, expr, desc, display_folder, format_string);
-    let tmsl = tmsl_alter(catalog, table, &def);
+    let target_name = new_name.map(str::trim).filter(|s| !s.is_empty());
+    if let Some(n) = target_name {
+        validate_identifier(n, "度量值名称")?;
+    }
+    let final_name = target_name.unwrap_or(name);
+
+    let def = measure_definition(final_name, expr, desc, display_folder, format_string);
+    let tmsl = tmsl_alter(catalog, table, name, &def);
     tmsl_with_tom_fallback(
         port,
         catalog,
         table,
         name,
+        target_name,
         Some(expr),
         desc,
         display_folder,
@@ -839,6 +852,7 @@ pub async fn delete_measure(
         catalog,
         table,
         name,
+        None,
         None,
         None,
         None,
@@ -894,6 +908,8 @@ pub struct TomMeasureRequest<'a> {
     pub catalog: &'a str,
     pub table: &'a str,
     pub name: &'a str,
+    /// 可选：更新时把度量值重命名为该名称（仅 Update 使用；空/相同表示不改名）。
+    pub new_name: Option<&'a str>,
     pub expression: Option<&'a str>,
     pub description: Option<&'a str>,
     pub display_folder: Option<&'a str>,
@@ -1005,6 +1021,11 @@ try {
             if (-not $tbl) { throw "表 '$($p.table)' 不存在" }
             $m = $tbl.Measures.Find($p.name)
             if (-not $m) { throw "度量值 '$($p.name)' 不存在" }
+            if ($p.newName -and [string]$p.newName -ne [string]$p.name) {
+                $newName = [string]$p.newName
+                if ($tbl.Measures.Find($newName)) { throw "度量值 '$newName' 已存在" }
+                $m.Name = $newName
+            }
             $m.Expression = $p.expression
             if ($null -ne $p.description) { $m.Description = $p.description }
             if ($null -ne $p.displayFolder) { $m.DisplayFolder = $p.displayFolder }
@@ -1209,6 +1230,11 @@ impl<'a> TomMeasureRequest<'a> {
         } else if self.action != TomMeasureAction::Delete {
             validate_identifier(self.name, "度量值名称")?;
         }
+        if self.action == TomMeasureAction::Update {
+            if let Some(n) = self.new_name.map(str::trim).filter(|s| !s.is_empty()) {
+                validate_identifier(n, "度量值名称")?;
+            }
+        }
         if self.action != TomMeasureAction::Delete && self.action != TomMeasureAction::MoveFolder {
             let expr = self
                 .expression
@@ -1235,6 +1261,13 @@ impl<'a> TomMeasureRequest<'a> {
         obj.insert("catalog".to_string(), json!(self.catalog));
         obj.insert("table".to_string(), json!(self.table));
         obj.insert("name".to_string(), json!(self.name));
+        if self.action == TomMeasureAction::Update {
+            if let Some(n) = self.new_name.map(str::trim).filter(|s| !s.is_empty()) {
+                if n != self.name {
+                    obj.insert("newName".to_string(), json!(n));
+                }
+            }
+        }
         if !self.move_names.is_empty() {
             obj.insert("moveNames".to_string(), json!(self.move_names));
         }
@@ -1263,11 +1296,30 @@ impl<'a> TomMeasureRequest<'a> {
         self.validate()?;
         let mut obj = Map::new();
         obj.insert("op".to_string(), json!("tom.apply"));
-        obj.insert("action".to_string(), json!(self.action.as_str()));
+        // 托管桥接的 alter 分支支持 oldName → name 重命名；改名时走 alter，
+        // 否则沿用 update（两者都按 name 定位并写入表达式/描述/文件夹/格式）。
+        let rename_to = if self.action == TomMeasureAction::Update {
+            self.new_name
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && *s != self.name)
+        } else {
+            None
+        };
+        obj.insert(
+            "action".to_string(),
+            json!(if rename_to.is_some() {
+                "alter"
+            } else {
+                self.action.as_str()
+            }),
+        );
         obj.insert("port".to_string(), json!(self.port));
         obj.insert("catalog".to_string(), json!(self.catalog));
         obj.insert("table".to_string(), json!(self.table));
-        obj.insert("name".to_string(), json!(self.name));
+        obj.insert("name".to_string(), json!(rename_to.unwrap_or(self.name)));
+        if rename_to.is_some() {
+            obj.insert("oldName".to_string(), json!(self.name));
+        }
         if !self.move_names.is_empty() {
             obj.insert("names".to_string(), json!(self.move_names));
         }
@@ -1418,6 +1470,7 @@ pub async fn add_measure_via_powershell(
         catalog,
         table,
         name,
+        new_name: None,
         expression: Some(expr),
         description: desc,
         display_folder,
@@ -1447,6 +1500,7 @@ pub async fn update_measure_via_powershell(
         catalog,
         table,
         name,
+        new_name: None,
         expression: Some(expr),
         description: desc,
         display_folder,
@@ -1472,6 +1526,7 @@ pub async fn delete_measure_via_powershell(
         catalog,
         table,
         name,
+        new_name: None,
         expression: None,
         description: None,
         display_folder: None,
@@ -1499,6 +1554,7 @@ pub async fn move_measures_to_folder_via_powershell(
         catalog,
         table,
         name: "",
+        new_name: None,
         expression: None,
         description: None,
         display_folder: Some(target_folder),
@@ -1560,12 +1616,18 @@ mod tests {
         assert_eq!(create["create"]["parentObject"]["table"], "Sales");
         assert_eq!(create["create"]["measure"]["name"], "Total Sales");
 
-        let alter = tmsl_alter("Model", "Sales", &def);
+        let alter = tmsl_alter("Model", "Sales", "Total Sales", &def);
         assert_eq!(alter["alter"]["object"]["measure"], "Total Sales");
         assert_eq!(
             alter["alter"]["measure"]["expression"],
             "SUM(Sales[Amount])"
         );
+
+        // 重命名：object 指向旧名，measure 定义使用新名
+        let renamed = measure_definition("Revenue", "SUM(Sales[Amount])", None, None, None);
+        let alter_rename = tmsl_alter("Model", "Sales", "Total Sales", &renamed);
+        assert_eq!(alter_rename["alter"]["object"]["measure"], "Total Sales");
+        assert_eq!(alter_rename["alter"]["measure"]["name"], "Revenue");
 
         let delete = tmsl_delete("Model", "Sales", "Total Sales");
         assert_eq!(delete["delete"]["object"]["measure"], "Total Sales");
@@ -1586,6 +1648,7 @@ mod tests {
             catalog: "Model",
             table: "T",
             name: "M",
+            new_name: None,
             expression: Some("1"),
             description: Some("d"),
             display_folder: Some("f"),
@@ -1599,6 +1662,41 @@ mod tests {
         assert_eq!(payload["port"], 62313);
         assert_eq!(payload["expression"], "1");
         assert!(payload.get("assemblyDir").is_none());
+    }
+
+    #[test]
+    fn update_rename_routes_old_and_new_name_to_all_transports() {
+        let mut r = req(TomMeasureAction::Update);
+        r.new_name = Some("Revenue");
+
+        // 托管桥接：改走 alter，name 为新名、oldName 为旧名
+        let payload = r.native_payload().unwrap();
+        assert_eq!(payload["action"], "alter");
+        assert_eq!(payload["name"], "Revenue");
+        assert_eq!(payload["oldName"], "Total Sales");
+
+        // PowerShell：保留旧名定位 + newName 字段，脚本内执行改名并检查冲突
+        let script = r.build_powershell_tom_script().unwrap();
+        assert!(script.contains("\"newName\":\"Revenue\""));
+        assert!(script.contains("$m.Name = $newName"));
+        assert!(script.contains("已存在"));
+
+        // 未改名时仍走 update，不携带 oldName/newName
+        let same = req(TomMeasureAction::Update);
+        let payload_same = same.native_payload().unwrap();
+        assert_eq!(payload_same["action"], "update");
+        assert!(payload_same.get("oldName").is_none());
+
+        let mut same_name = req(TomMeasureAction::Update);
+        same_name.new_name = Some("Total Sales");
+        let payload_same_name = same_name.native_payload().unwrap();
+        assert_eq!(payload_same_name["action"], "update");
+        assert!(payload_same_name.get("oldName").is_none());
+
+        // 新名同样做标识符校验
+        let mut bad = req(TomMeasureAction::Update);
+        bad.new_name = Some("bad\u{0001}name");
+        assert!(bad.validate().is_err());
     }
 
     #[test]
@@ -1655,6 +1753,7 @@ mod tests {
             catalog: "SalesModel",
             table: "Sales",
             name: "Total Sales",
+            new_name: None,
             expression: Some("SUM(Sales[Amount])"),
             description: Some("销售额"),
             display_folder: Some("KPI"),
@@ -1736,6 +1835,7 @@ function 'HtmlKit.CardGrid' = (Cards : STRING) => Cards
             catalog: "SalesModel",
             table: "Sales",
             name: "",
+            new_name: None,
             expression: None,
             description: None,
             display_folder: Some("KPI\\Q1"),
@@ -1767,6 +1867,7 @@ function 'HtmlKit.CardGrid' = (Cards : STRING) => Cards
             catalog: "SalesModel",
             table: "Sales",
             name: "",
+            new_name: None,
             expression: None,
             description: None,
             display_folder: Some("KPI"),
@@ -1794,6 +1895,7 @@ function 'HtmlKit.CardGrid' = (Cards : STRING) => Cards
             catalog: "SalesModel",
             table: "Sales",
             name: "",
+            new_name: None,
             expression: None,
             description: None,
             display_folder: Some("KPI"),

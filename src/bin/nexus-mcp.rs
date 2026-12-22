@@ -178,10 +178,11 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "update_measure",
-            "更新度量值表达式/描述/文件夹/格式",
+            "更新度量值表达式/描述/文件夹/格式（可选重命名）",
             json!({
                 "table": {"type": "string"},
                 "name": {"type": "string"},
+                "new_name": {"type": "string", "description": "新名称（可选，留空保持不变）"},
                 "expression": {"type": "string"},
                 "description": {"type": "string"},
                 "display_folder": {"type": "string"},
@@ -476,11 +477,17 @@ async fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
         "update_measure" => {
             let (port, catalog) = ensure_conn().await?;
             let (desc, folder, fmt) = (s("description"), s("display_folder"), s("format_string"));
+            let new_name = s("new_name");
             nexus_rust::core::tom_write::update_measure(
                 port,
                 &catalog,
                 &s("table"),
                 &s("name"),
+                if new_name.trim().is_empty() {
+                    None
+                } else {
+                    Some(new_name.as_str())
+                },
                 &s("expression"),
                 if desc.is_empty() {
                     None
