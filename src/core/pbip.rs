@@ -368,13 +368,17 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                             .unwrap_or("")
                             .to_string()
                     };
+                    let mut description = get("description");
+                    if description.is_empty() {
+                        description = description_before(&lines, i);
+                    }
                     out["measures"].as_array_mut().unwrap().push(json!({
                         "name": n, "table": table, "expression": expr,
                         "isHidden": truthy(&get("ishidden")),
                         "formatString": get("formatstring"),
                         "displayFolder": get("displayfolder"),
                         "lineageTag": get("lineagetag"),
-                        "description": get("description"),
+                        "description": description,
                         "file": "",
                     }));
                     i = end;
@@ -816,12 +820,83 @@ pub fn read_tmdl_file(path_str: &str, relative: &str) -> Value {
     }
 }
 
+/// 校验 TMDL 相对路径：只允许 definition/ 下的 .tmdl 文件，禁止路径穿越。
+fn validate_tmdl_relative(relative: &str) -> Result<(), String> {
+    let r = relative.trim().replace('\\', "/");
+    if r.is_empty() {
+        return Err("relative 不能为空".to_string());
+    }
+    if r.starts_with('/') || r.contains(':') || r.split('/').any(|seg| seg == "..") {
+        return Err(format!("非法 TMDL 相对路径：{relative}"));
+    }
+    if !r.to_ascii_lowercase().ends_with(".tmdl") {
+        return Err(format!("只能写入 .tmdl 文件：{relative}"));
+    }
+    Ok(())
+}
+
+/// 按官方 TMDL 语法检查会直接导致 Power BI 无法打开的高频错误，返回第一条问题。
+/// 规则来源：TMDL 用制表符缩进表示层级关系；顶层对象声明顶格，属性缩进一级，
+/// 多行表达式再深一级；描述用对象声明上方的 `///` 行，`//` 不是 TMDL 注释。
+pub fn validate_tmdl(relative: &str, content: &str) -> Option<String> {
+    let rel = relative.trim().replace('\\', "/").to_ascii_lowercase();
+    let is_database = rel == "database.tmdl" || rel.ends_with("/database.tmdl");
+    let mut first_seen = false;
+    for (idx, line) in content.lines().enumerate() {
+        let line_no = idx + 1;
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let indent_end = line.len() - line.trim_start_matches([' ', '\t']).len();
+        let indent = &line[..indent_end];
+        let tabs = indent.chars().filter(|c| *c == '\t').count();
+        let preview: String = trimmed.chars().take(60).collect();
+        if indent.starts_with(' ') {
+            return Some(format!(
+                "第 {line_no} 行用空格缩进：TMDL 必须用制表符 Tab 缩进（多行表达式可在 Tab 之后再用空格对齐）：{preview}"
+            ));
+        }
+        if !first_seen {
+            first_seen = true;
+            if tabs > 0 {
+                return Some(format!(
+                    "第 {line_no} 行是文件首个非空行，TMDL 顶层对象声明不能缩进：{preview}"
+                ));
+            }
+        } else if is_database && tabs == 0 {
+            return Some(format!(
+                "database.tmdl 第 {line_no} 行未缩进：除首行 `database` 外，所有属性必须缩进一个 Tab：{preview}"
+            ));
+        }
+        if trimmed.starts_with("//") && !trimmed.starts_with("///") && tabs <= 1 {
+            return Some(format!(
+                "第 {line_no} 行是 `//` 注释：TMDL 没有结构层 `//` 注释（Power BI 会报 Invalid indentation）。对象说明请改用与对象同缩进的 `///` 行，或删除该行：{preview}"
+            ));
+        }
+    }
+    if !first_seen {
+        return Some("TMDL 内容为空".to_string());
+    }
+    None
+}
+
 pub fn write_tmdl_file(path_str: &str, relative: &str, content: &str) -> Value {
     let root = Path::new(path_str);
     let sm = match find_subdir_suffix(root, ".SemanticModel") {
         Some(d) => d,
         None => return json!({"success": false, "error": "未找到 .SemanticModel 文件夹"}),
     };
+    if let Err(e) = validate_tmdl_relative(relative) {
+        return json!({"success": false, "error": e});
+    }
+    if let Some(problem) = validate_tmdl(relative, content) {
+        return json!({
+            "success": false,
+            "error": format!("TMDL 校验未通过，未写入文件：{problem}"),
+            "validation": problem,
+        });
+    }
     let p = sm.join("definition").join(relative);
     // TMDL 是纯文本而非 JSON，需原子写入原始内容（不能经过 write_json_atomic）。
     let tmp = p.with_extension(format!(
@@ -868,14 +943,46 @@ fn tmdl_value(v: &str) -> String {
     }
 }
 
+/// 返回已有度量值声明的 Tab 缩进层数（TMDL 对象层级用制表符表示）。
 fn tmdl_measure_indent(lines: &[String]) -> usize {
     for line in lines {
         let t = line.trim();
         if t.to_ascii_lowercase().starts_with("measure ") {
-            return indent_of(line);
+            let tabs = line.chars().take_while(|c| *c == '\t').count();
+            if tabs > 0 {
+                return tabs;
+            }
+            // 兼容用空格缩进的旧文件
+            return (indent_of(line) / 4).max(1);
         }
     }
-    4
+    1
+}
+
+/// 读取对象声明上方连续的 `///` 描述行（官方 TMDL 描述语法）。
+fn description_before(lines: &[String], start: usize) -> String {
+    let mut collected: Vec<String> = Vec::new();
+    let mut i = start;
+    while i > 0 {
+        let prev = lines[i - 1].trim();
+        if let Some(rest) = prev.strip_prefix("///") {
+            collected.push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
+            i -= 1;
+        } else {
+            break;
+        }
+    }
+    collected.reverse();
+    collected.join("\n").trim().to_string()
+}
+
+/// 度量值块（含上方 `///` 描述行）的起始行，替换/删除时一并处理描述行。
+fn measure_block_start(lines: &[String], start: usize) -> usize {
+    let mut s = start;
+    while s > 0 && lines[s - 1].trim().starts_with("///") {
+        s -= 1;
+    }
+    s
 }
 
 fn find_table_file(root: &Path, table: &str) -> Option<PathBuf> {
@@ -957,6 +1064,11 @@ fn measure_parts(
             }
         }
     }
+    // 官方 TMDL 把描述写成对象声明上方的 `///` 行，优先于旧式 description 属性。
+    let desc = description_before(lines, start);
+    if !desc.is_empty() {
+        props.insert("description".into(), Value::String(desc));
+    }
     let expr = match inline {
         Some(e) if !e.trim().is_empty() => e,
         _ => {
@@ -985,14 +1097,32 @@ fn build_measure_block(
     name: &str,
     expr: &str,
     props: &Map<String, Value>,
-    indent: usize,
+    indent_tabs: usize,
 ) -> Vec<String> {
-    let pad = " ".repeat(indent);
+    let pad = "\t".repeat(indent_tabs);
+    let prop_pad = format!("{pad}\t");
     let mut out = Vec::new();
+    // 描述写成对象声明上方的 `///` 行（官方 TMDL 语法，description 不是属性）。
+    if let Some(desc) = props.get("description").and_then(|v| v.as_str()) {
+        for line in desc.lines() {
+            let line = line.trim();
+            if line.is_empty() {
+                out.push(format!("{pad}///"));
+            } else {
+                out.push(format!("{pad}/// {line}"));
+            }
+        }
+    }
     if expr.contains('\n') {
+        // 多行表达式比属性再深一级（对象 -> 属性 -> 表达式），统一用 Tab 缩进。
         out.push(format!("{pad}measure {} =", quote_dax_name(name)));
         for line in expr.lines() {
-            out.push(format!("{}    {}", pad, line));
+            let line = line.trim();
+            if line.is_empty() {
+                out.push(String::new());
+            } else {
+                out.push(format!("{pad}\t\t{line}"));
+            }
         }
     } else {
         out.push(format!(
@@ -1001,16 +1131,10 @@ fn build_measure_block(
             expr.trim()
         ));
     }
-    for key in [
-        "formatString",
-        "displayFolder",
-        "description",
-        "isHidden",
-        "lineageTag",
-    ] {
+    for key in ["formatString", "displayFolder", "isHidden", "lineageTag"] {
         if let Some(v) = props.get(key).and_then(|v| v.as_str()) {
             if !v.is_empty() {
-                out.push(format!("{}    {}: {}", pad, key, tmdl_value(v)));
+                out.push(format!("{prop_pad}{}: {}", key, tmdl_value(v)));
             }
         }
     }
@@ -1111,7 +1235,8 @@ pub fn add_measure(
             expr.to_string()
         };
         let block = build_measure_block(name, &final_expr, &props, indent);
-        lines.splice(s..e, block);
+        let bs = measure_block_start(&lines, s);
+        lines.splice(bs..e, block);
     } else {
         final_expr = expr.to_string();
     }
@@ -1124,7 +1249,8 @@ pub fn add_measure(
     } else {
         let (s, e) = find_measure_range(&lines, name).unwrap();
         let block = build_measure_block(name, &final_expr, &props, indent);
-        lines.splice(s..e, block);
+        let bs = measure_block_start(&lines, s);
+        lines.splice(bs..e, block);
     }
     if let Err(e) = save_tmdl_lines(root, &rel, &lines) {
         return e;
@@ -1140,7 +1266,8 @@ pub fn delete_measure(path_str: &str, table: &str, name: &str) -> Value {
     };
     match find_measure_range(&lines, name) {
         Some((s, e)) => {
-            lines.drain(s..e);
+            let bs = measure_block_start(&lines, s);
+            lines.drain(bs..e);
             if let Err(e) = save_tmdl_lines(root, &rel, &lines) {
                 return e;
             }
@@ -1178,7 +1305,8 @@ pub fn batch_delete_measures(path_str: &str, measures: &[Value]) -> Value {
         };
         for name in names {
             if let Some((s, e)) = find_measure_range(&lines, &name) {
-                lines.drain(s..e);
+                let bs = measure_block_start(&lines, s);
+                lines.drain(bs..e);
                 deleted += 1;
             } else {
                 failed += 1;
@@ -1227,7 +1355,8 @@ pub fn set_measures_folder(
                     Value::String(target_folder.to_string()),
                 );
                 let block = build_measure_block(&name, &expr, &props, indent);
-                lines.splice(s..e, block);
+                let bs = measure_block_start(&lines, s);
+                lines.splice(bs..e, block);
                 changed += 1;
             }
         }
@@ -1275,7 +1404,8 @@ pub fn update_measure(
     apply_measure_overrides(&mut props, desc, display_folder, format_string, None);
     let indent = tmdl_measure_indent(&lines);
     let block = build_measure_block(&final_name, &final_expr, &props, indent);
-    lines.splice(s..e, block);
+    let bs = measure_block_start(&lines, s);
+    lines.splice(bs..e, block);
     if let Err(e) = save_tmdl_lines(root, &rel, &lines) {
         return e;
     }
@@ -2097,18 +2227,23 @@ pub fn apply_report_theme(
     tc["customTheme"] = json!({"name": file_name, "type": "RegisteredResources", "reportVersionAtImport": version_value()});
     data["themeCollection"] = tc;
     if apply_report_settings {
-        data["settings"] = json!({
-            "useStylableVisualContainerHeader": true,
-            "exportDataMode": "AllowSummarized",
-            "defaultDrillFilterOtherVisuals": true,
-            "allowChangeFilterTypes": true,
-            "useEnhancedTooltips": true,
-            "useDefaultAggregateDisplayName": true,
-        });
-        data["objects"] = json!({
-            "section": [{"properties": {"verticalAlignment": {"expr": {"Literal": {"Value": "'Top'"}}}}}],
-            "outspacePane": [{"properties": {"expanded": {"expr": {"Literal": {"Value": "false"}}}}}],
-        });
+        // 只在缺失时补默认报告设置，不覆盖报告原有配置。
+        if !data.get("settings").map(|v| v.is_object()).unwrap_or(false) {
+            data["settings"] = json!({
+                "useStylableVisualContainerHeader": true,
+                "exportDataMode": "AllowSummarized",
+                "defaultDrillFilterOtherVisuals": true,
+                "allowChangeFilterTypes": true,
+                "useEnhancedTooltips": true,
+                "useDefaultAggregateDisplayName": true,
+            });
+        }
+        if !data.get("objects").map(|v| v.is_object()).unwrap_or(false) {
+            data["objects"] = json!({
+                "section": [{"properties": {"verticalAlignment": {"expr": {"Literal": {"Value": "'Top'"}}}}}],
+                "outspacePane": [{"properties": {"expanded": {"expr": {"Literal": {"Value": "false"}}}}}],
+            });
+        }
     }
     if let Err(e) = write_report_json(&report_json_path, &data) {
         return json!({"success": false, "error": e});
@@ -2218,7 +2353,7 @@ mod tests {
         fs::create_dir_all(&def).unwrap();
         fs::write(
             def.join("Sales.tmdl"),
-            "table 'Sales'\n    column Amount\n        dataType: Double\n",
+            "table 'Sales'\n\tcolumn Amount\n\t\tdataType: Double\n",
         )
         .unwrap();
         let p = root.to_str().unwrap();
@@ -2438,6 +2573,154 @@ mod tests {
         assert_eq!(b["visualType"], "tableEx");
         assert_eq!(b["bindings"][0]["role"], "Values");
         assert_eq!(b["bindings"][0]["fields"][0]["ref"], "Sales[Region]");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn validate_tmdl_rejects_broken_database_comment_and_space_indent() {
+        // 用户实测中 AI 写入的 database.tmdl：第 4 行顶格 `//` 注释导致 Power BI 报 Invalid indentation
+        let bad = "database\n\tcompatibilityLevel: 1606\n\n// PBIP 工具测试：write_tmdl 写入验证\n";
+        let p = validate_tmdl("database.tmdl", bad).expect("应拒绝顶格 // 注释");
+        assert!(p.contains("第 4 行") && p.contains("//"), "unexpected: {p}");
+        assert!(validate_tmdl("database.tmdl", "database\n\tcompatibilityLevel: 1606\n").is_none());
+        // 空格缩进不是合法 TMDL
+        assert!(validate_tmdl(
+            "tables/Sales.tmdl",
+            "table 'Sales'\n    column A\n        dataType: String\n"
+        )
+        .is_some());
+        // 首个非空行不能缩进；内容不能为空
+        assert!(validate_tmdl("tables/Sales.tmdl", "\n\ttable 'Sales'\n").is_some());
+        assert!(validate_tmdl("tables/Sales.tmdl", "   \n\t\n").is_some());
+        // 合法的 Tab 缩进 + `///` 描述可通过
+        let good = "table 'Sales'\n\t/// 销售额\n\tmeasure M = SUM ( 'Sales'[A] )\n\t\tformatString: \"0.00\"\n";
+        assert!(validate_tmdl("tables/Sales.tmdl", good).is_none());
+    }
+
+    #[test]
+    fn write_tmdl_file_rejects_invalid_content_and_paths() {
+        let root = std::env::temp_dir().join(format!(
+            "nexus-write-tmdl-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let def = root.join("Model.SemanticModel").join("definition");
+        fs::create_dir_all(&def).unwrap();
+        let original = "database\n\tcompatibilityLevel: 1606\n";
+        fs::write(def.join("database.tmdl"), original).unwrap();
+        let p = root.to_str().unwrap();
+
+        let r = write_tmdl_file(
+            p,
+            "database.tmdl",
+            "database\n\tcompatibilityLevel: 1606\n\n// PBIP 工具测试：write_tmdl 写入验证\n",
+        );
+        assert_eq!(r["success"], false, "unexpected: {r}");
+        assert!(r["error"].as_str().unwrap().contains("TMDL 校验未通过"));
+        assert_eq!(
+            fs::read_to_string(def.join("database.tmdl")).unwrap(),
+            original,
+            "校验失败时不能改动原文件"
+        );
+
+        assert_eq!(write_tmdl_file(p, "../escape.tmdl", "database\n")["success"], false);
+        assert_eq!(write_tmdl_file(p, "database.json", "{}")["success"], false);
+
+        let r = write_tmdl_file(p, "database.tmdl", original);
+        assert_eq!(r["success"], true, "unexpected: {r}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn measure_blocks_use_tabs_and_description_lines() {
+        let root = std::env::temp_dir().join(format!(
+            "nexus-measure-tabs-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let def = root.join("Model.SemanticModel").join("definition");
+        fs::create_dir_all(&def).unwrap();
+        let file = def.join("Sales.tmdl");
+        fs::write(&file, "table 'Sales'\n\tcolumn Amount\n\t\tdataType: Double\n").unwrap();
+        let p = root.to_str().unwrap();
+
+        let r = add_measure(
+            p,
+            "Sales",
+            "Total",
+            "VAR a = SUM ( 'Sales'[Amount] )\nRETURN\n    a * 2",
+            Some("总销售额\n第二行"),
+            Some("核心指标"),
+            Some("#,##0"),
+            None,
+            false,
+        );
+        assert_eq!(r["success"], true, "unexpected: {r}");
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(
+            text.contains("\t/// 总销售额\n\t/// 第二行\n\tmeasure 'Total' =\n"),
+            "描述应写成对象上方的 /// 行：{text:?}"
+        );
+        assert!(text.contains("\t\t\tVAR a = SUM"), "多行表达式应再缩进一级：{text:?}");
+        assert!(!text.contains("description:"), "description 不是 TMDL 属性：{text:?}");
+        assert!(validate_tmdl("tables/Sales.tmdl", &text).is_none(), "{text:?}");
+
+        let v = parse_tmdl_file(&file);
+        assert_eq!(v["measures"][0]["description"], "总销售额\n第二行");
+        let m = get_measure(p, "Sales", "Total");
+        assert_eq!(m["success"], true, "unexpected: {m}");
+        assert_eq!(m["description"], "总销售额\n第二行");
+
+        let r = update_measure(
+            p,
+            "Sales",
+            "measure",
+            "Total",
+            "Total",
+            "SUM ( 'Sales'[Amount] )",
+            Some("新说明"),
+            Some("#,##0"),
+            None,
+        );
+        assert_eq!(r["success"], true, "unexpected: {r}");
+        let text = fs::read_to_string(&file).unwrap();
+        assert_eq!(text.matches("///").count(), 1, "旧描述行应被替换：{text:?}");
+        assert!(text.contains("\t/// 新说明\n\tmeasure 'Total' = SUM"), "{text:?}");
+        assert!(!text.contains("第二行"), "{text:?}");
+
+        let r = delete_measure(p, "Sales", "Total");
+        assert_eq!(r["success"], true, "unexpected: {r}");
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(!text.contains("///") && !text.contains("measure"), "{text:?}");
+        assert!(text.contains("\tcolumn Amount"), "{text:?}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn apply_theme_preserves_existing_report_settings() {
+        let root = std::env::temp_dir().join(format!(
+            "nexus-theme-preserve-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let def = root.join("Demo.Report").join("definition");
+        fs::create_dir_all(&def).unwrap();
+        fs::write(
+            def.join("report.json"),
+            r#"{"settings":{"useStylableVisualContainerHeader":false},"objects":{"section":[{"properties":{"x":{"expr":{"Literal":{"Value":"1D"}}}}}]}}"#,
+        )
+        .unwrap();
+        let r = apply_report_theme(
+            root.to_str().unwrap(),
+            None,
+            Some("Test Theme"),
+            Some("TestTheme.json"),
+            None,
+            true,
+        );
+        assert_eq!(r["success"], true, "unexpected: {r}");
+        let data: Value =
+            serde_json::from_str(&fs::read_to_string(def.join("report.json")).unwrap()).unwrap();
+        assert_eq!(data["settings"]["useStylableVisualContainerHeader"], false);
+        assert!(data["objects"]["section"].is_array());
+        assert_eq!(data["themeCollection"]["customTheme"]["name"], "TestTheme.json");
         let _ = fs::remove_dir_all(&root);
     }
 }

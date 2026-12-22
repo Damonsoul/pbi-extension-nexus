@@ -81,6 +81,8 @@ const PBIP_TEMPLATE: &str =
      - 所有 pbip_* 工具默认作用于该项目目录，path 参数可省略。\n\
      - 先调用 pbip_scan 获取表、列、度量值名称、关系、报表页面与文件清单，再按需用 pbip_list_files / pbip_read_measure / pbip_read_tmdl / pbip_list_pages / pbip_get_page_layout / pbip_get_visual_bindings / pbip_measure_lineage 查看细节。\n\
      - pbip_read_tmdl 按字符分页返回，大文件不要一次读完，按 hint 中的 offset 续读。\n\
+     - TMDL 语法严格依赖缩进：用制表符 Tab 缩进，顶层对象声明（database / model / table / relationship）顶格，对象属性缩进 1 个 Tab，多行表达式再深 1 个 Tab；TMDL 没有 // 结构注释（写进 database.tmdl 等文件会让 Power BI 报 Invalid indentation），对象说明只能写成对象声明上方、与对象同缩进的 /// 行。\n\
+     - 修改度量值优先用 pbip_measure_add / pbip_measure_update / pbip_measure_delete，不要用 pbip_write_tmdl 重写整张表；确需 pbip_write_tmdl 时必须先读取原文件、保留其余全部内容，写入后重新读取核对。\n\
      - 修改前先读取当前内容；写入后用对应读取工具核对结果。pbip_write_tmdl、pbip_measure_delete、pbip_apply_theme 会触发用户审批。";
 
 /// 从配置中取出已启用的工具名，兼容数组与对象映射两种形式。
@@ -241,7 +243,10 @@ const TOOL_DOCS: &[(&str, &str)] = &[
     ("pbip_list_pages", "列出 PBIP 报表页面"),
     ("pbip_get_page_layout", "查看 PBIP 报表某页的页面信息与视觉对象布局"),
     ("pbip_get_visual_bindings", "查看 PBIP 报表某视觉对象绑定的字段"),
-    ("pbip_write_tmdl", "整文件写入 PBIP 的 TMDL 文件（需审批）"),
+    (
+        "pbip_write_tmdl",
+        "整文件写入 PBIP 的 TMDL 文件（需审批；Tab 缩进，无 // 注释，写前先读）",
+    ),
     ("pbip_measure_add", "在 PBIP 离线模型中新增度量值"),
     ("pbip_measure_update", "修改 PBIP 离线模型中已有度量值"),
     ("pbip_measure_delete", "删除 PBIP 离线模型中的度量值（需审批）"),

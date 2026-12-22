@@ -6,6 +6,16 @@ let dashboardConfig = null;
 let currentDashboardIndex = -1; // 改用 Index 追踪
 let articlesData = [];
 let articleLastReadTs = 0;
+// 「资讯」侧边栏只保留一个 NEW 徽标：看板或文章任一有未读即显示。
+let hasNewDashboards = false;
+let hasNewArticles = false;
+
+function updateNewsBadge() {
+    const badge = document.getElementById('sidebar-badge');
+    if (!badge) return;
+    if (hasNewDashboards || hasNewArticles) badge.classList.remove('d-none');
+    else badge.classList.add('d-none');
+}
 
 // --- 看板逻辑 ---
 function escapeHtml(value) {
@@ -48,9 +58,8 @@ async function checkDashboardUpdates() {
             db._isNew = false;
         }
     });
-    const sidebarBadge = document.getElementById('sidebar-badge');
-    if (hasNew) sidebarBadge.classList.remove('d-none');
-    else sidebarBadge.classList.add('d-none');
+    hasNewDashboards = hasNew;
+    updateNewsBadge();
 }
 
 function renderDashboardTabs() {
@@ -150,17 +159,18 @@ async function initArticles() {
     articlesData = articles;
     articleLastReadTs = lastReadTs;
     checkArticleUpdates();
-    if (!document.getElementById('page-articles').classList.contains('d-none')) {
-        renderArticles();
-    }
+    renderArticles();
 }
 
 function checkArticleUpdates() {
-    if (!articlesData || articlesData.length === 0) return;
+    if (!articlesData || articlesData.length === 0) {
+        hasNewArticles = false;
+        updateNewsBadge();
+        return;
+    }
     const latestTs = Math.max(...articlesData.map(a => a.timestamp));
-    const badge = document.getElementById('sidebar-badge-articles');
-    if (latestTs > articleLastReadTs) badge.classList.remove('d-none');
-    else badge.classList.add('d-none');
+    hasNewArticles = latestTs > articleLastReadTs;
+    updateNewsBadge();
 }
 
 function searchArticles() {
