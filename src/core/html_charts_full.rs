@@ -970,9 +970,7 @@ fn build_extra_dax(chart: &str, args: &Value) -> Result<String, String> {
         let mut parts = ret_parts.clone();
         parts.push(html_charts::dax_lit(&format!(
             "<div class='hc {} {}'>{}",
-            cls,
-            shell,
-            head
+            cls, shell, head
         )));
         if !subtitle.is_empty() {
             parts.push(html_charts::dax_lit(&format!(
@@ -1158,7 +1156,10 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
                     if let Some(m) = o.get("measure").and_then(|v| v.as_str()) {
                         measures.push(measure_ref(m));
                         labels.push(
-                            o.get("label").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                            o.get("label")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("")
+                                .to_string(),
                         );
                     }
                 }
@@ -1180,8 +1181,7 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
     }
     let dim = req_str(args, "category", "维度列（背面拆解用）").and_then(|c| col_ref(&c))?;
 
-    let mut vars: Vec<(String, String)> =
-        vec![("__base".into(), format!("VALUES ( {dim} )"))];
+    let mut vars: Vec<(String, String)> = vec![("__base".into(), format!("VALUES ( {dim} )"))];
     let mut cards: Vec<String> = Vec::new();
     for (i, m) in measures.iter().enumerate() {
         let n = i + 1;
@@ -1193,31 +1193,23 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
                 l
             }
         };
-        vars.push((
-            format!("__c{n}"),
-            m.clone(),
-        ));
+        vars.push((format!("__c{n}"), m.clone()));
         vars.push((
             format!("__t{n}"),
-            format!("ADDCOLUMNS ( __base, {}, {} )", html_charts::dax_lit("@y"), m),
+            format!(
+                "ADDCOLUMNS ( __base, {}, {} )",
+                html_charts::dax_lit("@y"),
+                m
+            ),
         ));
         vars.push((format!("__n{n}"), format!("COUNTROWS ( __t{n} )")));
         vars.push((
             format!("__top{n}"),
-            format!("TOPN ( {top_n}, __t{n}, [@y], DESC )", ),
+            format!("TOPN ( {top_n}, __t{n}, [@y], DESC )",),
         ));
-        vars.push((
-            format!("__rest{n}"),
-            format!("EXCEPT ( __t{n}, __top{n} )"),
-        ));
-        vars.push((
-            format!("__rn{n}"),
-            format!("COUNTROWS ( __rest{n} )"),
-        ));
-        vars.push((
-            format!("__rv{n}"),
-            format!("SUMX ( __rest{n}, [@y] )"),
-        ));
+        vars.push((format!("__rest{n}"), format!("EXCEPT ( __t{n}, __top{n} )")));
+        vars.push((format!("__rn{n}"), format!("COUNTROWS ( __rest{n} )")));
+        vars.push((format!("__rv{n}"), format!("SUMX ( __rest{n}, [@y] )")));
         // 背面明细行：维度值做 HTML 转义，与手工版一致。
         let dim_escaped = format!(
             "SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( {dim}, {}, {} ), {}, {} ), {}, {} ), {}, {} )",
@@ -1234,10 +1226,7 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
             html_charts::dax_lit("<div class='hc-flip__r'><b>"),
             dim_escaped,
             html_charts::dax_lit("</b><u>"),
-            format!(
-                "FORMAT ( [@y], {} )",
-                html_charts::dax_lit(&fmt)
-            ),
+            format!("FORMAT ( [@y], {} )", html_charts::dax_lit(&fmt)),
             html_charts::dax_lit("</u></div>"),
         ];
         vars.push((
@@ -1256,10 +1245,7 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
                     html_charts::dax_lit("<div class='hc-flip__more'>其他 "),
                     format!("__rn{n}"),
                     html_charts::dax_lit(" 项 合计 "),
-                    format!(
-                        "FORMAT ( __rv{n}, {} )",
-                        html_charts::dax_lit(&fmt)
-                    ),
+                    format!("FORMAT ( __rv{n}, {} )", html_charts::dax_lit(&fmt)),
                     html_charts::dax_lit("</div>"),
                 ]
                 .join(" & "),
@@ -1287,10 +1273,7 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
                 "<div class='hc-flip__f'><div class='hc-flip__k'>{}</div><div class='hc-flip__v'>",
                 html_escape(&label)
             )),
-            format!(
-                "FORMAT ( __c{n}, {} )",
-                html_charts::dax_lit(&fmt)
-            ),
+            format!("FORMAT ( __c{n}, {} )", html_charts::dax_lit(&fmt)),
             html_charts::dax_lit("</div>"),
         ];
         if let Some(d) = &delta {
@@ -1315,7 +1298,13 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
         let back = vec![
             html_charts::dax_lit(&format!(
                 "<div class='hc-flip__b'><div class='hc-flip__bt'>{}</div>",
-                html_escape(&format!("拆解 · {}", dim.split('[').nth(1).unwrap_or("维度").trim_end_matches(']')))
+                html_escape(&format!(
+                    "拆解 · {}",
+                    dim.split('[')
+                        .nth(1)
+                        .unwrap_or("维度")
+                        .trim_end_matches(']')
+                ))
             )),
             format!("__rows{n}"),
             format!("__more{n}"),
@@ -2839,7 +2828,10 @@ mod tests {
         let expr = "VAR __a = 1 VAR __b = \"x\" RETURN __a & __b";
         let out = prepend_theme_measure(expr, "[HTML主题 · 鸢尾紫]");
         assert!(out.starts_with("VAR __a = 1"), "VAR 必须在最前");
-        assert!(out.contains("RETURN [HTML主题 · 鸢尾紫] &"), "主题应插在 RETURN 后");
+        assert!(
+            out.contains("RETURN [HTML主题 · 鸢尾紫] &"),
+            "主题应插在 RETURN 后"
+        );
         assert_eq!(out.matches("RETURN").count(), 1);
         // 纯字符串（无 VAR）退回普通前置拼接。
         assert_eq!(prepend_theme_measure("\"abc\"", "[T]"), "[T] & \"abc\"");

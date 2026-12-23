@@ -254,8 +254,15 @@ fn fmt_for(override_fmt: &str, default: &str) -> String {
 /// 与 pyport_static::trim_dot / pyport_script::fmt_num 同实现。
 fn trim_dot_var(expr: &str) -> String {
     let simple = expr.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        && expr.chars().next().map_or(false, |c| c.is_ascii_alphabetic() || c == '_');
-    let wrapped = if simple { expr.to_string() } else { format!("({})", expr) };
+        && expr
+            .chars()
+            .next()
+            .map_or(false, |c| c.is_ascii_alphabetic() || c == '_');
+    let wrapped = if simple {
+        expr.to_string()
+    } else {
+        format!("({})", expr)
+    };
     format!(
         "VAR __tf = {} RETURN IF ( RIGHT ( __tf, 1 ) = \".\", LEFT ( __tf, LEN ( __tf ) - 1 ), __tf )",
         wrapped
@@ -556,7 +563,13 @@ pub fn build_kpi_row_dax(args: &Value) -> Result<String, String> {
 
     let mut vars: Vec<(String, String)> = Vec::new();
     if !hero.is_empty() {
-        vars.push(("__hv".into(), fmt_num(&measure_ref(&hero)?, &html_charts::dax_lit(&fmt_for(&number_format, DEFAULT_FMT)))));
+        vars.push((
+            "__hv".into(),
+            fmt_num(
+                &measure_ref(&hero)?,
+                &html_charts::dax_lit(&fmt_for(&number_format, DEFAULT_FMT)),
+            ),
+        ));
     }
     let mut parts: Vec<Seg> = vec![st("<div class='hc-krow'>")];
     if caption.first().map(|s| !s.is_empty()).unwrap_or(false) {
@@ -695,10 +708,7 @@ pub fn build_kpi_row_dax(args: &Value) -> Result<String, String> {
                     };
                     vars.push((
                         fv.clone(),
-                        fmt_num(
-                            &measure_ref(fm)?,
-                            &html_charts::dax_lit(&f),
-                        ),
+                        fmt_num(&measure_ref(fm)?, &html_charts::dax_lit(&f)),
                     ));
                     parts.push(st(format!(
                         "<div class='hc-krow__ftr'><span class='hc-krow__ftl'>{}</span>\
@@ -1007,10 +1017,7 @@ pub fn build_insight_box_dax(args: &Value) -> Result<String, String> {
         let ov = number_formats.get(i).cloned().unwrap_or_default();
         vars.push((
             format!("__m{}", i + 1),
-            fmt_num(
-                &refs[i],
-                &html_charts::dax_lit(&fmt_for(&ov, DEFAULT_FMT)),
-            ),
+            fmt_num(&refs[i], &html_charts::dax_lit(&fmt_for(&ov, DEFAULT_FMT))),
         ));
     }
     let mut parts: Vec<Seg> = vec![st("<div class='hc-ins'>")];
@@ -1558,7 +1565,9 @@ fn page_block_expr(
             if let Ok(re) = regex::Regex::new(&pattern) {
                 // 分两步：先换成带哨兵的占位，哨兵本身不会再被后续规则命中。
                 let ph = format!("\u{1}{}\u{1}", to);
-                *text = re.replace_all(text, format!("${{pre}}{}${{post}}", ph)).into_owned();
+                *text = re
+                    .replace_all(text, format!("${{pre}}{}${{post}}", ph))
+                    .into_owned();
                 *text = text.replace(&ph, to);
             }
         }

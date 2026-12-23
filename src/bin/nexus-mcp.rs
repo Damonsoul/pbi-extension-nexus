@@ -339,15 +339,12 @@ fn token_matches(provided: Option<&str>, expected: &str) -> bool {
 
 /// 从 params 或 arguments 里取 token；后者兼容把 token 当工具参数的旧客户端。
 fn request_token(params: &Value) -> Option<&str> {
-    params
-        .get("token")
-        .and_then(Value::as_str)
-        .or_else(|| {
-            params
-                .get("arguments")
-                .and_then(|a| a.get("token"))
-                .and_then(Value::as_str)
-        })
+    params.get("token").and_then(Value::as_str).or_else(|| {
+        params
+            .get("arguments")
+            .and_then(|a| a.get("token"))
+            .and_then(Value::as_str)
+    })
 }
 
 /// 写操作必须显式配置 NEXUS_MCP_TOKEN 且请求 token 匹配。
@@ -471,6 +468,8 @@ async fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                 } else {
                     Some(fmt.as_str())
                 },
+                // MCP 侧默认强制重名报错（force_update=false），与 Tauri 命令一致。
+                false,
             )
             .await
         }
@@ -478,6 +477,7 @@ async fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
             let (port, catalog) = ensure_conn().await?;
             let (desc, folder, fmt) = (s("description"), s("display_folder"), s("format_string"));
             let new_name = s("new_name");
+            let kind_arg = s("kind");
             nexus_rust::core::tom_write::update_measure(
                 port,
                 &catalog,
@@ -503,6 +503,12 @@ async fn call_tool(name: &str, args: &Value) -> Result<Value, String> {
                     None
                 } else {
                     Some(fmt.as_str())
+                },
+                // kind：可选（measure/column/folder），与 Tauri 命令一致。
+                if kind_arg.is_empty() {
+                    None
+                } else {
+                    Some(kind_arg.as_str())
                 },
             )
             .await

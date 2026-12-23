@@ -112,8 +112,8 @@ test('save_config 返回 {success,value}（Python 形状）', async () => {
     const r = await api.save_config('http_timeout', 120);
     assert.equal(r.success, true);
     assert.equal(r.value, 120);
-    assert.equal(calls[0][0], 'config_set');
-    assert.deepEqual(calls[0][1].values, { http_timeout: 120 });
+    assert.equal(calls[calls.length - 1][0], 'config_set');
+    assert.deepEqual(calls[calls.length - 1][1].values, { http_timeout: 120 });
 });
 
 test('get_compact_prefs 夹取 ratio 到 [0.5,1.0]（Python 语义）', async () => {
@@ -345,11 +345,11 @@ test('log_js_diagnostic 把诊断信息写入 Rust 日志而非浏览器控制�
     const api = fn(window, document, { getItem: () => null, setItem: () => {} }, async () => ({ ok: false }), class Event {}).api;
 
     await api.log_js_diagnostic('initModelView started', { view: 'model-tree' }, 'debug');
-    assert.equal(calls[0][0], 'log_write');
-    assert.equal(calls[0][1].level, 'debug');
-    assert.equal(calls[0][1].module, 'js.diagnostic');
-    assert.equal(calls[0][1].message, 'initModelView started');
-    assert.deepEqual(calls[0][1].fields, { view: 'model-tree' });
+    assert.equal(calls[calls.length - 1][0], 'log_write');
+    assert.equal(calls[calls.length - 1][1].level, 'debug');
+    assert.equal(calls[calls.length - 1][1].module, 'js.diagnostic');
+    assert.equal(calls[calls.length - 1][1].message, 'initModelView started');
+    assert.deepEqual(calls[calls.length - 1][1].fields, { view: 'model-tree' });
 
     await api.log_js_error('oops', 'app.js', 12, 3, 'TypeError');
     assert.equal(calls[1][0], 'log_write');
@@ -576,4 +576,105 @@ test('chat-tool-approval-required 事件会打开审批弹窗并携带 request_i
     assert.equal(shown[0][0], 'delete_table');
     assert.equal(shown[0][1], 'e30=');
     assert.equal(shown[0][3], 'req-1');
+});
+
+// ---------- 模型编辑链路回归（2026-12-24 夜检）----------
+// 三处真实缺陷：
+// ① update_model_item("column") 被 bridge 丢弃 → 「Unsupported item type: column」
+// ② update_model_item("folder") 误入度量值分支 → 空表达式必报「DAX 表达式不能为空」
+// ③ add_measure 第 8 参 forceUpdate 被忽略 → 同名覆盖必报「度量值已存在」
+
+function loadBridgeWithConn(invoke) {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: { invoke },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    return fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+}
+
+test('update_model_item(column) 走 xmla_update_measure 并携带 kind=column', async () => {
+    const calls = [];
+    const api = loadBridgeWithConn(async (cmd, args) => {
+        calls.push([cmd, args]);
+        if (cmd === 'pbi_conn_args') return { port: 62144, catalog: 'Demo' };
+        return { success: true };
+    });
+    const r = await api.update_model_item('Sales', 'column', 'Region', 'Region2', null, '新描述', null, null);
+    assert.equal(r.success, true);
+    assert.equal(calls[calls.length - 1][0], 'xmla_update_measure');
+    assert.equal(calls[calls.length - 1][1].name, 'Region');
+    assert.equal(calls[calls.length - 1][1].newName, 'Region2');
+    assert.equal(calls[calls.length - 1][1].kind, 'column');
+    assert.equal(calls[calls.length - 1][1].desc, '新描述');
+});
+
+test('update_model_item(column) 不改名时 new_name 等于原名', async () => {
+    const calls = [];
+    const api = loadBridgeWithConn(async (cmd, args) => {
+        calls.push([cmd, args]);
+        if (cmd === 'pbi_conn_args') return { port: 62144, catalog: 'Demo' };
+        return { success: true };
+    });
+    await api.update_model_item('Sales', 'column', 'Region', 'Region', null, 'desc', null, null);
+    assert.equal(calls[calls.length - 1][1].newName, 'Region');
+    assert.equal(calls[calls.length - 1][1].kind, 'column');
+});
+
+test('update_model_item(folder) 沿用改名约定：name=旧路径 new_name=新路径 kind=folder', async () => {
+    const calls = [];
+    const api = loadBridgeWithConn(async (cmd, args) => {
+        calls.push([cmd, args]);
+        if (cmd === 'pbi_conn_args') return { port: 62144, catalog: 'Demo' };
+        return { success: true };
+    });
+    const r = await api.update_model_item('Sales', 'folder', 'KPI', 'KPI2', null, null, null, null);
+    assert.equal(r.success, true);
+    assert.equal(calls[calls.length - 1][0], 'xmla_update_measure');
+    assert.equal(calls[calls.length - 1][1].name, 'KPI');
+    assert.equal(calls[calls.length - 1][1].newName, 'KPI2');
+    assert.equal(calls[calls.length - 1][1].kind, 'folder');
+});
+
+test('update_model_item(folder) 新路径为空时直接拒绝，不调后端', async () => {
+    const calls = [];
+    const api = loadBridgeWithConn(async (cmd, args) => {
+        calls.push([cmd, args]);
+        if (cmd === 'pbi_conn_args') return { port: 62144, catalog: 'Demo' };
+        return { success: true };
+    });
+    const r = await api.update_model_item('Sales', 'folder', 'KPI', '  ', null, null, null, null);
+    assert.equal(r.success, false);
+    assert.equal(calls.length, 1); // 只有 pbi_conn_args，无 xmla_update_measure
+});
+
+test('update_model_item(measure) 不携带 kind（度量值主路径保持原样）', async () => {
+    const calls = [];
+    const api = loadBridgeWithConn(async (cmd, args) => {
+        calls.push([cmd, args]);
+        if (cmd === 'pbi_conn_args') return { port: 62144, catalog: 'Demo' };
+        return { success: true };
+    });
+    await api.update_model_item('Sales', 'measure', 'Total', 'Revenue', 'SUM(1)', null, null, null);
+    assert.equal(calls[calls.length - 1][0], 'xmla_update_measure');
+    assert.equal(calls[calls.length - 1][1].kind, undefined);
+});
+
+test('add_measure 透传 forceUpdate → xmla_add_measure 的 force_update', async () => {
+    const calls = [];
+    const api = loadBridgeWithConn(async (cmd, args) => {
+        calls.push([cmd, args]);
+        if (cmd === 'pbi_conn_args') return { port: 62144, catalog: 'Demo' };
+        return { success: true };
+    });
+    // HTML 编辑器保存：forceUpdate=true → 同名覆盖
+    await api.add_measure('Sales', 'HTML · 图表', '<div>x</div>', null, null, null, null, true);
+    assert.equal(calls[calls.length - 1][0], 'xmla_add_measure');
+    assert.equal(calls[calls.length - 1][1].forceUpdate, true);
+    // 普通新增：forceUpdate 缺省 → false（同名报错，不静默覆盖）
+    await api.add_measure('Sales', 'M1', '1', null, null, null, null, false);
+    assert.equal(calls[calls.length - 1][1].forceUpdate, false);
 });

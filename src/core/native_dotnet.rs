@@ -622,3 +622,19 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod bridge_probe_tests {
+    /// 临时探针：验证 assets/lib 的新 NexusBridge.dll 能经 hostfxr 加载并响应 ping。
+    /// 需要真机 .NET 8 运行时；CI 上无运行时时会失败，因此仅手动 --ignored 运行。
+    #[test]
+    #[ignore]
+    fn rebuilt_bridge_dll_loads_and_pings() {
+        let v = super::native_ping().expect("ping 失败：桥接 DLL 无法加载");
+        assert_eq!(
+            v.get("success").and_then(serde_json::Value::as_bool),
+            Some(true)
+        );
+        println!("ping = {v}");
+    }
+}

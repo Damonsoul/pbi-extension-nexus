@@ -13,10 +13,7 @@ use crate::core::{pyport_misc, pyport_script, pyport_static};
 
 /// 把规范参数名复制到常见别名，保证 pyport 生成器无论按哪种命名读都能拿到。
 fn normalize(args: &Value) -> Value {
-    let mut m = args
-        .as_object()
-        .cloned()
-        .unwrap_or_else(|| Map::new());
+    let mut m = args.as_object().cloned().unwrap_or_else(|| Map::new());
 
     // snake_case (AI 工具 schema) → camelCase (Python 原版 / pyport 部分模块)
     let aliases: &[(&str, &str)] = &[
@@ -122,7 +119,8 @@ mod tests {
 
     #[test]
     fn normalize_adds_camel_aliases_without_overwriting() {
-        let a = json!({"theme_measure":"[T]","themeMeasure":"[Explicit]","measures":["[M1]","[M2]"]});
+        let a =
+            json!({"theme_measure":"[T]","themeMeasure":"[Explicit]","measures":["[M1]","[M2]"]});
         let n = normalize(&a);
         assert_eq!(n["themeMeasure"], "[Explicit]");
         assert_eq!(n["measure"], "[M1]");

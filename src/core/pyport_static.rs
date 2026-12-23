@@ -130,7 +130,12 @@ fn dax_lit(text: &str) -> String {
     if text.contains('\n') || text.contains('\r') {
         // 与 Python 版一致：宁可失败，也不生成非法 DAX。
         // 调用方都传静态 HTML / CSS / 格式串，理论上不会带换行。
-        return format!("\"{}\"", text.replace('\r', " ").replace('\n', " ").replace('"', "\"\""));
+        return format!(
+            "\"{}\"",
+            text.replace('\r', " ")
+                .replace('\n', " ")
+                .replace('"', "\"\"")
+        );
     }
     html_charts::dax_lit(text)
 }
@@ -167,7 +172,11 @@ fn cat(items: Vec<Seg>) -> E {
                 }
             }
             Seg::E(s) => {
-                let expr = if is_simple_dax(&s) { s } else { format!("({})", s) };
+                let expr = if is_simple_dax(&s) {
+                    s
+                } else {
+                    format!("({})", s)
+                };
                 parts.push(Seg::E(expr));
             }
         }
@@ -195,11 +204,29 @@ fn s(text: impl Into<String>) -> Seg {
 }
 
 /// DAX 表达式片段（对应 Python 中直接传给 `_cat` 的 `_E`）。
-trait IntoDaxString { fn into_dax_string(self) -> String; }
-impl IntoDaxString for String { fn into_dax_string(self) -> String { self } }
-impl IntoDaxString for &str { fn into_dax_string(self) -> String { self.to_string() } }
-impl IntoDaxString for E { fn into_dax_string(self) -> String { self.0 } }
-impl IntoDaxString for &E { fn into_dax_string(self) -> String { self.0.clone() } }
+trait IntoDaxString {
+    fn into_dax_string(self) -> String;
+}
+impl IntoDaxString for String {
+    fn into_dax_string(self) -> String {
+        self
+    }
+}
+impl IntoDaxString for &str {
+    fn into_dax_string(self) -> String {
+        self.to_string()
+    }
+}
+impl IntoDaxString for E {
+    fn into_dax_string(self) -> String {
+        self.0
+    }
+}
+impl IntoDaxString for &E {
+    fn into_dax_string(self) -> String {
+        self.0.clone()
+    }
+}
 fn x(expr: impl IntoDaxString) -> Seg {
     Seg::E(expr.into_dax_string())
 }
@@ -344,7 +371,10 @@ fn opt_array(args: &Value, key: &str) -> Option<Vec<String>> {
 
 fn opt_usize(args: &Value, key: &str, default: usize) -> usize {
     args.get(key)
-        .and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse::<u64>().ok()))
+        .and_then(|v| {
+            v.as_u64()
+                .or_else(|| v.as_str()?.trim().parse::<u64>().ok())
+        })
         .unwrap_or(default as u64) as usize
 }
 
@@ -428,10 +458,16 @@ fn measure_label(raw: &str) -> String {
 fn col_parts(raw: &str) -> Result<(String, String), String> {
     let v = raw.trim();
     let Some(pos) = v.rfind('[') else {
-        return Err(format!("维度列必须写成 表[列] 或 '表'[列]（收到：{}）", raw));
+        return Err(format!(
+            "维度列必须写成 表[列] 或 '表'[列]（收到：{}）",
+            raw
+        ));
     };
     if !v.ends_with(']') || pos == 0 || pos + 1 >= v.len() - 1 {
-        return Err(format!("维度列必须写成 表[列] 或 '表'[列]（收到：{}）", raw));
+        return Err(format!(
+            "维度列必须写成 表[列] 或 '表'[列]（收到：{}）",
+            raw
+        ));
     }
     let mut table = v[..pos].trim();
     if table.len() >= 2 && table.starts_with('\'') && table.ends_with('\'') {
@@ -565,7 +601,11 @@ fn axis_label(expr: &str, value_format: &str) -> E {
 
 /// Python `_row_min` / `_row_max`：吃完整表达式列表，不额外加方括号。
 fn row_min(exprs: &[String]) -> E {
-    let v: Vec<&str> = exprs.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+    let v: Vec<&str> = exprs
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
     if v.is_empty() {
         e("BLANK ()")
     } else if v.len() == 1 {
@@ -576,7 +616,11 @@ fn row_min(exprs: &[String]) -> E {
 }
 
 fn row_max(exprs: &[String]) -> E {
-    let v: Vec<&str> = exprs.iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+    let v: Vec<&str> = exprs
+        .iter()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
     if v.is_empty() {
         e("BLANK ()")
     } else if v.len() == 1 {
@@ -719,9 +763,18 @@ fn ranked_table(
     let desc = !is_asc(&opt_str(args, "order", "desc"));
     let ordir = if desc { "DESC" } else { "ASC" };
     let vars = vec![
-        ("__t".into(), format!("ADDCOLUMNS ( VALUES ( {} ), \"@k\", \"\" & {}, \"@v\", {} )", axis, axis, measure)),
+        (
+            "__t".into(),
+            format!(
+                "ADDCOLUMNS ( VALUES ( {} ), \"@k\", \"\" & {}, \"@v\", {} )",
+                axis, axis, measure
+            ),
+        ),
         ("__p".into(), "FILTER ( __t, NOT ISBLANK ( [@v] ) )".into()),
-        ("__top".into(), format!("TOPN ( {}, __p, [@v], {} )", top_n, ordir)),
+        (
+            "__top".into(),
+            format!("TOPN ( {}, __p, [@v], {} )", top_n, ordir),
+        ),
         ("__mx".into(), "MAXX ( __top, ABS ( [@v] ) )".into()),
     ];
     Ok((css, theme_measure, vars, nf, ordir.to_string()))
@@ -730,7 +783,11 @@ fn ranked_table(
 /// 瀑布图：从维度首位出发，逐项列出增减，最终得到合计柱。
 pub fn build_waterfall_dax(args: &Value) -> Result<String, String> {
     let (css, tm, mut vars, nf, ordir) = ranked_table(args, "bars", "measure", "axis")?;
-    let cls = html_charts::theme_class(&resolve_theme(&opt_str(args, "theme", html_charts::DEFAULT_THEME))?);
+    let cls = html_charts::theme_class(&resolve_theme(&opt_str(
+        args,
+        "theme",
+        html_charts::DEFAULT_THEME,
+    ))?);
     let title = opt_str(args, "title", "瀑布分解");
     let rows = cat(vec![
         s("<div class='hc-wf2'>"),
@@ -753,7 +810,12 @@ pub fn build_waterfall_dax(args: &Value) -> Result<String, String> {
     let mut r = Ret::default();
     prelude(&mut r, &mut vars, &css, &tm);
     r.s(&format!("<div class='hc {}'>", cls));
-    if !title.is_empty() { r.s(&format!("<div class='hc-head__title'>{}</div>", text_html(&title))); }
+    if !title.is_empty() {
+        r.s(&format!(
+            "<div class='hc-head__title'>{}</div>",
+            text_html(&title)
+        ));
+    }
     r.d("__wf2rows");
     r.s("</div>");
     Ok(dax(&vars, &r.dax("    ")))
@@ -762,7 +824,11 @@ pub fn build_waterfall_dax(args: &Value) -> Result<String, String> {
 /// 漏斗图：按排名逐层收窄，保留转化率。
 pub fn build_funnel_dax(args: &Value) -> Result<String, String> {
     let (css, tm, mut vars, nf, ordir) = ranked_table(args, "bars", "measure", "axis")?;
-    let cls = html_charts::theme_class(&resolve_theme(&opt_str(args, "theme", html_charts::DEFAULT_THEME))?);
+    let cls = html_charts::theme_class(&resolve_theme(&opt_str(
+        args,
+        "theme",
+        html_charts::DEFAULT_THEME,
+    ))?);
     let rows = cat(vec![
         s("<div class='hc-fn'>"),
         x(e(format!(
@@ -781,7 +847,12 @@ pub fn build_funnel_dax(args: &Value) -> Result<String, String> {
     prelude(&mut r, &mut vars, &css, &tm);
     r.s(&format!("<div class='hc {}'>", cls));
     let title = opt_str(args, "title", "漏斗转化");
-    if !title.is_empty() { r.s(&format!("<div class='hc-head__title'>{}</div>", text_html(&title))); }
+    if !title.is_empty() {
+        r.s(&format!(
+            "<div class='hc-head__title'>{}</div>",
+            text_html(&title)
+        ));
+    }
     r.d("__fnrows");
     r.s("</div>");
     Ok(dax(&vars, &r.dax("    ")))
@@ -812,7 +883,10 @@ pub fn build_calendar_heatmap_dax(args: &Value) -> Result<String, String> {
     prelude(&mut r, &mut vars, &css, &tm);
     r.s(&format!("<div class='hc {}'><div class='hc-hm'>", cls));
     let title = opt_str(args, "title", "日历热力");
-    r.s(&format!("<div class='hc-head__title'>{}</div>", text_html(&title)));
+    r.s(&format!(
+        "<div class='hc-head__title'>{}</div>",
+        text_html(&title)
+    ));
     r.s("<div class='hc-hm__dow'><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>");
     r.d("__cells");
     r.s("</div></div>");
@@ -830,7 +904,11 @@ pub fn build_compare_dax(args: &Value) -> Result<String, String> {
     let compare = measure_ref(&req_str(args, "compare_measure", "对比度量值")?)?;
     let top_n = opt_usize(args, "topN", 12).clamp(1, 50);
     let nf = fmt_for(&opt_str(args, "numberFormat", ""), "#,##0.##");
-    let ordir = if is_asc(&opt_str(args, "order", "desc")) { "ASC" } else { "DESC" };
+    let ordir = if is_asc(&opt_str(args, "order", "desc")) {
+        "ASC"
+    } else {
+        "DESC"
+    };
     let mut vars = vec![
         ("__t".into(), format!("ADDCOLUMNS ( VALUES ( {axis} ), \"@k\", \"\" & {axis}, \"@a\", {current}, \"@b\", {compare} )", axis = axis, current = current, compare = compare)),
         ("__p".into(), "FILTER ( __t, NOT ISBLANK ( [@a] ) || NOT ISBLANK ( [@b] ) )".into()),
@@ -842,7 +920,10 @@ pub fn build_compare_dax(args: &Value) -> Result<String, String> {
     prelude(&mut r, &mut vars, &css, &tm);
     r.s(&format!("<div class='hc {}'><div class='hc-cm'>", cls));
     let title = opt_str(args, "title", "双序列对照");
-    r.s(&format!("<div class='hc-head__title'>{}</div>", text_html(&title)));
+    r.s(&format!(
+        "<div class='hc-head__title'>{}</div>",
+        text_html(&title)
+    ));
     r.s("<div class='hc-head__note'>上条：当前　下条：对比</div>");
     r.d("__rows");
     r.s("</div></div>");
@@ -962,10 +1043,7 @@ fn ring_shell(
     out.extend([
         s("</div>"),
         s("</div><div class='hc-sr__ring'>"),
-        s(format!(
-            "<svg viewBox='0 0 {0} {0}' role='img'>",
-            RING_VB
-        )),
+        s(format!("<svg viewBox='0 0 {0} {0}' role='img'>", RING_VB)),
         s("<g class='hc-sr__g1'>"),
         x(ticks[0].0.clone()),
         s("</g>"),
@@ -1107,19 +1185,13 @@ pub fn build_share_ring_dax(args: &Value) -> Result<String, String> {
     let mut cum = "__v1".to_string();
     vars.push((
         "__b1".into(),
-        format!(
-            "ROUND ( DIVIDE ( {}, __tot2, 0 ) * {}, 0 )",
-            cum, RING_N
-        ),
+        format!("ROUND ( DIVIDE ( {}, __tot2, 0 ) * {}, 0 )", cum, RING_N),
     ));
     for k in 2..=tn {
         cum = format!("{} + __v{}", cum, k);
         vars.push((
             format!("__b{}", k),
-            format!(
-                "ROUND ( DIVIDE ( {}, __tot2, 0 ) * {}, 0 )",
-                cum, RING_N
-            ),
+            format!("ROUND ( DIVIDE ( {}, __tot2, 0 ) * {}, 0 )", cum, RING_N),
         ));
     }
     vars.extend([
@@ -1164,10 +1236,7 @@ pub fn build_share_ring_dax(args: &Value) -> Result<String, String> {
             ));
         } else if k == 2 {
             legend.extend(ring_legend_row(
-                x(e(format!(
-                    "IF ( __has, {}, \"\" )",
-                    dax_lit(RING_MUTED)
-                ))),
+                x(e(format!("IF ( __has, {}, \"\" )", dax_lit(RING_MUTED)))),
                 x(e(format!(
                     "IF ( __has, {}, {} )",
                     dax_lit(RING_BAR_OTHER),
@@ -1178,7 +1247,9 @@ pub fn build_share_ring_dax(args: &Value) -> Result<String, String> {
                     dax_lit("其他"),
                     esc_dax("__n2").0
                 ))),
-                x(e("IF ( __has, FORMAT ( __po, \"0\" ), FORMAT ( __p2, \"0\" ) ) & \"%\"")),
+                x(e(
+                    "IF ( __has, FORMAT ( __po, \"0\" ), FORMAT ( __p2, \"0\" ) ) & \"%\"",
+                )),
             ));
         } else {
             let row = stream_dax(ring_legend_row(
@@ -1206,9 +1277,15 @@ pub fn build_share_ring_dax(args: &Value) -> Result<String, String> {
     // 刻度分段：第 k 段 = [__b(k-1), __bk)，最后一段 = [__btn, 60)。
     let mut ticks = vec![ring_ticks_dax(None, "__b1")];
     for k in 2..=tn {
-        ticks.push(ring_ticks_dax(Some(&format!("__b{}", k - 1)), &format!("__b{}", k)));
+        ticks.push(ring_ticks_dax(
+            Some(&format!("__b{}", k - 1)),
+            &format!("__b{}", k),
+        ));
     }
-    ticks.push(ring_ticks_dax(Some(&format!("__b{}", tn)), &RING_N.to_string()));
+    ticks.push(ring_ticks_dax(
+        Some(&format!("__b{}", tn)),
+        &RING_N.to_string(),
+    ));
 
     let sub_a = if tn > 1 {
         format!("前 {} 名单独着色，其余归「其他」。", tn)
@@ -1303,7 +1380,10 @@ pub fn build_bar_dax(args: &Value) -> Result<String, String> {
     };
 
     let cls = html_charts::theme_class(&theme);
-    let refs: Vec<String> = measures.iter().map(|m| measure_ref(m)).collect::<Result<_, _>>()?;
+    let refs: Vec<String> = measures
+        .iter()
+        .map(|m| measure_ref(m))
+        .collect::<Result<_, _>>()?;
     let labs: Vec<String> = measures.iter().map(|m| measure_label(m)).collect();
     let col = col_ref(&axis)?;
     let dirn = if is_asc(&order) { "ASC" } else { "DESC" };
@@ -1406,30 +1486,27 @@ pub fn build_bar_dax(args: &Value) -> Result<String, String> {
             format!("__r{}", k),
             format!(
                 "CONCATENATEX ( __top{}, {}, \"\", [{}], {} )",
-                k,
-                row.0,
-                ycol,
-                dirn
+                k, row.0, ycol, dirn
             ),
         ));
         let head = if n > 1 {
-            format!(
-                "<div class='hc-bgroup__n'>{}</div>",
-                text_html(&labs[i])
-            )
+            format!("<div class='hc-bgroup__n'>{}</div>", text_html(&labs[i]))
         } else {
             String::new()
         };
-        groups.push(Seg::E(cat(vec![
-            s("<div class='hc-bgroup'>"),
-            s(head),
-            s(format!(
-                "<div class='hc-bars' style='--hc-lbl:{}px'>",
-                label_width
-            )),
-            x(format!("__r{}", k)),
-            s("</div></div>"),
-        ]).0));
+        groups.push(Seg::E(
+            cat(vec![
+                s("<div class='hc-bgroup'>"),
+                s(head),
+                s(format!(
+                    "<div class='hc-bars' style='--hc-lbl:{}px'>",
+                    label_width
+                )),
+                x(format!("__r{}", k)),
+                s("</div></div>"),
+            ])
+            .0,
+        ));
     }
 
     let scale = if n == 1 {
@@ -1499,7 +1576,10 @@ pub fn build_stacked_bar_dax(args: &Value) -> Result<String, String> {
     };
 
     let cls = html_charts::theme_class(&theme);
-    let refs: Vec<String> = measures.iter().map(|m| measure_ref(m)).collect::<Result<_, _>>()?;
+    let refs: Vec<String> = measures
+        .iter()
+        .map(|m| measure_ref(m))
+        .collect::<Result<_, _>>()?;
     let labs = labels.unwrap_or_else(|| measures.iter().map(|m| measure_label(m)).collect());
     if labs.len() != refs.len() {
         return Err("labels 数量必须与 measures 一致".to_string());
@@ -1518,13 +1598,26 @@ pub fn build_stacked_bar_dax(args: &Value) -> Result<String, String> {
             .collect::<Vec<_>>()
             .join(", ")
     );
-    let sum_expr = ys.iter().map(|y| format!("[{}]", y)).collect::<Vec<_>>().join(" + ");
+    let sum_expr = ys
+        .iter()
+        .map(|y| format!("[{}]", y))
+        .collect::<Vec<_>>()
+        .join(" + ");
     let mut vars: Vec<(String, String)> = vec![
         ("__base".into(), format!("VALUES ( {} )", col)),
-        ("__t".into(), format!("ADDCOLUMNS ( {}, \"@s\", {} )", inner, sum_expr)),
-        ("__pos".into(), "FILTER ( __t, NOT ISBLANK ( [@s] ) )".into()),
+        (
+            "__t".into(),
+            format!("ADDCOLUMNS ( {}, \"@s\", {} )", inner, sum_expr),
+        ),
+        (
+            "__pos".into(),
+            "FILTER ( __t, NOT ISBLANK ( [@s] ) )".into(),
+        ),
         ("__n".into(), "COUNTROWS ( __pos )".into()),
-        ("__top".into(), format!("TOPN ( {}, __pos, [@s], {} )", top_n, dirn)),
+        (
+            "__top".into(),
+            format!("TOPN ( {}, __pos, [@s], {} )", top_n, dirn),
+        ),
         (
             "__neg".into(),
             format!(
@@ -1536,10 +1629,7 @@ pub fn build_stacked_bar_dax(args: &Value) -> Result<String, String> {
 
     let mut segs: Vec<Seg> = Vec::new();
     for (i, y) in ys.iter().enumerate() {
-        let pct = format!(
-            "ABS ( [{}] ) / IF ( [@s] = 0, 1, ABS ( [@s] ) )",
-            y
-        );
+        let pct = format!("ABS ( [{}] ) / IF ( [@s] = 0, 1, ABS ( [@s] ) )", y);
         let pct_html = if show_pct {
             x(format!(
                 "IF ( {} >= {}, \"<span class='hc-sb__p'>\" & FORMAT ( {}, \"0.#%\" ) & \"</span>\", \"\" )",
@@ -1548,16 +1638,16 @@ pub fn build_stacked_bar_dax(args: &Value) -> Result<String, String> {
         } else {
             s("")
         };
-        segs.push(Seg::E(cat(vec![
-            s("<div class='hc-sb__seg' style='--w:"),
-            x(num(&format!("{} * 100", pct), "0.0#").0),
-            s(format!(
-                "%;background-color:{}'>",
-                series_at(&theme, i + 1)
-            )),
-            pct_html,
-            s("</div>"),
-        ]).0));
+        segs.push(Seg::E(
+            cat(vec![
+                s("<div class='hc-sb__seg' style='--w:"),
+                x(num(&format!("{} * 100", pct), "0.0#").0),
+                s(format!("%;background-color:{}'>", series_at(&theme, i + 1))),
+                pct_html,
+                s("</div>"),
+            ])
+            .0,
+        ));
     }
     let row = cat(vec![
         s("<div class='hc-sb__row'><div class='hc-sb__k'>"),
@@ -1570,10 +1660,7 @@ pub fn build_stacked_bar_dax(args: &Value) -> Result<String, String> {
     ]);
     vars.push((
         "__rows".into(),
-        format!(
-            "CONCATENATEX ( __top, {}, \"\", [@s], {} )",
-            row.0, dirn
-        ),
+        format!("CONCATENATEX ( __top, {}, \"\", [@s], {} )", row.0, dirn),
     ));
 
     let mut legend_items = vec![s("<div class='hc-sb__lgd'>")];
@@ -1588,7 +1675,10 @@ pub fn build_stacked_bar_dax(args: &Value) -> Result<String, String> {
     let body = cat_flat(vec![
         legend_items,
         vec![
-            s(format!("<div class='hc-sb' style='--hc-lbl:{}px'>", label_width)),
+            s(format!(
+                "<div class='hc-sb' style='--hc-lbl:{}px'>",
+                label_width
+            )),
             x("__rows"),
             s("</div>"),
             s(if note.is_empty() {
@@ -1651,7 +1741,10 @@ pub fn build_radar_dax(args: &Value) -> Result<String, String> {
     };
 
     let cls = html_charts::theme_class(&theme);
-    let refs: Vec<String> = measures.iter().map(|m| measure_ref(m)).collect::<Result<_, _>>()?;
+    let refs: Vec<String> = measures
+        .iter()
+        .map(|m| measure_ref(m))
+        .collect::<Result<_, _>>()?;
     let labs = labels.unwrap_or_else(|| measures.iter().map(|m| measure_label(m)).collect());
     if labs.len() != refs.len() {
         return Err("labels 数量必须与 measures 一致".to_string());
@@ -1784,12 +1877,12 @@ pub fn build_radar_dax(args: &Value) -> Result<String, String> {
         x(num(&xof, "0.0#").0),
         s("' cy='"),
         x(num(&yof, "0.0#").0),
-        s(format!(
-            "' r='3' fill='{}'/>",
-            theme_accent(&theme)
-        )),
+        s(format!("' r='3' fill='{}'/>", theme_accent(&theme))),
     ]);
-    vars.push(("__dots".into(), format!("CONCATENATEX ( __d, {}, \"\", [@i], ASC )", dot.0)));
+    vars.push((
+        "__dots".into(),
+        format!("CONCATENATEX ( __d, {}, \"\", [@i], ASC )", dot.0),
+    ));
     let li = cat(vec![
         s("<li><em>"),
         x(esc_dax("[@k]").0),
@@ -1797,7 +1890,10 @@ pub fn build_radar_dax(args: &Value) -> Result<String, String> {
         x(fmt_expr("[@v]", &fmt_for(&value_format, "#,##0.##")).0),
         s("</b></li>"),
     ]);
-    vars.push(("__list".into(), format!("CONCATENATEX ( __d, {}, \"\", [@i], ASC )", li.0)));
+    vars.push((
+        "__list".into(),
+        format!("CONCATENATEX ( __d, {}, \"\", [@i], ASC )", li.0),
+    ));
     vars.push(("__sum".into(), "SUMX ( __d, [@r] )".into()));
 
     let t = series_colors(&theme);
@@ -1808,13 +1904,7 @@ pub fn build_radar_dax(args: &Value) -> Result<String, String> {
     let web = |ratio: f64, stroke: &str| -> String {
         let pts = dirs
             .iter()
-            .map(|(c, s)| {
-                format!(
-                    "{:.2},{:.2}",
-                    cx + rad * ratio * c,
-                    cy + rad * ratio * s
-                )
-            })
+            .map(|(c, s)| format!("{:.2},{:.2}", cx + rad * ratio * c, cy + rad * ratio * s))
             .collect::<Vec<_>>()
             .join(" ");
         format!(
@@ -2010,13 +2100,13 @@ pub fn build_donut_dax(args: &Value) -> Result<String, String> {
         s("</em><b>"),
         x(fmt_expr("[@y]", &fmt).0),
         s("</b><u>"),
-        x(format!(
-            "{} & \"%\"",
-            num("[@y] / __tot2 * 100", "0.0#").0
-        )),
+        x(format!("{} & \"%\"", num("[@y] / __tot2 * 100", "0.0#").0)),
         s("</u></li>"),
     ]);
-    vars.push(("__leg".into(), format!("CONCATENATEX ( __s, {}, \"\", [@i], ASC )", li.0)));
+    vars.push((
+        "__leg".into(),
+        format!("CONCATENATEX ( __s, {}, \"\", [@i], ASC )", li.0),
+    ));
 
     let foot = if note.is_empty() {
         String::new()
@@ -2138,7 +2228,9 @@ pub fn build_progress_dax(args: &Value) -> Result<String, String> {
         let digits = n.abs().to_string();
         let mut grouped = String::new();
         for (i, ch) in digits.chars().enumerate() {
-            if i > 0 && (digits.len() - i) % 3 == 0 { grouped.push(','); }
+            if i > 0 && (digits.len() - i) % 3 == 0 {
+                grouped.push(',');
+            }
             grouped.push(ch);
         }
         e(dax_lit(&format!("目标 {}{}", sign, grouped)))
@@ -2341,7 +2433,10 @@ pub fn build_sparkline_cards_dax(args: &Value) -> Result<String, String> {
     };
 
     let cls = html_charts::theme_class(&theme);
-    let refs: Vec<String> = measures.iter().map(|m| measure_ref(m)).collect::<Result<_, _>>()?;
+    let refs: Vec<String> = measures
+        .iter()
+        .map(|m| measure_ref(m))
+        .collect::<Result<_, _>>()?;
     if refs.is_empty() {
         return Err("measures 不能为空".to_string());
     }
@@ -2367,7 +2462,10 @@ pub fn build_sparkline_cards_dax(args: &Value) -> Result<String, String> {
 
     let mut vars: Vec<(String, String)> = vec![
         ("__b".into(), format!("VALUES ( {} )", col)),
-        ("__bd".into(), format!("TOPN ( {}, __b, {}, DESC )", mp, col)),
+        (
+            "__bd".into(),
+            format!("TOPN ( {}, __b, {}, DESC )", mp, col),
+        ),
     ];
     let mut cards: Vec<Seg> = Vec::new();
     for (i, r) in refs.iter().enumerate() {
@@ -2390,14 +2488,8 @@ pub fn build_sparkline_cards_dax(args: &Value) -> Result<String, String> {
         );
         let color = series_at(&theme, k);
         let x_of = format!("( ( [@j] - 1 ) / {} ) * {}", dn, w);
-        let y_of = format!(
-            "( 1 - ( [@y] - {} ) / {} ) * {} + {}",
-            lo, sp, span, pad
-        );
-        let y_of_v = format!(
-            "( 1 - ( {} - {} ) / {} ) * {} + {}",
-            v2, lo, sp, span, pad
-        );
+        let y_of = format!("( 1 - ( [@y] - {} ) / {} ) * {} + {}", lo, sp, span, pad);
+        let y_of_v = format!("( 1 - ( {} - {} ) / {} ) * {} + {}", v2, lo, sp, span, pad);
         vars.extend([
             (
                 t.clone(),
@@ -2806,10 +2898,22 @@ mod tests {
     #[test]
     fn new_charts_emit_full_html_without_raw_dax_leak() {
         let cases: &[(&str, serde_json::Value)] = &[
-            ("waterfall", json!({"measure":"[销售额]","axis":"'产品'[类别]"})),
-            ("funnel", json!({"measure":"[销售额]","axis":"'产品'[类别]"})),
-            ("calendar", json!({"measure":"[销售额]","date_column":"'日期'[Date]"})),
-            ("compare", json!({"measure":"[销售额]","compare_measure":"[利润]","axis":"'产品'[类别]"})),
+            (
+                "waterfall",
+                json!({"measure":"[销售额]","axis":"'产品'[类别]"}),
+            ),
+            (
+                "funnel",
+                json!({"measure":"[销售额]","axis":"'产品'[类别]"}),
+            ),
+            (
+                "calendar",
+                json!({"measure":"[销售额]","date_column":"'日期'[Date]"}),
+            ),
+            (
+                "compare",
+                json!({"measure":"[销售额]","compare_measure":"[利润]","axis":"'产品'[类别]"}),
+            ),
         ];
         for (name, args) in cases {
             let dax = match *name {

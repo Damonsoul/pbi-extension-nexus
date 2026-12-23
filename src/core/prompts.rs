@@ -230,27 +230,45 @@ const TOOL_DOCS: &[(&str, &str)] = &[
         "pbip_scan",
         "扫描 PBIP 项目概览（表/列/度量值名/关系/页面/文件，不含 DAX）",
     ),
-    ("pbip_list_files", "列出 PBIP 语义模型 definition 下的 TMDL 文件"),
+    (
+        "pbip_list_files",
+        "列出 PBIP 语义模型 definition 下的 TMDL 文件",
+    ),
     (
         "pbip_read_tmdl",
         "分段读取 PBIP 的 TMDL 原文（offset/max_chars 分页）",
     ),
-    ("pbip_read_measure", "读取 PBIP 离线模型中单个度量值的 DAX 与属性"),
+    (
+        "pbip_read_measure",
+        "读取 PBIP 离线模型中单个度量值的 DAX 与属性",
+    ),
     (
         "pbip_measure_lineage",
         "查看 PBIP 离线模型中度量值的依赖关系（可选 Mermaid）",
     ),
     ("pbip_list_pages", "列出 PBIP 报表页面"),
-    ("pbip_get_page_layout", "查看 PBIP 报表某页的页面信息与视觉对象布局"),
-    ("pbip_get_visual_bindings", "查看 PBIP 报表某视觉对象绑定的字段"),
+    (
+        "pbip_get_page_layout",
+        "查看 PBIP 报表某页的页面信息与视觉对象布局",
+    ),
+    (
+        "pbip_get_visual_bindings",
+        "查看 PBIP 报表某视觉对象绑定的字段",
+    ),
     (
         "pbip_write_tmdl",
         "整文件写入 PBIP 的 TMDL 文件（需审批；Tab 缩进，无 // 注释，写前先读）",
     ),
     ("pbip_measure_add", "在 PBIP 离线模型中新增度量值"),
     ("pbip_measure_update", "修改 PBIP 离线模型中已有度量值"),
-    ("pbip_measure_delete", "删除 PBIP 离线模型中的度量值（需审批）"),
-    ("pbip_apply_theme", "为 PBIP 报表应用 Power BI 主题（需审批）"),
+    (
+        "pbip_measure_delete",
+        "删除 PBIP 离线模型中的度量值（需审批）",
+    ),
+    (
+        "pbip_apply_theme",
+        "为 PBIP 报表应用 Power BI 主题（需审批）",
+    ),
 ];
 
 /// 生成给 function-calling 模型的工具说明，未登记的工具以通用说明列出。
@@ -357,5 +375,4 @@ mod tests {
         assert!(SYSTEM_PROMPT.contains("不要假定 `Sales`"));
         assert!(SYSTEM_PROMPT.contains("必须如实向用户报告具体错误"));
     }
-
 }

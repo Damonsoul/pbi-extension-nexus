@@ -673,7 +673,8 @@ pub fn scan_pbip_summary(path_str: &str) -> Value {
     let mut files = Vec::new();
     collect_with_suffix(&def_dir, ".tmdl", &mut files);
     files.sort();
-    let mut table_map: std::collections::BTreeMap<String, Value> = std::collections::BTreeMap::new();
+    let mut table_map: std::collections::BTreeMap<String, Value> =
+        std::collections::BTreeMap::new();
     let mut relationships: Vec<Value> = Vec::new();
     let mut tmdl_files: Vec<String> = Vec::new();
     for f in &files {
@@ -686,9 +687,9 @@ pub fn scan_pbip_summary(path_str: &str) -> Value {
                 if name.is_empty() {
                     continue;
                 }
-                table_map.entry(name.clone()).or_insert_with(|| {
-                    json!({"name": name, "file": rel, "columns": [], "measures": []})
-                });
+                table_map.entry(name.clone()).or_insert_with(
+                    || json!({"name": name, "file": rel, "columns": [], "measures": []}),
+                );
             }
         }
         if let Some(arr) = parsed["columns"].as_array() {
@@ -1901,7 +1902,9 @@ pub fn get_visual_bindings(path_str: &str, page: &str, visual: &str) -> Value {
     let root = Path::new(path_str);
     let def = match report_definition(root) {
         Some(d) => d,
-        None => return json!({"success": false, "error": "未找到 .Report 文件夹或 definition/ 目录"}),
+        None => {
+            return json!({"success": false, "error": "未找到 .Report 文件夹或 definition/ 目录"})
+        }
     };
     let page_name = resolve_page_name(path_str, page).unwrap_or_else(|| page.trim().to_string());
     let vdir = def.join("pages").join(&page_name).join("visuals");
@@ -2465,10 +2468,8 @@ mod tests {
             parse_rel_col("'Sales'[Date]"),
             Some(("Sales".to_string(), "Date".to_string()))
         );
-        let dir = std::env::temp_dir().join(format!(
-            "nexus-pbip-rel-{}",
-            uuid::Uuid::new_v4().simple()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("nexus-pbip-rel-{}", uuid::Uuid::new_v4().simple()));
         fs::create_dir_all(&dir).unwrap();
         let p = dir.join("relationships.tmdl");
         fs::write(
@@ -2538,16 +2539,10 @@ mod tests {
 
     #[test]
     fn visual_bindings_and_page_resolution() {
-        let root = std::env::temp_dir().join(format!(
-            "nexus-pbip-bind-{}",
-            uuid::Uuid::new_v4().simple()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("nexus-pbip-bind-{}", uuid::Uuid::new_v4().simple()));
         let rdef = root.join("Demo.Report").join("definition");
-        let vdir = rdef
-            .join("pages")
-            .join("p1")
-            .join("visuals")
-            .join("v1");
+        let vdir = rdef.join("pages").join("p1").join("visuals").join("v1");
         fs::create_dir_all(&vdir).unwrap();
         fs::write(rdef.join("report.json"), "{}").unwrap();
         fs::write(
@@ -2622,7 +2617,10 @@ mod tests {
             "校验失败时不能改动原文件"
         );
 
-        assert_eq!(write_tmdl_file(p, "../escape.tmdl", "database\n")["success"], false);
+        assert_eq!(
+            write_tmdl_file(p, "../escape.tmdl", "database\n")["success"],
+            false
+        );
         assert_eq!(write_tmdl_file(p, "database.json", "{}")["success"], false);
 
         let r = write_tmdl_file(p, "database.tmdl", original);
@@ -2639,7 +2637,11 @@ mod tests {
         let def = root.join("Model.SemanticModel").join("definition");
         fs::create_dir_all(&def).unwrap();
         let file = def.join("Sales.tmdl");
-        fs::write(&file, "table 'Sales'\n\tcolumn Amount\n\t\tdataType: Double\n").unwrap();
+        fs::write(
+            &file,
+            "table 'Sales'\n\tcolumn Amount\n\t\tdataType: Double\n",
+        )
+        .unwrap();
         let p = root.to_str().unwrap();
 
         let r = add_measure(
@@ -2659,9 +2661,18 @@ mod tests {
             text.contains("\t/// 总销售额\n\t/// 第二行\n\tmeasure 'Total' =\n"),
             "描述应写成对象上方的 /// 行：{text:?}"
         );
-        assert!(text.contains("\t\t\tVAR a = SUM"), "多行表达式应再缩进一级：{text:?}");
-        assert!(!text.contains("description:"), "description 不是 TMDL 属性：{text:?}");
-        assert!(validate_tmdl("tables/Sales.tmdl", &text).is_none(), "{text:?}");
+        assert!(
+            text.contains("\t\t\tVAR a = SUM"),
+            "多行表达式应再缩进一级：{text:?}"
+        );
+        assert!(
+            !text.contains("description:"),
+            "description 不是 TMDL 属性：{text:?}"
+        );
+        assert!(
+            validate_tmdl("tables/Sales.tmdl", &text).is_none(),
+            "{text:?}"
+        );
 
         let v = parse_tmdl_file(&file);
         assert_eq!(v["measures"][0]["description"], "总销售额\n第二行");
@@ -2683,13 +2694,19 @@ mod tests {
         assert_eq!(r["success"], true, "unexpected: {r}");
         let text = fs::read_to_string(&file).unwrap();
         assert_eq!(text.matches("///").count(), 1, "旧描述行应被替换：{text:?}");
-        assert!(text.contains("\t/// 新说明\n\tmeasure 'Total' = SUM"), "{text:?}");
+        assert!(
+            text.contains("\t/// 新说明\n\tmeasure 'Total' = SUM"),
+            "{text:?}"
+        );
         assert!(!text.contains("第二行"), "{text:?}");
 
         let r = delete_measure(p, "Sales", "Total");
         assert_eq!(r["success"], true, "unexpected: {r}");
         let text = fs::read_to_string(&file).unwrap();
-        assert!(!text.contains("///") && !text.contains("measure"), "{text:?}");
+        assert!(
+            !text.contains("///") && !text.contains("measure"),
+            "{text:?}"
+        );
         assert!(text.contains("\tcolumn Amount"), "{text:?}");
         let _ = fs::remove_dir_all(&root);
     }
@@ -2720,7 +2737,10 @@ mod tests {
             serde_json::from_str(&fs::read_to_string(def.join("report.json")).unwrap()).unwrap();
         assert_eq!(data["settings"]["useStylableVisualContainerHeader"], false);
         assert!(data["objects"]["section"].is_array());
-        assert_eq!(data["themeCollection"]["customTheme"]["name"], "TestTheme.json");
+        assert_eq!(
+            data["themeCollection"]["customTheme"]["name"],
+            "TestTheme.json"
+        );
         let _ = fs::remove_dir_all(&root);
     }
 }

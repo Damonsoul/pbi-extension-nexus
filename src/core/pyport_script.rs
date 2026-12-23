@@ -24,7 +24,10 @@ const DEFAULT_FMT: &str = "#,##0.##";
 
 fn dax_lit(text: &str) -> String {
     if text.contains('\n') || text.contains('\r') {
-        return format!("\"{}\"", text.replace(['\n', '\r'], " ").replace('"', "\"\""));
+        return format!(
+            "\"{}\"",
+            text.replace(['\n', '\r'], " ").replace('"', "\"\"")
+        );
     }
     format!("\"{}\"", text.replace('"', "\"\""))
 }
@@ -81,7 +84,10 @@ fn col_ref(raw: &str) -> Result<String, String> {
 }
 
 fn is_desc(order: &str) -> bool {
-    matches!(order.trim().to_lowercase().as_str(), "desc" | "descending" | "降序")
+    matches!(
+        order.trim().to_lowercase().as_str(),
+        "desc" | "descending" | "降序"
+    )
 }
 
 fn resolve_theme(theme: &str) -> Result<String, String> {
@@ -258,8 +264,15 @@ fn jnum(e: &str) -> String {
 /// 帮助函数，改动时三处要同步）。给 `fmt_num` 用。
 fn trim_dot_var(expr: &str) -> String {
     let simple = expr.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        && expr.chars().next().map_or(false, |c| c.is_ascii_alphabetic() || c == '_');
-    let wrapped = if simple { expr.to_string() } else { format!("({})", expr) };
+        && expr
+            .chars()
+            .next()
+            .map_or(false, |c| c.is_ascii_alphabetic() || c == '_');
+    let wrapped = if simple {
+        expr.to_string()
+    } else {
+        format!("({})", expr)
+    };
     format!(
         "VAR __tf = {} RETURN IF ( RIGHT ( __tf, 1 ) = \".\", LEFT ( __tf, LEN ( __tf ) - 1 ), __tf )",
         wrapped
@@ -305,10 +318,16 @@ fn head_parts(title: &str, eyebrow: &str) -> (String, String) {
     }
     let mut o = String::from("<div class='hc-head'><div class='hc-head__t'>");
     if !eyebrow.is_empty() {
-        o.push_str(&format!("<div class='hc-head__eyebrow'>{}</div>", text_html(eyebrow)));
+        o.push_str(&format!(
+            "<div class='hc-head__eyebrow'>{}</div>",
+            text_html(eyebrow)
+        ));
     }
     if !title.is_empty() {
-        o.push_str(&format!("<div class='hc-head__title'>{}</div>", text_html(title)));
+        o.push_str(&format!(
+            "<div class='hc-head__title'>{}</div>",
+            text_html(title)
+        ));
     }
     o.push_str("</div>");
     (o, "</div>".to_string())
@@ -404,7 +423,7 @@ fn fmt_for(override_fmt: &str) -> String {
 // ---------------------------------------------------------------------------
 
 mod pyport_css {
-pub const BASE: &str = concat!(
+    pub const BASE: &str = concat!(
     ".hc{font-family:system-ui,-apple-system,'Segoe UI',Roboto,'Microsoft YaHei','PingFang SC','Hiragino Sans GB',sans-serif;color:var(--ink);font-size:13p",
     "x;line-height:1.45;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;box-sizing:border-box;animation:hcIn .4s cubic-bezier(.16,1,.3",
     ",1) both}.hc *,.hc *::before,.hc *::after{box-sizing:border-box}@keyframes hcIn{from{opacity:0;transform:translateY(4px);filter:blur(2px)}to{opacity:1",
@@ -417,7 +436,7 @@ pub const BASE: &str = concat!(
     "r:var(--ink-3)}",
 );
 
-pub const TREND: &str = concat!(
+    pub const TREND: &str = concat!(
     ".hc-tr{position:relative;display:flex;flex-direction:column;height:var(--hc-tr-h,300px);--hc-up:var(--good);--hc-dn:var(--bad)}.hc-tr--flip{--hc-up:va",
     "r(--bad);--hc-dn:var(--good)}.hc-tr__pk{position:absolute;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none}.hc-tr__pk--up{backgroun",
     "d:var(--hc-up)}.hc-tr__pk--dn{background:var(--hc-dn)}.hc-tr__pk--in{background:var(--ink-2)}.hc-tr__pk--mu{background:var(--ink-3)}.hc-tr__pk--ac{bac",
@@ -452,7 +471,7 @@ pub const TREND: &str = concat!(
     "n-top:4px;padding:2px 5px;border-radius:3px;font-size:7px;font-weight:600;letter-spacing:.1em}",
 );
 
-pub const WAFFLE_BOARD: &str = concat!(
+    pub const WAFFLE_BOARD: &str = concat!(
     ".hc-wb{position:relative}.hc-wb__hdr{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.hc-wb__lead{min-width:0}.hc-wb__eb{di",
     "splay:inline-flex;align-items:center;gap:5px;background-color:var(--accent-soft);padding:3px 10px;border-radius:999px;margin-bottom:5px;font-size:9px;",
     "font-weight:600;letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}.hc-wb__ttl{font-size:16px;font-weight:500;letter-spacing:-.01em;col",
@@ -495,7 +514,7 @@ pub const WAFFLE_BOARD: &str = concat!(
     "dius:50%;background-color:var(--grid)}.hc-wb__md--on{background-color:var(--accent)}",
 );
 
-pub const FLIP: &str = concat!(
+    pub const FLIP: &str = concat!(
     ".hc-flip{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(184px,1fr))}.hc-flip__c{position:relative;perspective:900px;border-radius:",
     "10px;cursor:pointer;outline:none;animation:hcIn .34s cubic-bezier(.16,1,.3,1) both}.hc-flip__i{display:grid;transform-style:preserve-3d;transition:tra",
     "nsform .55s cubic-bezier(.16,1,.3,1)}.hc-flip__c:hover .hc-flip__i,.hc-flip__c:focus-visible .hc-flip__i,.hc-flip--on .hc-flip__i{transform:rotateY(18",
@@ -511,7 +530,7 @@ pub const FLIP: &str = concat!(
     "margin-top:6px;padding-top:5px;border-top:1px solid var(--grid);font-size:10px;color:var(--ink-3)}",
 );
 
-pub const EXPLORER: &str = concat!(
+    pub const EXPLORER: &str = concat!(
     ".hc-exp{position:relative;display:flex;flex-direction:column;background:var(--wash);border-radius:10px;overflow:hidden;--bad:#C62828;--warn:#E6A23C}.h",
     "c-exp__hdr{padding:14px 18px 10px;flex-shrink:0;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}.hc-exp__hdr-left{display:f",
     "lex;flex-direction:column;gap:2px;min-width:0}.hc-exp__badge{display:inline-flex;align-items:center;gap:5px;background:var(--accent-soft);padding:3px ",
@@ -550,7 +569,6 @@ pub const EXPLORER: &str = concat!(
     "dius:5px;border:none;cursor:pointer;transition:all .15s}.hc-exp__fb:hover{background:var(--rule)}.hc-exp__fb.on{background:var(--ink);color:#fff}.hc-e",
     "xp__nr{text-align:center;padding:40px;color:var(--ink-3);font-size:11px}",
 );
-
 }
 
 /// 自包含 `<style>`：主题变量 + Python 组件 CSS。
@@ -593,13 +611,9 @@ const TREND_JS_HEAD: &str = concat!(
     "(function(){var S=document.currentScript;if(!S||!S.parentNode){return}var el=S.parentNode.querySelector('.hc-tr');if(!el){return}var V=",
 );
 
-const TREND_JS_MID_L: &str = concat!(
-    ";var L=",
-);
+const TREND_JS_MID_L: &str = concat!(";var L=",);
 
-const TREND_JS_MID_T: &str = concat!(
-    ";var T=",
-);
+const TREND_JS_MID_T: &str = concat!(";var T=",);
 
 const WB_SCRIPT: &str = concat!(
     "(function(){var H=document.currentScript&&document.currentScript.parentNode;if(!H){return}var s=H.querySelectorAll('.hc-wb__p'),d=H.querySelectorAll('.hc-wb__pgd'),n=s.length,i=0;if(n<2)return;function go(j){s[i].classList.remove('is-on');if(d[i])d[i].classList.re",
@@ -653,9 +667,7 @@ const FLIP_JS: &str = concat!(
     "':'false');});c.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' '){e.preventDefault();c.click();}});})(ns[i]);}})();",
 );
 
-const TREND_TAIL_A: &str = concat!(
-    ";var O=",
-);
+const TREND_TAIL_A: &str = concat!(";var O=",);
 
 const TREND_TAIL_B: &str = concat!(
     ";if(!V||V.length<2){return}for(var vi=0;vi<V.length;vi++){V[vi]=+V[vi]}var cv=el.querySelector('.hc-tr__cv'),tp=el.querySelector('.hc-tr__tip');if(!cv){return}var NS='http:'+'\\u002f\\u002f'+'www.w3.org",
@@ -693,12 +705,18 @@ const TREND_TAIL_B: &str = concat!(
     "-hc-bound')){el.setAttribute('data-hc-bound','1');var tm=0;window.addEventListener('resize',function(){if(tm){clearTimeout(tm)}tm=setTimeout(draw,160)})}})();",
 );
 
-
 // ---------------------------------------------------------------------------
 // 1. build_trend_dax —— 趋势图（最复杂：三段脚本夹三个 DAX 数据数组）
 // ---------------------------------------------------------------------------
 
-fn trend_shell(slots: &[(&str, String)], badge_html: &str, ttl: &str, stl: &str, h: usize, flip: bool) -> Vec<DaxCat> {
+fn trend_shell(
+    slots: &[(&str, String)],
+    badge_html: &str,
+    ttl: &str,
+    stl: &str,
+    h: usize,
+    flip: bool,
+) -> Vec<DaxCat> {
     let mut out: Vec<DaxCat> = Vec::new();
     out.push(s(format!(
         "<div class='hc-tr{}' style='--hc-tr-h:{}px'>",
@@ -710,7 +728,10 @@ fn trend_shell(slots: &[(&str, String)], badge_html: &str, ttl: &str, stl: &str,
     out.push(s(badge_html));
     out.push(s(format!("<div class='hc-tr__t'>{}</div>", text_html(ttl))));
     if !stl.is_empty() {
-        out.push(s(format!("<div class='hc-tr__st'>{}</div>", text_html(stl))));
+        out.push(s(format!(
+            "<div class='hc-tr__st'>{}</div>",
+            text_html(stl)
+        )));
     }
     out.push(s("<div class='hc-tr__drow'>"));
     out.push(s("<span class='hc-tr__pill "));
@@ -729,7 +750,9 @@ fn trend_shell(slots: &[(&str, String)], badge_html: &str, ttl: &str, stl: &str,
     out.push(d(slots[6].1.clone()));
     out.push(s(")</span></div></div>"));
     out.push(s("<div class='hc-tr__lg'><div class='hc-tr__lgh'><svg class='hc-tr__chev' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg><span>选择视图</span></div><div class='hc-tr__lgs'><span class='hc-tr__lgi'><i class='hc-tr__lgb hc-tr__lgb--up'></i><u>同比上涨</u></span><span class='hc-tr__lgi'><i class='hc-tr__lgb hc-tr__lgb--dn'></i><u>同比下跌</u></span></div></div></div>"));
-    out.push(s("<div class='hc-tr__cv'><div class='hc-tr__tip'></div></div></div>"));
+    out.push(s(
+        "<div class='hc-tr__cv'><div class='hc-tr__tip'></div></div></div>",
+    ));
     out
 }
 
@@ -796,9 +819,18 @@ pub fn build_trend_dax(args: &Value) -> Result<String, String> {
     };
 
     let slots = vec![
-        ("pill", "IF ( __up, \"hc-tr__pill--up\", \"hc-tr__pill--dn\" )".to_string()),
-        ("arrow", "IF ( __up, \"18 15 12 9 6 15\", \"6 9 12 15 18 9\" )".to_string()),
-        ("growth", "FORMAT ( __growth, \"+0.0;-0.0;0.0\" ) & \"%\"".to_string()),
+        (
+            "pill",
+            "IF ( __up, \"hc-tr__pill--up\", \"hc-tr__pill--dn\" )".to_string(),
+        ),
+        (
+            "arrow",
+            "IF ( __up, \"18 15 12 9 6 15\", \"6 9 12 15 18 9\" )".to_string(),
+        ),
+        (
+            "growth",
+            "FORMAT ( __growth, \"+0.0;-0.0;0.0\" ) & \"%\"".to_string(),
+        ),
         ("first", fmt_num("__first", &nf)),
         ("last", fmt_num("__last", &nf)),
         ("lfirst", "__lfirst".to_string()),
@@ -887,7 +919,9 @@ fn wb_card_expr(
     top_var: &str,
 ) -> String {
     let dots = wb_dots_expr(lit_var, cls_expr, stagger_ms);
-    let mut out = vec![s("<div class='hc-wb__c'><div class='hc-wb__lb'><span class='hc-wb__rk'>#")];
+    let mut out = vec![s(
+        "<div class='hc-wb__c'><div class='hc-wb__lb'><span class='hc-wb__rk'>#",
+    )];
     out.push(s(r.to_string()));
     out.push(s("</span><span class='hc-wb__nm'>"));
     out.push(d(esc_dax(name_var)));
@@ -921,13 +955,21 @@ fn wb_card_expr(
     out.push(d(fmt_num(val_var, nf)));
     out.push(s("</b> of "));
     out.push(s(text_html(unit)));
-    out.push(s("</div><div class='hc-wb__ovb'><i class='hc-wb__ovbi' style='width:"));
+    out.push(s(
+        "</div><div class='hc-wb__ovb'><i class='hc-wb__ovbi' style='width:",
+    ));
     out.push(d(format!("FORMAT ( {}, \"0\" ) & \"%\"", pct_var)));
     out.push(s("'></i></div></div></div>"));
     cat(out)
 }
 
-fn wb_pages_dax(top_n: usize, per_page: usize, nf: &str, unit: &str, with_mean: bool) -> (String, String) {
+fn wb_pages_dax(
+    top_n: usize,
+    per_page: usize,
+    nf: &str,
+    unit: &str,
+    with_mean: bool,
+) -> (String, String) {
     let pages = (top_n + per_page - 1) / per_page;
     let mut page_exprs = Vec::new();
     let mut pager_exprs = Vec::new();
@@ -967,7 +1009,11 @@ fn wb_pages_dax(top_n: usize, per_page: usize, nf: &str, unit: &str, with_mean: 
             cards.push(format!("IF(__cnt >= {}, ({}), \"\")", r, card));
         }
         // Python 用 `_cat(*cards)`，每个表达式都带一层括号保护。
-        let page_content = cards.iter().map(|c| format!("({})", c)).collect::<Vec<_>>().join(" & ");
+        let page_content = cards
+            .iter()
+            .map(|c| format!("({})", c))
+            .collect::<Vec<_>>()
+            .join(" & ");
         let visible = format!("__cnt > {}", p * per_page);
         let is_on = if p == 0 { " is-on" } else { "" };
         let page_src = format!(
@@ -997,7 +1043,11 @@ pub fn build_waffle_board_dax(args: &Value) -> Result<String, String> {
     let col = col_ref(&dim_raw)?;
     let theme = resolve_theme(&opt_str(args, "theme", html_charts::DEFAULT_THEME))?;
     let cls = html_charts::theme_class(&theme);
-    let (css, theme_measure) = style_for(&theme, &opt_str(args, "theme_measure", ""), &["waffle_board"]);
+    let (css, theme_measure) = style_for(
+        &theme,
+        &opt_str(args, "theme_measure", ""),
+        &["waffle_board"],
+    );
     let mref = measure_ref(&measure)?;
     let tn = opt_usize(args, "top_n", 5).clamp(1, WB_MAX_TOP);
     let pp = opt_usize(args, "per_page", 3).clamp(1, 5);
@@ -1007,33 +1057,68 @@ pub fn build_waffle_board_dax(args: &Value) -> Result<String, String> {
     let unit = opt_str(args, "unit", "");
 
     let mut vars: Vec<(String, String)> = vec![
-        ("__base".into(), format!("ADDCOLUMNS ( VALUES ( {} ), \"@v\", {} )", col, mref)),
+        (
+            "__base".into(),
+            format!("ADDCOLUMNS ( VALUES ( {} ), \"@v\", {} )", col, mref),
+        ),
         ("__pos".into(), "FILTER ( __base, [@v] > 0 )".into()),
         ("__n".into(), "COUNTROWS ( __pos )".into()),
         ("__tot".into(), "SUMX ( __pos, [@v] )".into()),
-        ("__top".into(), format!("TOPN ( {}, __pos, [@v], DESC )", tn)),
-        ("__ranked".into(), "ADDCOLUMNS ( __top, \"@i\", RANKX ( __top, [@v], , DESC, DENSE ) )".into()),
+        (
+            "__top".into(),
+            format!("TOPN ( {}, __pos, [@v], DESC )", tn),
+        ),
+        (
+            "__ranked".into(),
+            "ADDCOLUMNS ( __top, \"@i\", RANKX ( __top, [@v], , DESC, DENSE ) )".into(),
+        ),
     ];
     if with_mean {
-        vars.push(("__mean".into(), format!("CALCULATE ( {} )", measure_ref(&mean_measure)?)));
-        vars.push(("__meanpct".into(), "ROUND ( DIVIDE ( __mean, __tot ), 0 ) * 100".into()));
+        vars.push((
+            "__mean".into(),
+            format!("CALCULATE ( {} )", measure_ref(&mean_measure)?),
+        ));
+        vars.push((
+            "__meanpct".into(),
+            "ROUND ( DIVIDE ( __mean, __tot ), 0 ) * 100".into(),
+        ));
     }
     for r in 1..=tn {
-        vars.push((format!("__v{}", r), format!("MAXX ( FILTER ( __ranked, [@i] = {} ), [@v] )", r)));
-        vars.push((format!("__n{}", r), format!("MAXX ( FILTER ( __ranked, [@i] = {} ), {} )", r, col)));
-        vars.push((format!("__d{}", r), format!("ROUND ( DIVIDE ( __v{}, __tot ), 0 ) * 100", r)));
-        vars.push((format!("__p{}", r), format!("ROUND ( DIVIDE ( __v{}, __tot ), 0 ) * 100", r)));
+        vars.push((
+            format!("__v{}", r),
+            format!("MAXX ( FILTER ( __ranked, [@i] = {} ), [@v] )", r),
+        ));
+        vars.push((
+            format!("__n{}", r),
+            format!("MAXX ( FILTER ( __ranked, [@i] = {} ), {} )", r, col),
+        ));
+        vars.push((
+            format!("__d{}", r),
+            format!("ROUND ( DIVIDE ( __v{}, __tot ), 0 ) * 100", r),
+        ));
+        vars.push((
+            format!("__p{}", r),
+            format!("ROUND ( DIVIDE ( __v{}, __tot ), 0 ) * 100", r),
+        ));
     }
     vars.push(("__cnt".into(), "COUNTROWS ( __top )".into()));
 
     let (carousel, pager) = wb_pages_dax(tn, pp, &nf, &unit, with_mean);
     let eb = {
         let e = opt_str(args, "eyebrow", "");
-        if e.is_empty() { format!("TOP {}", tn) } else { e }
+        if e.is_empty() {
+            format!("TOP {}", tn)
+        } else {
+            e
+        }
     };
     let ttl = {
         let t = opt_str(args, "title", "");
-        if t.is_empty() { "各分类份额".to_string() } else { t }
+        if t.is_empty() {
+            "各分类份额".to_string()
+        } else {
+            t
+        }
     };
     let stl = {
         let s = opt_str(args, "subtitle", "");
@@ -1128,27 +1213,43 @@ pub fn build_explorer_dax(args: &Value) -> Result<String, String> {
     };
     let theme = resolve_theme(&opt_str(args, "theme", html_charts::DEFAULT_THEME))?;
     let cls = html_charts::theme_class(&theme);
-    let (css, theme_measure) = style_for(&theme, &opt_str(args, "theme_measure", ""), &["explorer"]);
+    let (css, theme_measure) =
+        style_for(&theme, &opt_str(args, "theme_measure", ""), &["explorer"]);
     let tn = opt_usize(args, "top_n", 20).max(1);
     let bi = opt_usize(args, "sort_by", 1).clamp(1, n);
-    let dirn = if is_desc(&opt_str(args, "order", "desc")) { "DESC" } else { "ASC" };
+    let dirn = if is_desc(&opt_str(args, "order", "desc")) {
+        "DESC"
+    } else {
+        "ASC"
+    };
     let nfs: Vec<String> = (0..n)
         .map(|_i| dax_lit(&fmt_for(&opt_str(args, "number_format", ""))))
         .collect();
     let bal_ref = {
         let b = opt_str(args, "balance", "");
-        if b.is_empty() { String::new() } else { measure_ref(&b)? }
+        if b.is_empty() {
+            String::new()
+        } else {
+            measure_ref(&b)?
+        }
     };
     let dlt_ref = {
         let x = opt_str(args, "delta", "");
-        if x.is_empty() { String::new() } else { measure_ref(&x)? }
+        if x.is_empty() {
+            String::new()
+        } else {
+            measure_ref(&x)?
+        }
     };
 
     // 子维度行：数值走 jnum，文本走 jquote；分隔符只用逗号。
     let child_json = if gb_col.is_empty() {
         "''".to_string()
     } else {
-        let inner = format!("FILTER ( VALUES ( {} ), NOT ISBLANK ( {} ) )", gb_col, gb_col);
+        let inner = format!(
+            "FILTER ( VALUES ( {} ), NOT ISBLANK ( {} ) )",
+            gb_col, gb_col
+        );
         let mut addcols = format!("ADDCOLUMNS ( {}", inner);
         for i in 0..n {
             addcols.push_str(&format!(", \"@m{}\", {}", i + 1, refs[i]));
@@ -1167,16 +1268,16 @@ pub fn build_explorer_dax(args: &Value) -> Result<String, String> {
         let mut c_val = Vec::new();
         let mut c_txt = Vec::new();
         for i in 0..n {
-            if !c_val.is_empty() { c_val.push(s(",")); }
+            if !c_val.is_empty() {
+                c_val.push(s(","));
+            }
             c_val.push(d(jnum(&format!("[@m{}]", i + 1))));
-            if !c_txt.is_empty() { c_txt.push(s(",")); }
+            if !c_txt.is_empty() {
+                c_txt.push(s(","));
+            }
             c_txt.push(d(jquote(&fmt_num(&format!("[@m{}]", i + 1), &nfs[i]))));
         }
-        let mut cparts = vec![
-            s("{\"k\":"),
-            d(jquote(&gb_col)),
-            s(",\"v\":["),
-        ];
+        let mut cparts = vec![s("{\"k\":"), d(jquote(&gb_col)), s(",\"v\":[")];
         cparts.extend(c_val);
         cparts.push(s("],\"t\":["));
         cparts.extend(c_txt);
@@ -1194,9 +1295,7 @@ pub fn build_explorer_dax(args: &Value) -> Result<String, String> {
         format!("CONCATENATEX ( {}, {}, \",\" )", addcols, crow)
     };
 
-    let mut vars: Vec<(String, String)> = vec![
-        ("__base".into(), format!("VALUES ( {} )", col)),
-    ];
+    let mut vars: Vec<(String, String)> = vec![("__base".into(), format!("VALUES ( {} )", col))];
     let mut g_add = format!("ADDCOLUMNS ( __base, \"@m1\", {}", refs[0]);
     for (i, r) in refs.iter().enumerate().skip(1) {
         g_add.push_str(&format!(", \"@m{}\", {}", i + 1, r));
@@ -1212,17 +1311,27 @@ pub fn build_explorer_dax(args: &Value) -> Result<String, String> {
     }
     if !extras.is_empty() {
         // Python 侧是**两条 VAR __g**（先加度量列，再补 b/d 列），而非嵌套一层。
-        vars.push(("__g".into(), format!("ADDCOLUMNS ( __g, {} )", extras.join(", "))));
+        vars.push((
+            "__g".into(),
+            format!("ADDCOLUMNS ( __g, {} )", extras.join(", ")),
+        ));
     }
     vars.push(("__n".into(), "COUNTROWS ( __base )".into()));
-    vars.push(("__top".into(), format!("TOPN ( {}, __g, [@m{}], {} )", tn, bi, dirn)));
+    vars.push((
+        "__top".into(),
+        format!("TOPN ( {}, __g, [@m{}], {} )", tn, bi, dirn),
+    ));
 
     let mut g_val = Vec::new();
     let mut g_txt = Vec::new();
     for i in 0..n {
-        if !g_val.is_empty() { g_val.push(s(",")); }
+        if !g_val.is_empty() {
+            g_val.push(s(","));
+        }
         g_val.push(d(jnum(&format!("[@m{}]", i + 1))));
-        if !g_txt.is_empty() { g_txt.push(s(",")); }
+        if !g_txt.is_empty() {
+            g_txt.push(s(","));
+        }
         g_txt.push(d(jquote(&fmt_num(&format!("[@m{}]", i + 1), &nfs[i]))));
     }
     let mut gparts = vec![s("{\"k\":"), d(jquote(&col)), s(",\"v\":[")];
@@ -1247,7 +1356,10 @@ pub fn build_explorer_dax(args: &Value) -> Result<String, String> {
     let grow = cat(gparts);
     vars.push((
         "__rows".into(),
-        format!("\"[\" & CONCATENATEX ( __top, {}, \",\", [@m{}], {} ) & \"]\"", grow, bi, dirn),
+        format!(
+            "\"[\" & CONCATENATEX ( __top, {}, \",\", [@m{}], {} ) & \"]\"",
+            grow, bi, dirn
+        ),
     ));
 
     let sub = if gb_col.is_empty() {
@@ -1259,13 +1371,23 @@ pub fn build_explorer_dax(args: &Value) -> Result<String, String> {
     prelude(&mut r, &mut vars, &css, &theme_measure);
     r.s(format!("<div class='hc hc-exp {}'>", cls));
     let eyebrow = opt_str(args, "eyebrow", "");
-    let badge = if eyebrow.is_empty() { "EXPLORER".to_string() } else { text_html(&eyebrow) };
+    let badge = if eyebrow.is_empty() {
+        "EXPLORER".to_string()
+    } else {
+        text_html(&eyebrow)
+    };
     let mut hdr = format!("<div class='hc-exp__hdr'><div class='hc-exp__hdr-left'><div class='hc-exp__badge'><span>{}</span></div>", badge);
     let title = opt_str(args, "title", "");
     if !title.is_empty() {
-        hdr.push_str(&format!("<div class='hc-exp__h1'>{}</div>", text_html(&title)));
+        hdr.push_str(&format!(
+            "<div class='hc-exp__h1'>{}</div>",
+            text_html(&title)
+        ));
     }
-    hdr.push_str(&format!("<div class='hc-exp__h-sub'>{}</div></div></div>", text_html(&sub)));
+    hdr.push_str(&format!(
+        "<div class='hc-exp__h-sub'>{}</div></div></div>",
+        text_html(&sub)
+    ));
     r.s(hdr);
     r.s("<div class='hc-exp__tb'><div class='hc-exp__s-wrap'><input class='hc-exp__search' data-hc-id='search' placeholder='筛选…'></div><span class='hc-exp__sep'></span><span class='hc-exp__tb-label'>分组</span><div class='hc-exp__pg' data-hc-id='dim'></div><span class='hc-exp__sep'></span><span class='hc-exp__tb-label'>显示</span><div class='hc-exp__pg' data-hc-id='flt'></div><span class='hc-exp__sep'></span><span class='hc-exp__tb-label'>列</span><div class='hc-exp__pg' data-hc-id='cols'></div></div>");
     r.s("<div class='hc-exp__tbl-wrap'><table><thead><tr data-hc-id='th'></tr></thead><tbody data-hc-id='body'></tbody></table></div>");
@@ -1300,7 +1422,9 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
         .map(|m| measure_ref(m))
         .collect::<Result<_, _>>()?;
     let labels: Vec<String> = if let Some(Value::Array(arr)) = args.get("labels") {
-        arr.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect()
+        arr.iter()
+            .map(|v| v.as_str().unwrap_or("").to_string())
+            .collect()
     } else {
         raw_measures.iter().map(|m| measure_label(m)).collect()
     };
@@ -1308,7 +1432,9 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
         return Err("labels 数量必须与 measures 一致".to_string());
     }
     let deltas: Vec<String> = if let Some(Value::Array(arr)) = args.get("deltas") {
-        arr.iter().map(|v| v.as_str().unwrap_or("").to_string()).collect()
+        arr.iter()
+            .map(|v| v.as_str().unwrap_or("").to_string())
+            .collect()
     } else {
         Vec::new()
     };
@@ -1334,10 +1460,19 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
         let n = i + 1;
         let nf = dax_lit(&number_format);
         vars.push((format!("__c{}", n), mref.clone()));
-        vars.push((format!("__t{}", n), format!("ADDCOLUMNS ( __base, \"@y\", {} )", mref)));
+        vars.push((
+            format!("__t{}", n),
+            format!("ADDCOLUMNS ( __base, \"@y\", {} )", mref),
+        ));
         vars.push((format!("__n{}", n), format!("COUNTROWS ( __t{} )", n)));
-        vars.push((format!("__top{}", n), format!("TOPN ( {}, __t{}, [@y], DESC )", tn, n)));
-        vars.push((format!("__rest{}", n), format!("EXCEPT ( __t{}, __top{} )", n, n)));
+        vars.push((
+            format!("__top{}", n),
+            format!("TOPN ( {}, __t{}, [@y], DESC )", tn, n),
+        ));
+        vars.push((
+            format!("__rest{}", n),
+            format!("EXCEPT ( __t{}, __top{} )", n, n),
+        ));
         vars.push((format!("__rn{}", n), format!("COUNTROWS ( __rest{} )", n)));
         vars.push((format!("__rv{}", n), format!("SUMX ( __rest{}, [@y] )", n)));
 
@@ -1348,7 +1483,10 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
             d(fmt_num("[@y]", &nf)),
             s("</u></div>"),
         ]);
-        vars.push((format!("__rows{}", n), format!("CONCATENATEX ( __top{}, {}, \"\", [@y], DESC )", n, row)));
+        vars.push((
+            format!("__rows{}", n),
+            format!("CONCATENATEX ( __top{}, {}, \"\", [@y], DESC )", n, row),
+        ));
         // Python 的 more_txt 是 `_cat(...)`（一整段表达式），再拼到 more_block 里；
         // 若拆成多个相邻静态片段会被 cat 合并，导致「项」与「合计」粘成一段。
         let mut more_txt = cat(vec![s("其他 "), d(format!("__rn{}", n)), s(" 项")]);
@@ -1364,7 +1502,10 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
             d(more_txt),
             s("</div>"),
         ]);
-        vars.push((format!("__more{}", n), format!("IF ( __rn{} > 0, {}, \"\" )", n, more_block)));
+        vars.push((
+            format!("__more{}", n),
+            format!("IF ( __rn{} > 0, {}, \"\" )", n, more_block),
+        ));
 
         let delta = {
             let raw = deltas.get(i).cloned().unwrap_or_default();
@@ -1376,7 +1517,9 @@ pub fn build_flip_cards_dax(args: &Value) -> Result<String, String> {
                 vars.push((format!("__d{}", n), dref.clone()));
                 cat(vec![
                     s("<div class='hc-flip__d'>"),
-                    d(format!("IF ( ISBLANK ( __d{n} ), \"\", IF ( __d{n} >= 0, \"▲ \", \"▼ \" ) )")),
+                    d(format!(
+                        "IF ( ISBLANK ( __d{n} ), \"\", IF ( __d{n} >= 0, \"▲ \", \"▼ \" ) )"
+                    )),
                     d(fmt_num(&format!("__d{}", n), &delta_format)),
                     s("</div>"),
                 ])

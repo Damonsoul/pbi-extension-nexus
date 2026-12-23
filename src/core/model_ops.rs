@@ -997,10 +997,7 @@ pub async fn set_measures_folder_apply(
 
 /// 读取实时模型里的 (表名, 度量值名) 集合，用于删除后核验。
 /// 不走缓存：删除刚发生时 60 秒 TTL 的旧快照会把已删除的度量值报成仍在。
-async fn live_measure_names(
-    port: u16,
-    catalog: &str,
-) -> Result<Vec<(String, String)>, String> {
+async fn live_measure_names(port: u16, catalog: &str) -> Result<Vec<(String, String)>, String> {
     let tree = match crate::core::tom_write::model_tree(port, catalog).await {
         Ok(t) => t,
         Err(_) => crate::core::xmla::model_tree_via_adomd(port, catalog).await?,

@@ -98,9 +98,15 @@ fn groups() -> Vec<(&'static str, Vec<(&'static str, &'static str)>)> {
         (
             "PBIP offline project",
             tools![
-                ("pbip_scan", "扫描 PBIP 项目概览（表/列/度量值名/关系/页面/文件）"),
+                (
+                    "pbip_scan",
+                    "扫描 PBIP 项目概览（表/列/度量值名/关系/页面/文件）"
+                ),
                 ("pbip_list_files", "列出语义模型 definition 下的 TMDL 文件"),
-                ("pbip_read_tmdl", "分段读取 TMDL 原文（offset/max_chars 分页）"),
+                (
+                    "pbip_read_tmdl",
+                    "分段读取 TMDL 原文（offset/max_chars 分页）"
+                ),
                 ("pbip_read_measure", "读取单个度量值的 DAX 与属性"),
                 ("pbip_measure_lineage", "查看度量值依赖关系（可选 Mermaid）"),
                 ("pbip_list_pages", "列出报表页面"),
