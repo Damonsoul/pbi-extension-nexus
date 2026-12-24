@@ -495,8 +495,16 @@ pub fn generate_time_intelligence_tmsl(
     if target_table.trim().is_empty() {
         return Err("目标表不能为空".to_string());
     }
+    // 日期列引用归一化：
+    //   - 已含 `]`（如 `'Date'[Date]`）→ 视为完整 DAX 引用，原样保留；
+    //   - `Table.Column`（UI 下拉的 value 形如 `Calendar.Date`）→ 转 `'Table'[Column]`；
+    //     表名可能带点，按**第一个点**切分（与前端 `_tiMeasureNameOf` 的拆分约定一致）。
+    //   - 其余（纯列名）→ 默认表 `Date`。
     let date_ref = if date_column.contains(']') {
         date_column.to_string()
+    } else if let Some(dot) = date_column.find('.') {
+        let (t, c) = date_column.split_at(dot);
+        format!("'{}'[{}]", t, &c[1..])
     } else {
         format!("'Date'[{}]", date_column)
     };
@@ -512,72 +520,94 @@ pub fn generate_time_intelligence_tmsl(
             bases.push(name);
         }
     }
-    let groups: Vec<String> = if groups.is_empty() {
-        vec![String::new()]
+    // groups 是「变体选择器」而非名称前缀：UI 上 5 个复选框（value 为英文标签）
+    // 决定生成哪些变体组。空数组或全部选中 = 生成全部 5 组；非空 = 只生成选中的组。
+    // 映射同时接受英文 UI 标签与内部中文 suffix（大小写不敏感），避免把 UI 标签
+    // 误拼进度量值名称（2026-12-25 夜检发现的语义丢失）。
+    // 变体顺序固定为 specs 数组顺序，保证生成结果稳定。
+    const VARIANT_KEYS: [(&str, &[&str]); 5] = [
+        ("To-date 累计", &["To-date total", "to-date 累计"]),
+        ("To-date 增长", &["To-date growth", "to-date 增长"]),
+        ("同比增长", &["Growth", "同比增长"]),
+        ("全期增长", &["Growth over full period", "全期增长"]),
+        ("滚动年增长", &["Moving annual growth", "滚动年增长"]),
+    ];
+    let selected: Vec<&str> = if groups.is_empty() {
+        VARIANT_KEYS.iter().map(|(k, _)| *k).collect()
     } else {
-        groups.to_vec()
+        let lowered: Vec<String> = groups.iter().map(|g| g.trim().to_lowercase()).collect();
+        VARIANT_KEYS
+            .iter()
+            .filter(|(_, aliases)| {
+                aliases
+                    .iter()
+                    .any(|a| lowered.iter().any(|g| g == &a.to_lowercase()))
+            })
+            .map(|(k, _)| *k)
+            .collect()
+    };
+    // 传入非空但一个也没匹配上（例如旧调用方把 groups 当分组标签传了自定义前缀）：
+    // 按空集处理会静默生成 0 个，与「生成全部」的直觉相反，这里回退为全部，
+    // 保持向后兼容（旧行为是每组生成 5 个，至少不会空手而归）。
+    let selected: Vec<&str> = if selected.is_empty() {
+        VARIANT_KEYS.iter().map(|(k, _)| *k).collect()
+    } else {
+        selected
     };
 
     let mut ops: Vec<Value> = Vec::new();
-    for g in &groups {
-        for base in &bases {
-            let b = format!("[{}]", base);
-            let e_ytd = format!("TOTALYTD({}, {})", b, date_ref);
-            let e_ytd_prev = format!(
-                "CALCULATE(TOTALYTD({}, {}), SAMEPERIODLASTYEAR({}))",
-                b, date_ref, date_ref
-            );
-            let e_prev = format!("CALCULATE({}, SAMEPERIODLASTYEAR({}))", b, date_ref);
-            let e_full = format!("CALCULATE({}, ALL({}))", b, date_ref);
-            let e_ytd_growth = format!(
-                "VAR Cur = {}\nVAR Prev = {}\nRETURN DIVIDE(Cur - Prev, Prev)",
-                e_ytd, e_ytd_prev
-            );
-            let e_growth = format!(
-                "VAR Cur = {}\nVAR Prev = {}\nRETURN DIVIDE(Cur - Prev, Prev)",
-                b, e_prev
-            );
-            let e_full_growth = format!(
-                "VAR Cur = {}\nVAR Full = {}\nRETURN DIVIDE(Cur - Full, Full)",
-                b, e_full
-            );
-            let e_mag = format!(
-                "VAR Cur = {}\nVAR Prev = CALCULATE({}, DATEADD({}, -12, MONTH))\nRETURN DIVIDE(Cur - Prev, Prev)",
-                b, b, date_ref
-            );
+    for base in &bases {
+        let b = format!("[{}]", base);
+        let e_ytd = format!("TOTALYTD({}, {})", b, date_ref);
+        let e_ytd_prev = format!(
+            "CALCULATE(TOTALYTD({}, {}), SAMEPERIODLASTYEAR({}))",
+            b, date_ref, date_ref
+        );
+        let e_prev = format!("CALCULATE({}, SAMEPERIODLASTYEAR({}))", b, date_ref);
+        let e_full = format!("CALCULATE({}, ALL({}))", b, date_ref);
+        let e_ytd_growth = format!(
+            "VAR Cur = {}\nVAR Prev = {}\nRETURN DIVIDE(Cur - Prev, Prev)",
+            e_ytd, e_ytd_prev
+        );
+        let e_growth = format!(
+            "VAR Cur = {}\nVAR Prev = {}\nRETURN DIVIDE(Cur - Prev, Prev)",
+            b, e_prev
+        );
+        let e_full_growth = format!(
+            "VAR Cur = {}\nVAR Full = {}\nRETURN DIVIDE(Cur - Full, Full)",
+            b, e_full
+        );
+        let e_mag = format!(
+            "VAR Cur = {}\nVAR Prev = CALCULATE({}, DATEADD({}, -12, MONTH))\nRETURN DIVIDE(Cur - Prev, Prev)",
+            b, b, date_ref
+        );
 
-            let specs: [(&str, &str, Option<&str>); 5] = [
-                ("To-date 累计", &e_ytd, None),
-                ("To-date 增长", &e_ytd_growth, Some("0.00%")),
-                ("同比增长", &e_growth, Some("0.00%")),
-                ("全期增长", &e_full_growth, Some("0.00%")),
-                ("滚动年增长", &e_mag, Some("0.00%")),
-            ];
-            for (suffix, expr, fmt) in specs {
-                let name = if g.is_empty() {
-                    format!("{} {}", base, suffix)
-                } else {
-                    format!("{} {} {}", g, base, suffix)
-                };
-                let folder = if folder_prefix.is_empty() {
-                    g.clone()
-                } else {
-                    format!("{}{}", folder_prefix, g)
-                };
-                let desc = format!("{} · {}", base, suffix);
-                let def = measure_def(
-                    &name,
-                    expr,
-                    Some(&desc),
-                    if folder.is_empty() {
-                        None
-                    } else {
-                        Some(&folder)
-                    },
-                    fmt,
-                );
-                ops.push(tmsl_create_measure(catalog, target_table, &def));
+        let specs: [(&str, &str, Option<&str>); 5] = [
+            ("To-date 累计", &e_ytd, None),
+            ("To-date 增长", &e_ytd_growth, Some("0.00%")),
+            ("同比增长", &e_growth, Some("0.00%")),
+            ("全期增长", &e_full_growth, Some("0.00%")),
+            ("滚动年增长", &e_mag, Some("0.00%")),
+        ];
+        for (suffix, expr, fmt) in specs {
+            if !selected.iter().any(|k| *k == suffix) {
+                continue;
             }
+            let name = format!("{} {}", base, suffix);
+            let folder = folder_prefix.to_string();
+            let desc = format!("{} · {}", base, suffix);
+            let def = measure_def(
+                &name,
+                expr,
+                Some(&desc),
+                if folder.is_empty() {
+                    None
+                } else {
+                    Some(&folder)
+                },
+                fmt,
+            );
+            ops.push(tmsl_create_measure(catalog, target_table, &def));
         }
     }
     Ok(Value::Array(ops))
@@ -632,15 +662,20 @@ pub fn measures_dependents(model: &Value, table: &str, name: &str) -> Value {
         }
     };
 
-    // 名字 -> 索引（首个命中）
+    // 名字 -> 索引（首个命中）；同时建立 (表, 名字) -> 索引，用于同表优先解析。
     let mut key_to_idx: HashMap<String, usize> = HashMap::new();
-    for (i, (_, mn, _)) in entries.iter().enumerate() {
+    let mut scoped_to_idx: HashMap<(String, String), usize> = HashMap::new();
+    for (i, (tn, mn, _)) in entries.iter().enumerate() {
         key_to_idx.entry(canon(mn)).or_insert(i);
+        scoped_to_idx.entry((lower(tn), canon(mn))).or_insert(i);
     }
 
-    // 反向边：被引用者 -> [引用它的度量值]
+    // 反向边：被引用者 -> [引用它的度量值]。
+    // DAX 语义：未限定的 `[Measure]` 在当前表的度量值上下文里优先解析，因此
+    // 先查同表 (table, name)，再回退全局首个命中。否则跨表同名时会把 B[User]
+    // 里的 `[Base]` 错挂到 A[Base]，导致 B[Base] 的 dependents 漏报（2026-12-25）。
     let mut used_by: Vec<Vec<usize>> = vec![Vec::new(); entries.len()];
-    for (i, (_, _, expr)) in entries.iter().enumerate() {
+    for (i, (tn, _, expr)) in entries.iter().enumerate() {
         let mut rest = expr.as_str();
         while let Some(p) = rest.find('[') {
             let after = &rest[p + 1..];
@@ -648,7 +683,10 @@ pub fn measures_dependents(model: &Value, table: &str, name: &str) -> Value {
                 Some(q) => {
                     let token = &after[..q];
                     let k = format!("[{}]", token.to_lowercase());
-                    if let Some(&j) = key_to_idx.get(&k) {
+                    let hit = scoped_to_idx
+                        .get(&(lower(tn), k.clone()))
+                        .or_else(|| key_to_idx.get(&k));
+                    if let Some(&j) = hit {
                         if j != i {
                             used_by[j].push(i);
                         }
@@ -1641,11 +1679,10 @@ mod tests {
 
     #[test]
     fn generate_time_intelligence_five_types_per_group() {
+        // 空 groups = 全部 5 组；displayFolder 直接用 folder_prefix。
         let bases = [json!({"name":"销售额"})];
-        let groups = vec!["Y".to_string()];
-        let v =
-            generate_time_intelligence_tmsl("Model", &bases, "Date", &groups, "时间智能/", "Sales")
-                .unwrap();
+        let v = generate_time_intelligence_tmsl("Model", &bases, "Date", &[], "时间智能/", "Sales")
+            .unwrap();
         let arr = v.as_array().unwrap();
         assert_eq!(arr.len(), 5);
         let exprs: Vec<String> = arr
@@ -1660,18 +1697,107 @@ mod tests {
         assert!(exprs.iter().any(|e| e.contains("TOTALYTD")));
         assert!(exprs.iter().any(|e| e.contains("SAMEPERIODLASTYEAR")));
         assert!(exprs.iter().any(|e| e.contains("DATEADD")));
-        assert_eq!(arr[0]["create"]["measure"]["displayFolder"], "时间智能/Y");
+        assert_eq!(arr[0]["create"]["measure"]["displayFolder"], "时间智能/");
         assert_eq!(arr[0]["create"]["parentObject"]["table"], "Sales");
     }
 
     #[test]
     fn generate_time_intelligence_multiates_groups() {
+        // 空 groups = 全部 5 组；多个 base 各生成 5 个。
         let bases = [json!("销售额"), json!("利润")];
+        let v = generate_time_intelligence_tmsl("Model", &bases, "'Date'[Date]", &[], "", "Sales")
+            .unwrap();
+        assert_eq!(v.as_array().unwrap().len(), 2 * 5);
+    }
+
+    #[test]
+    fn generate_time_intelligence_groups_select_variants() {
+        // UI 只勾选 Growth + Moving annual growth：应只生成这两组，且名称不含 UI 英文标签。
+        let bases = [json!({"name": "销售额"})];
+        let groups = vec!["Growth".to_string(), "Moving annual growth".to_string()];
+        let v = generate_time_intelligence_tmsl(
+            "Model",
+            &bases,
+            "'Date'[Date]",
+            &groups,
+            "Time Intelligence",
+            "Sales",
+        )
+        .unwrap();
+        let arr = v.as_array().unwrap();
+        assert_eq!(arr.len(), 2, "只应生成 2 个变体，实际: {}", arr.len());
+        let names: Vec<&str> = arr
+            .iter()
+            .map(|x| x["create"]["measure"]["name"].as_str().unwrap())
+            .collect();
+        assert!(names.contains(&"销售额 同比增长"), "names: {names:?}");
+        assert!(names.contains(&"销售额 滚动年增长"), "names: {names:?}");
+        assert!(
+            !names.iter().any(|n| n.contains("Growth")),
+            "名称不应包含 UI 英文标签: {names:?}"
+        );
+        assert!(
+            !names.iter().any(|n| n.contains("To-date")),
+            "未勾选 To-date 组不应生成: {names:?}"
+        );
+    }
+
+    #[test]
+    fn generate_time_intelligence_groups_accepts_chinese_aliases() {
+        let bases = [json!({"name": "销售额"})];
+        let groups = vec!["同比增长".to_string()];
+        let v =
+            generate_time_intelligence_tmsl("Model", &bases, "'Date'[Date]", &groups, "", "Sales")
+                .unwrap();
+        let arr = v.as_array().unwrap();
+        assert_eq!(arr.len(), 1);
+        assert_eq!(arr[0]["create"]["measure"]["name"], "销售额 同比增长");
+    }
+
+    #[test]
+    fn generate_time_intelligence_unknown_groups_fallback_all() {
+        // 旧调用方可能传自定义标签（非合法变体名）：回退为全部，避免静默生成 0 个。
+        let bases = [json!({"name": "销售额"})];
         let groups = vec!["A".to_string(), "B".to_string()];
         let v =
             generate_time_intelligence_tmsl("Model", &bases, "'Date'[Date]", &groups, "", "Sales")
                 .unwrap();
-        assert_eq!(v.as_array().unwrap().len(), 2 * 2 * 5);
+        assert_eq!(v.as_array().unwrap().len(), 5);
+    }
+
+    #[test]
+    fn generate_time_intelligence_date_column_table_dot_column() {
+        // UI 下拉 value 形如 `Calendar.Date`，应解析为 'Calendar'[Date]。
+        let bases = [json!({"name": "销售额"})];
+        let v = generate_time_intelligence_tmsl("Model", &bases, "Calendar.Date", &[], "", "Sales")
+            .unwrap();
+        let e = v[0]["create"]["measure"]["expression"].as_str().unwrap();
+        assert!(
+            e.contains("'Calendar'[Date]"),
+            "Table.Column 应转为 'Table'[Column]，实际: {e}"
+        );
+        assert!(
+            !e.contains("[Calendar.Date]"),
+            "不应出现 [Calendar.Date]: {e}"
+        );
+    }
+
+    #[test]
+    fn generate_time_intelligence_date_column_full_ref_preserved() {
+        let bases = [json!({"name": "销售额"})];
+        let v =
+            generate_time_intelligence_tmsl("Model", &bases, "'Calendar'[Date]", &[], "", "Sales")
+                .unwrap();
+        let e = v[0]["create"]["measure"]["expression"].as_str().unwrap();
+        assert!(e.contains("'Calendar'[Date]"), "完整引用应原样保留: {e}");
+    }
+
+    #[test]
+    fn generate_time_intelligence_date_column_plain_name() {
+        let bases = [json!({"name": "销售额"})];
+        let v = generate_time_intelligence_tmsl("Model", &bases, "Date", &[], "", "Sales").unwrap();
+        let e = v[0]["create"]["measure"]["expression"].as_str().unwrap();
+        assert!(e.contains("'Date'[Date]"), "纯列名默认 Date 表: {e}");
     }
 
     #[test]
@@ -1715,5 +1841,28 @@ mod tests {
         let v = measures_dependents(&model, "T", "Ghost");
         assert_eq!(v["success"], false);
         assert_eq!(v["msg"], "未找到指定度量值");
+    }
+
+    #[test]
+    fn measures_dependents_prefers_same_table_reference() {
+        // B[User] 里的 `[Base]` 应解析为同表 B[Base]，而不是全局首个命中的 A[Base]。
+        let model = json!({
+            "tables": [
+                {"name": "A", "measures": [{"name": "Base", "expression": "1"}]},
+                {"name": "B", "measures": [
+                    {"name": "Base", "expression": "2"},
+                    {"name": "User", "expression": "[Base] * 10"}
+                ]}
+            ]
+        });
+        let v = measures_dependents(&model, "B", "Base");
+        assert_eq!(v["success"], true);
+        let d = v["dependents"].as_array().unwrap();
+        assert_eq!(d.len(), 1, "B[Base] 应被 B[User] 依赖，实际: {d:?}");
+        assert_eq!(d[0]["table"], "B");
+        assert_eq!(d[0]["name"], "User");
+        // A[Base] 没有被 B[User] 依赖（DAX 未限定引用优先同表）。
+        let va = measures_dependents(&model, "A", "Base");
+        assert_eq!(va["dependents"].as_array().unwrap().len(), 0);
     }
 }
