@@ -418,7 +418,9 @@ pub async fn model_tree(port: u16, catalog: &str) -> Result<Value, String> {
     // 本地 Power BI Desktop 只有 MSOLAP TCP：先用 300ms 探测，避免三次 Discover
     // 各等满 60s 的 HTTP 超时，让调用方立即降级到 ADOMD 读模型树。
     if !http_xmla_reachable(port).await {
-        return Err("HTTP XMLA 端点不可用（本地 Power BI Desktop 通常仅提供 MSOLAP TCP）".to_string());
+        return Err(
+            "HTTP XMLA 端点不可用（本地 Power BI Desktop 通常仅提供 MSOLAP TCP）".to_string(),
+        );
     }
 
     let table_xml = post_xmla(port, &discover_body("DBSCHEMA_TABLES", catalog)).await?;
@@ -2268,12 +2270,10 @@ function 'HtmlKit.CardGrid' = (Cards : STRING) => Cards
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().unwrap().port();
         let started = std::time::Instant::now();
-        let res = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            model_tree(port, "Model"),
-        )
-        .await
-        .expect("model_tree 不应等满 HTTP 超时");
+        let res =
+            tokio::time::timeout(std::time::Duration::from_secs(2), model_tree(port, "Model"))
+                .await
+                .expect("model_tree 不应等满 HTTP 超时");
         let err = res.unwrap_err();
         assert!(err.contains("HTTP XMLA"), "err={err}");
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
@@ -2284,13 +2284,10 @@ function 'HtmlKit.CardGrid' = (Cards : STRING) => Cards
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().unwrap().port();
         let started = std::time::Instant::now();
-        let ok = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            is_available(port),
-        )
-        .await
-        .expect("is_available 不应等满 HTTP 超时")
-        .unwrap();
+        let ok = tokio::time::timeout(std::time::Duration::from_secs(2), is_available(port))
+            .await
+            .expect("is_available 不应等满 HTTP 超时")
+            .unwrap();
         assert!(!ok);
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }

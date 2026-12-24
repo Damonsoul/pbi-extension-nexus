@@ -1431,12 +1431,9 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().unwrap().port();
         let started = std::time::Instant::now();
-        let res = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            catalogs(port),
-        )
-        .await
-        .expect("catalogs 不应等满 HTTP 超时");
+        let res = tokio::time::timeout(std::time::Duration::from_secs(2), catalogs(port))
+            .await
+            .expect("catalogs 不应等满 HTTP 超时");
         assert!(res.is_err());
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
