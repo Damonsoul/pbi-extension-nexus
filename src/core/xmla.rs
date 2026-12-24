@@ -156,6 +156,14 @@ fn execute_body(statement: &str, catalog: &str) -> String {
 }
 
 pub async fn catalogs(port: u16) -> Result<Value, String> {
+    if port == 0 {
+        return Err("XMLA 端口号无效".to_string());
+    }
+    if !crate::core::tom_write::http_xmla_reachable(port).await {
+        return Err(
+            "HTTP XMLA 端点不可用（本地 Power BI Desktop 通常仅提供 MSOLAP TCP）".to_string(),
+        );
+    }
     let body = format!(
         "<Discover xmlns=\"urn:schemas-microsoft-com:xml-analysis\">\
 <RequestType>DBSCHEMA_CATALOG</RequestType>\
@@ -187,7 +195,13 @@ pub async fn catalogs(port: u16) -> Result<Value, String> {
 pub async fn execute(port: u16, query: &str, catalog: &str, top_n: usize) -> Result<Value, String> {
     // 优先 HTTP XMLA；本地 PBI Desktop 默认只开放 MSOLAP TCP，此时降级到
     // PowerShell + ADOMD.NET（与 connect / model_tree 同一路径）。
-    match post_xmla(port, &execute_body(query, catalog)).await {
+    // 先用 300ms 探测，避免每条 DAX 都白等 60s HTTP 超时才降级。
+    let http_result = if crate::core::tom_write::http_xmla_reachable(port).await {
+        post_xmla(port, &execute_body(query, catalog)).await
+    } else {
+        Err("HTTP XMLA 端点不可用".to_string())
+    };
+    match http_result {
         Ok(xml) => {
             let rows = parse_rows(&xml);
             let columns: Vec<String> = rows
@@ -1409,5 +1423,21 @@ mod tests {
         assert!(err.contains("合法 JSON"));
         let v = parse_powershell_json("{\"success\":true}", "").unwrap();
         assert_eq!(v["success"], true);
+    }
+
+    #[tokio::test]
+    async fn catalogs_fails_fast_on_msolap_port() {
+        // 本地 PBI Desktop 端口不提供 HTTP XMLA：catalogs 不应等满 60s。
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().unwrap().port();
+        let started = std::time::Instant::now();
+        let res = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            catalogs(port),
+        )
+        .await
+        .expect("catalogs 不应等满 HTTP 超时");
+        assert!(res.is_err());
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
     }
 }

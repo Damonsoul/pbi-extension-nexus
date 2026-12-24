@@ -239,6 +239,9 @@ pub async fn is_available(port: u16) -> Result<bool, String> {
     if port == 0 {
         return Err("XMLA 端口号无效".to_string());
     }
+    if !http_xmla_reachable(port).await {
+        return Ok(false);
+    }
     Ok(post_xmla(port, &discover_body("DBSCHEMA_CATALOG", ""))
         .await
         .is_ok())
@@ -257,8 +260,9 @@ fn http_xmla_cache() -> &'static std::sync::Mutex<std::collections::HashMap<u16,
 }
 
 /// 快速判断某个端口是否有 HTTP XMLA 服务（而非 MSOLAP TCP）。
-/// 超时 300ms；结果按端口缓存，避免每次写入都探测。
-async fn http_xmla_reachable(port: u16) -> bool {
+/// 超时 300ms；结果按端口缓存，避免写入/查询/模型树每次重复探测。
+/// 本地 PBI Desktop 端口始终返回 false，调用方应直接走 MSOLAP/ADOMD 降级。
+pub(crate) async fn http_xmla_reachable(port: u16) -> bool {
     if let Ok(cache) = http_xmla_cache().lock() {
         if let Some(v) = cache.get(&port) {
             return *v;
@@ -408,6 +412,14 @@ struct TableAgg {
 /// measures 每项含 {name, expression, description, format_string, display_folder}。
 pub async fn model_tree(port: u16, catalog: &str) -> Result<Value, String> {
     validate_catalog(catalog)?;
+    if port == 0 {
+        return Err("XMLA 端口号无效".to_string());
+    }
+    // 本地 Power BI Desktop 只有 MSOLAP TCP：先用 300ms 探测，避免三次 Discover
+    // 各等满 60s 的 HTTP 超时，让调用方立即降级到 ADOMD 读模型树。
+    if !http_xmla_reachable(port).await {
+        return Err("HTTP XMLA 端点不可用（本地 Power BI Desktop 通常仅提供 MSOLAP TCP）".to_string());
+    }
 
     let table_xml = post_xmla(port, &discover_body("DBSCHEMA_TABLES", catalog)).await?;
     let column_xml = post_xmla(port, &discover_body("DBSCHEMA_COLUMNS", catalog)).await?;
@@ -1983,5 +1995,61 @@ function 'HtmlKit.CardGrid' = (Cards : STRING) => Cards
         assert!(msg.contains("新增度量值失败"));
         assert!(msg.contains("PBIP 离线度量管理"));
         assert!(msg.contains("连接被拒绝"));
+    }
+
+    #[tokio::test]
+    async fn model_tree_fails_fast_when_port_is_not_http_xmla() {
+        // 本地 PBI Desktop 只开放 MSOLAP TCP：探测必须先快速失败，
+        // 否则 3 次 Discover 会各等满 60s HTTP 超时才降级到 ADOMD。
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().unwrap().port();
+        let started = std::time::Instant::now();
+        let res = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            model_tree(port, "Model"),
+        )
+        .await
+        .expect("model_tree 不应等满 HTTP 超时");
+        let err = res.unwrap_err();
+        assert!(err.contains("HTTP XMLA"), "err={err}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[tokio::test]
+    async fn is_available_false_fast_when_port_is_not_http_xmla() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().unwrap().port();
+        let started = std::time::Instant::now();
+        let ok = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            is_available(port),
+        )
+        .await
+        .expect("is_available 不应等满 HTTP 超时")
+        .unwrap();
+        assert!(!ok);
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    }
+
+    #[tokio::test]
+    async fn http_xmla_probe_detects_http_endpoint() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().unwrap().port();
+        let handle = std::thread::spawn(move || {
+            if let Ok((mut stream, _)) = listener.accept() {
+                let mut buf = [0u8; 1024];
+                let _ = stream.read(&mut buf);
+                let _ = stream.write_all(
+                    b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                );
+                let _ = stream.flush();
+            }
+        });
+        assert!(
+            http_xmla_reachable(port).await,
+            "返回 HTTP 响应的端点应判定为可达"
+        );
+        let _ = handle.join();
     }
 }

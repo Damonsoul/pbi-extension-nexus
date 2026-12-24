@@ -221,6 +221,319 @@
     if (typeof window.alert === "function") window.__nexusNativeAlert = window.alert;
     window.alert = copyableAlert;
 
+    // ------------------------------------------------------------
+    // 0.3 连接失败诊断弹窗
+    // ------------------------------------------------------------
+    // xmla_connect 失败时后端返回结构化 JSON（error/environment/suggestions/log_file）。
+    // copyableAlert 只能显示一段纯文本；这里把四段诊断信息渲染成可复制的弹窗：
+    // 错误原文、解决建议、运行环境、最近日志，以及复制全部 / 打开日志 / 导出诊断。
+    function connectErrorDialog(detail, opts) {
+        const options = opts || {};
+        let obj = detail;
+        if (typeof obj === "string") {
+            try { obj = JSON.parse(obj); } catch (_) { obj = { error: detail }; }
+        }
+        if (!obj || typeof obj !== "object") {
+            obj = { error: detail === undefined || detail === null ? "" : String(detail) };
+        }
+        const errorText = String(obj.error || obj.msg || "").trim();
+        const suggestions = Array.isArray(obj.suggestions)
+            ? obj.suggestions.filter(Boolean).map(String)
+            : [];
+        const env = obj.environment && typeof obj.environment === "object" ? obj.environment : null;
+        const logFile = obj.log_file ? String(obj.log_file) : "";
+        const port = obj.port !== undefined && obj.port !== null ? obj.port : options.port;
+        const title = String(options.title || "Connect failed");
+        const tr = (key, fallback) => {
+            try {
+                if (typeof window.nexusT === "function") return window.nexusT(key) || fallback || key;
+            } catch (_) {}
+            return fallback || key;
+        };
+        if (typeof document === "undefined" || !document.createElement || !document.body) {
+            copyableAlert(errorText || title, title);
+            return null;
+        }
+        const envRows = [];
+        if (env) {
+            const seen = new Set();
+            const add = (k, v) => { seen.add(k); envRows.push([String(k), String(v)]); };
+            if (Array.isArray(env)) {
+                env.forEach((e) => {
+                    if (e && typeof e === "object") {
+                        const k = e.key || e.name || "";
+                        const v = e.value !== undefined ? e.value : (e.val !== undefined ? e.val : "");
+                        if (k) add(k, v);
+                    }
+                });
+            } else {
+                ["exe", "exe_dir", "process_integrity", "exe_dir_integrity",
+                 "low_integrity_suspected", "user", "session", "os", "arch"].forEach((k) => {
+                    if (Object.prototype.hasOwnProperty.call(env, k)) add(k, env[k]);
+                });
+                Object.keys(env).forEach((k) => { if (!seen.has(k)) add(k, env[k]); });
+            }
+        }
+        const buildReport = (logText) => {
+            const lines = [];
+            lines.push("===== Nexus " + tr("Connection diagnostics") + " =====");
+            lines.push(tr("Time") + ": " + new Date().toLocaleString());
+            if (port !== undefined && port !== null && port !== "") lines.push(tr("Port") + ": " + port);
+            lines.push("");
+            lines.push("[" + tr("Error") + "]");
+            lines.push(errorText || "(empty)");
+            if (suggestions.length) {
+                lines.push("");
+                lines.push("[" + tr("Suggestions") + "]");
+                suggestions.forEach((s, i) => lines.push("  " + (i + 1) + ". " + s));
+            }
+            if (envRows.length) {
+                lines.push("");
+                lines.push("[" + tr("Environment") + "]");
+                envRows.forEach(([k, v]) => lines.push("  " + k + ": " + v));
+            }
+            if (logFile) {
+                lines.push("");
+                lines.push(tr("Log file") + ": " + logFile);
+            }
+            const tail = String(logText || "").trim();
+            if (tail) {
+                lines.push("");
+                lines.push("[" + tr("Recent log") + "]");
+                lines.push(tail);
+            }
+            lines.push("===== " + tr("End of report") + " =====");
+            return lines.join("\n");
+        };
+        const mkBtn = (id, text, primary) => {
+            const b = document.createElement("button");
+            b.type = "button";
+            b.id = id;
+            b.textContent = text;
+            b.style.cssText = primary
+                ? "padding:6px 14px;border:1px solid var(--bs-primary,#0d6efd);border-radius:5px;background:var(--bs-primary,#0d6efd);color:#fff;cursor:pointer;font-size:13px;"
+                : "padding:6px 14px;border:1px solid var(--bs-border-color,#ced4da);border-radius:5px;background:var(--bs-body-bg,#fff);color:var(--bs-body-color,#212529);cursor:pointer;font-size:13px;";
+            return b;
+        };
+        const mkSection = (labelId, label) => {
+            const wrap = document.createElement("div");
+            const lab = document.createElement("div");
+            lab.id = labelId;
+            lab.style.cssText = "font-size:12px;font-weight:600;color:var(--bs-secondary-color,#6c757d);margin-bottom:4px;";
+            lab.textContent = label;
+            wrap.appendChild(lab);
+            return wrap;
+        };
+        const preStyle = "margin:0;padding:10px;border:1px solid var(--bs-border-color,#ced4da);border-radius:6px;background:var(--bs-tertiary-bg,#fff);color:var(--bs-body-color,#212529);font:13px/1.5 Consolas,'Microsoft YaHei',monospace;white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto;";
+        let host = document.getElementById("nexus-connect-error");
+        if (!host) {
+            host = document.createElement("div");
+            host.id = "nexus-connect-error";
+            host.style.cssText = "position:fixed;inset:0;z-index:31000;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;padding:24px;font-family:var(--bs-body-font-family,'Microsoft YaHei',sans-serif);";
+            const box = document.createElement("div");
+            box.setAttribute("role", "dialog");
+            box.setAttribute("aria-modal", "true");
+            box.style.cssText = "background:var(--bs-body-bg,#fff);color:var(--bs-body-color,#212529);border:1px solid var(--bs-border-color,#dee2e6);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,.35);width:min(760px,100%);max-height:86vh;display:flex;flex-direction:column;overflow:hidden;";
+            const head = document.createElement("div");
+            head.id = "nexus-connect-error-title";
+            head.style.cssText = "padding:14px 18px;border-bottom:1px solid var(--bs-border-color,#dee2e6);font-weight:600;font-size:16px;display:flex;align-items:center;gap:8px;background:var(--bs-secondary-bg,transparent);color:var(--bs-body-color,#212529);";
+            const body = document.createElement("div");
+            body.style.cssText = "padding:16px 18px;overflow:auto;display:flex;flex-direction:column;gap:12px;";
+
+            const errSec = mkSection("nexus-connect-error-errorlabel", tr("Error"));
+            const errPre = document.createElement("pre");
+            errPre.id = "nexus-connect-error-text";
+            errPre.style.cssText = preStyle + "color:var(--bs-danger,#dc3545);";
+            errSec.appendChild(errPre);
+
+            const sugSec = mkSection("nexus-connect-error-suglabel", tr("Suggestions"));
+            const sugList = document.createElement("ol");
+            sugList.id = "nexus-connect-error-suggestions";
+            sugList.style.cssText = "margin:0;padding-left:20px;font-size:13px;line-height:1.6;";
+            sugSec.appendChild(sugList);
+
+            const envSec = mkSection("nexus-connect-error-envlabel", tr("Environment"));
+            const envTable = document.createElement("table");
+            envTable.id = "nexus-connect-error-envtable";
+            envTable.style.cssText = "border-collapse:collapse;width:100%;font-size:12px;";
+            envSec.appendChild(envTable);
+
+            const logSec = mkSection("nexus-connect-error-loglabel", tr("Recent log"));
+            const logWrap = document.createElement("details");
+            logWrap.id = "nexus-connect-error-logwrap";
+            const logSummary = document.createElement("summary");
+            logSummary.id = "nexus-connect-error-logsummary";
+            logSummary.style.cssText = "cursor:pointer;font-size:12px;color:var(--bs-secondary-color,#6c757d);";
+            logSummary.textContent = tr("Show log");
+            const logPre = document.createElement("pre");
+            logPre.id = "nexus-connect-error-log";
+            logPre.style.cssText = preStyle;
+            logWrap.appendChild(logSummary);
+            logWrap.appendChild(logPre);
+            logSec.appendChild(logWrap);
+
+            body.appendChild(errSec);
+            body.appendChild(sugSec);
+            body.appendChild(envSec);
+            body.appendChild(logSec);
+
+            const foot = document.createElement("div");
+            foot.style.cssText = "padding:12px 18px;border-top:1px solid var(--bs-border-color,#dee2e6);display:flex;justify-content:flex-end;align-items:center;gap:8px;background:var(--bs-secondary-bg,transparent);flex-wrap:wrap;";
+            const hint = document.createElement("span");
+            hint.id = "nexus-connect-error-hint";
+            hint.style.cssText = "margin-right:auto;font-size:12px;color:var(--bs-secondary-color,#6c757d);";
+            const openLog = mkBtn("nexus-connect-error-openlog", tr("Open log"));
+            const exportBtn = mkBtn("nexus-connect-error-export", tr("Export diagnostics"));
+            const copyAll = mkBtn("nexus-connect-error-copy", tr("Copy all"), true);
+            const closeBtn = mkBtn("nexus-connect-error-close", tr("Close"));
+            foot.appendChild(hint);
+            foot.appendChild(openLog);
+            foot.appendChild(exportBtn);
+            foot.appendChild(copyAll);
+            foot.appendChild(closeBtn);
+            box.appendChild(head);
+            box.appendChild(body);
+            box.appendChild(foot);
+            host.appendChild(box);
+            document.body.appendChild(host);
+
+            const hide = () => { host.style.display = "none"; };
+            closeBtn.addEventListener("click", hide);
+            host.addEventListener("mousedown", (ev) => { if (ev.target === host) hide(); });
+            document.addEventListener("keydown", (ev) => {
+                if (ev.key === "Escape" && host.style.display === "flex") hide();
+            });
+            host.__hide = hide;
+            host.__state = { logText: "", seq: 0 };
+
+            const copyText = async (text) => {
+                try {
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        await navigator.clipboard.writeText(text);
+                        return true;
+                    }
+                } catch (_) {}
+                try { if (document.execCommand && document.execCommand("copy")) return true; } catch (_) {}
+                try {
+                    const r = await ti("util_copy_text", { text });
+                    return !!(r && r.success);
+                } catch (_) {}
+                return false;
+            };
+            host.__retranslate = () => {
+                const t = (k) => tr(k);
+                const set = (id, v) => { const x = document.getElementById(id); if (x) x.textContent = v; };
+                set("nexus-connect-error-errorlabel", t("Error"));
+                set("nexus-connect-error-suglabel", t("Suggestions"));
+                set("nexus-connect-error-envlabel", t("Environment"));
+                set("nexus-connect-error-loglabel", t("Recent log"));
+                set("nexus-connect-error-logsummary", t("Show log"));
+                set("nexus-connect-error-openlog", t("Open log"));
+                set("nexus-connect-error-export", t("Export diagnostics"));
+                set("nexus-connect-error-copy", t("Copy all"));
+                set("nexus-connect-error-close", t("Close"));
+                if (host.__title) set("nexus-connect-error-title", t(host.__title));
+            };
+            copyAll.addEventListener("click", async () => {
+                const text = host.__buildReport(host.__state.logText);
+                const ok = await copyText(text);
+                hint.textContent = ok
+                    ? tr("Copied to clipboard.")
+                    : tr("Could not copy automatically. The text is selected — press Ctrl+C.");
+                if (!ok) {
+                    try {
+                        const r = document.createRange();
+                        r.selectNodeContents(errPre);
+                        const sel = window.getSelection && window.getSelection();
+                        if (sel) { sel.removeAllRanges(); sel.addRange(r); }
+                    } catch (_) {}
+                }
+            });
+            openLog.addEventListener("click", async () => {
+                try {
+                    const r = await ti("log_open", {});
+                    hint.textContent = (r && r.path) ? tr("Opened") + ": " + r.path : "";
+                } catch (e) {
+                    hint.textContent = tr("Open log failed") + ": " + String(e && e.message || e);
+                }
+            });
+            exportBtn.addEventListener("click", async () => {
+                try {
+                    const d = await ti("plugin:dialog|save", { options: {
+                        title: "Export diagnostics",
+                        defaultPath: "nexus-diagnostics-" + new Date().toISOString().slice(0, 10) + ".log",
+                        filters: [{ name: "Log", extensions: ["log", "txt"] }],
+                    } });
+                    const path = Array.isArray(d) ? d[0] : d;
+                    if (!path) return;
+                    const r = await ti("log_export", { path, lines: 2000 });
+                    hint.textContent = tr("Exported to") + ": " + ((r && r.path) || path);
+                } catch (e) {
+                    hint.textContent = tr("Export failed") + ": " + String(e && e.message || e);
+                }
+            });
+        }
+        host.__title = title;
+        host.__buildReport = buildReport;
+        host.__state.logText = "";
+        host.__state.seq += 1;
+        const seq = host.__state.seq;
+        const set = (id, v) => { const x = document.getElementById(id); if (x) x.textContent = v; };
+        set("nexus-connect-error-title", tr(title));
+        set("nexus-connect-error-text", errorText || "(empty)");
+        const sugList = document.getElementById("nexus-connect-error-suggestions");
+        if (sugList) {
+            while (sugList.firstChild) sugList.removeChild(sugList.firstChild);
+            suggestions.forEach((s) => {
+                const li = document.createElement("li");
+                li.textContent = s;
+                sugList.appendChild(li);
+            });
+            sugList.style.display = suggestions.length ? "" : "none";
+        }
+        const sugLabel = document.getElementById("nexus-connect-error-suglabel");
+        if (sugLabel) sugLabel.style.display = suggestions.length ? "" : "none";
+        const envTable = document.getElementById("nexus-connect-error-envtable");
+        if (envTable) {
+            while (envTable.firstChild) envTable.removeChild(envTable.firstChild);
+            envRows.forEach(([k, v]) => {
+                const trEl = document.createElement("tr");
+                const th = document.createElement("th");
+                th.style.cssText = "text-align:left;padding:4px 8px;border-bottom:1px solid var(--bs-border-color,#dee2e6);font-weight:600;vertical-align:top;";
+                th.textContent = k;
+                const td = document.createElement("td");
+                td.style.cssText = "padding:4px 8px;border-bottom:1px solid var(--bs-border-color,#dee2e6);word-break:break-all;";
+                td.textContent = v;
+                trEl.appendChild(th);
+                trEl.appendChild(td);
+                envTable.appendChild(trEl);
+            });
+            envTable.style.display = envRows.length ? "" : "none";
+        }
+        const envLabel = document.getElementById("nexus-connect-error-envlabel");
+        if (envLabel) envLabel.style.display = envRows.length ? "" : "none";
+        const logWrap = document.getElementById("nexus-connect-error-logwrap");
+        const logPre = document.getElementById("nexus-connect-error-log");
+        if (logPre) logPre.textContent = "";
+        if (logWrap) logWrap.open = false;
+        const hint = document.getElementById("nexus-connect-error-hint");
+        if (hint) hint.textContent = "";
+        if (typeof host.__retranslate === "function") host.__retranslate();
+        host.style.display = "flex";
+        // 异步补日志尾部；只接受本弹窗最后一次展示的结果，避免旧请求覆盖新错误。
+        ti("log_tail", { lines: 80 }).then((bundle) => {
+            if (host.__state.seq !== seq) return;
+            if (bundle && bundle.text) {
+                host.__state.logText = bundle.text;
+                if (logPre) logPre.textContent = bundle.text;
+                const sum = document.getElementById("nexus-connect-error-logsummary");
+                if (sum) sum.textContent = tr("Show log") + " (" + (bundle.log_file || "") + ")";
+            }
+        }).catch(() => {});
+        return host;
+    }
+    window.nexusConnectError = connectErrorDialog;
+
     const num = (v, d) => {
         const n = Number(v);
         return Number.isFinite(n) ? n : (d === undefined ? 0 : d);

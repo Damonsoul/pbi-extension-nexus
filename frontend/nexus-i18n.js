@@ -634,6 +634,16 @@
         "Updates": "更新", "Check GitHub Releases for a newer version.": "从 GitHub Releases 检查新版本。",
         "Ready to check": "可以检查更新", "Check for updates": "检查更新",
         "Download and install": "下载并安装", "Support": "支持",
+        // 连接失败诊断弹窗
+        "Connection diagnostics": "连接诊断",
+        "Time": "时间", "Port": "端口", "Error": "错误",
+        "Suggestions": "解决建议", "Environment": "运行环境",
+        "Log file": "日志文件", "Recent log": "最近日志",
+        "Show log": "展开日志", "Open log": "打开日志",
+        "Export diagnostics": "导出诊断", "Copy all": "复制全部",
+        "Opened": "已打开", "Open log failed": "打开日志失败",
+        "Exported to": "已导出到", "Export failed": "导出失败",
+        "End of report": "报告结束",
     });
 
 
@@ -802,6 +812,8 @@
         try {
             var alertHost = document.getElementById("nexus-copyable-alert");
             if (alertHost && typeof alertHost.__retranslate === "function") alertHost.__retranslate();
+            var errHost = document.getElementById("nexus-connect-error");
+            if (errHost && typeof errHost.__retranslate === "function") errHost.__retranslate();
         } catch (e) {}
         if (!observed && window.MutationObserver) {
             observed = true;
