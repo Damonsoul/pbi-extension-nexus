@@ -103,8 +103,7 @@ fn with_env_or_system_proxy(mut builder: reqwest::ClientBuilder) -> reqwest::Cli
 
 /// 独立 HTTP 客户端（自更新等后台请求，不与聊天超时共用）。
 pub fn http_client_checked(timeout_secs: u64) -> Result<reqwest::Client, String> {
-    let builder =
-        reqwest::Client::builder().timeout(std::time::Duration::from_secs(timeout_secs));
+    let builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(timeout_secs));
     with_env_or_system_proxy(builder)
         .build()
         .map_err(|e| e.to_string())

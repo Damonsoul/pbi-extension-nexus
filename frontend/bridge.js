@@ -779,7 +779,7 @@
             const { port, catalog } = await connArgs();
             if (!port) return { success: false, msg: "Not connected" };
             const it = (item_type || "").toLowerCase();
-            if (it === "measure" || it === "name" || it === "expr" || it === "desc" || it === "format" || it === "folder" || it === "rename") {
+            if (it === "measure" || it === "name" || it === "expr" || it === "desc" || it === "format" || it === "rename") {
                 const targetName = (new_name === undefined || new_name === null || String(new_name).trim() === "")
                     ? old_name
                     : String(new_name).trim();
@@ -791,6 +791,40 @@
                     desc: desc === undefined || desc === null ? null : String(desc),
                     display_folder: display_folder === undefined || display_folder === null ? null : String(display_folder),
                     format_string: format_string === undefined || format_string === null ? null : String(format_string),
+                });
+                return r;
+            }
+            if (it === "column") {
+                // 列编辑（改名/描述/计算列表达式）：kind=column 走桥接 alter 列分支。
+                const targetName = (new_name === undefined || new_name === null || String(new_name).trim() === "")
+                    ? old_name
+                    : String(new_name).trim();
+                const r = await ti("xmla_update_measure", {
+                    port, catalog, table,
+                    name: old_name,
+                    new_name: targetName,
+                    expr: expr || "",
+                    desc: desc === undefined || desc === null ? null : String(desc),
+                    display_folder: display_folder === undefined || display_folder === null ? null : String(display_folder),
+                    format_string: format_string === undefined || format_string === null ? null : String(format_string),
+                    kind: "column",
+                });
+                return r;
+            }
+            if (it === "folder") {
+                // 文件夹改名：沿用度量值改名约定（name = 旧路径，new_name = 新路径）；
+                // 后端按 DisplayFolder 前缀整组搬移（对齐 Python update_model_item）。
+                const newPath = String(new_name || "").trim();
+                if (!newPath) return { success: false, msg: "文件夹路径不能为空" };
+                const r = await ti("xmla_update_measure", {
+                    port, catalog, table,
+                    name: old_name,
+                    new_name: newPath,
+                    expr: "",
+                    desc: null,
+                    display_folder: null,
+                    format_string: null,
+                    kind: "folder",
                 });
                 return r;
             }
@@ -807,6 +841,8 @@
                 desc: desc == null ? null : String(desc),
                 display_folder: folder == null ? null : String(folder),
                 format_string: fmt == null ? null : String(fmt),
+                // 同名覆盖（forceUpdate=true → upsert，对齐 Python force_update）。
+                force_update: !!forceUpdate,
             });
             return r;
         } catch (e) { return asFail(e); }

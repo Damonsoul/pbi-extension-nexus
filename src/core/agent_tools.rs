@@ -391,7 +391,9 @@ pub fn definitions() -> Vec<Value> {
     let theme = || s("预设主题名（iris/…，默认 iris）。见 list_html_themes");
     // theme_measure 必须是模型里已存在的度量值「准确名称」；不要传主题名。
     // 传错会让生成的度量值引用一个不存在的对象、在报表里报错（2026-12-14 事故）。
-    let tm = || s("已存在的主题度量值名称，必须与模型中完全一致（可用 find_measure 确认）。留空则使用内联样式；不要填主题名");
+    let tm = || {
+        s("已存在的主题度量值名称，必须与模型中完全一致（可用 find_measure 确认）。留空则使用内联样式；不要填主题名")
+    };
     let mut html_tools = vec![
         html_tool(
             "preview_html_measure",
@@ -622,7 +624,8 @@ fn tool(name: &str, desc: &str, params: Value) -> Value {
 
 /// PBIP 离线项目工具：配置了 pbip_path 时自动提供给模型，无需在权限面板勾选。
 fn pbip_tools() -> Vec<Value> {
-    let path_prop = json!({"type":"string","description":"PBIP 项目目录（可选，默认使用配置的 PBIP 路径）"});
+    let path_prop =
+        json!({"type":"string","description":"PBIP 项目目录（可选，默认使用配置的 PBIP 路径）"});
     let schema = |extra: Value, required: &[&str]| -> Value {
         let mut props = match extra {
             Value::Object(m) => m,
@@ -1038,7 +1041,10 @@ fn pbip_target(cfg: &Map<String, Value>, args: &Map<String, Value>) -> Result<St
         p
     };
     if target.trim().is_empty() {
-        Err("未配置 PBIP 路径：请先在设置中指定 PBIP 项目目录，或在参数 path 中传入项目目录。".to_string())
+        Err(
+            "未配置 PBIP 路径：请先在设置中指定 PBIP 项目目录，或在参数 path 中传入项目目录。"
+                .to_string(),
+        )
     } else {
         Ok(target)
     }
@@ -1168,7 +1174,9 @@ pub async fn run(
             let target = pbip_target(cfg, args)?;
             let relative = arg_str(args, "relative");
             if relative.trim().is_empty() {
-                return Ok(compact(&json!({"success": false, "error": "缺少参数 relative，请先调用 pbip_list_files 查看文件列表"})));
+                return Ok(compact(
+                    &json!({"success": false, "error": "缺少参数 relative，请先调用 pbip_list_files 查看文件列表"}),
+                ));
             }
             let r = pbip::read_tmdl_file(&target, &relative);
             if r["success"].as_bool() != Some(true) {
@@ -1244,7 +1252,9 @@ pub async fn run(
             let target = pbip_target(cfg, args)?;
             let page = arg_str(args, "page");
             if page.trim().is_empty() {
-                return Ok(compact(&json!({"success": false, "error": "缺少参数 page，请先调用 pbip_list_pages 查看页面"})));
+                return Ok(compact(
+                    &json!({"success": false, "error": "缺少参数 page，请先调用 pbip_list_pages 查看页面"}),
+                ));
             }
             let resolved = match pbip::resolve_page_name(&target, &page) {
                 Some(r) => r,
@@ -1285,7 +1295,9 @@ pub async fn run(
             let relative = arg_str(args, "relative");
             let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("");
             if relative.trim().is_empty() {
-                return Ok(compact(&json!({"success": false, "error": "缺少参数 relative"})));
+                return Ok(compact(
+                    &json!({"success": false, "error": "缺少参数 relative"}),
+                ));
             }
             Ok(compact(&pbip::write_tmdl_file(&target, &relative, content)))
         }
@@ -1387,6 +1399,7 @@ pub async fn run(
                 opt(&desc),
                 opt(&folder),
                 opt(&fmt),
+                false,
             )
             .await?;
             Ok(compact(&r))
@@ -2133,6 +2146,7 @@ pub async fn run(
                     None,
                     display_folder,
                     None,
+                    true,
                 )
                 .await?;
                 return Ok(compact(&r));
@@ -2192,6 +2206,7 @@ pub async fn run(
                     None,
                     display_folder,
                     None,
+                    true,
                 )
                 .await?;
                 return Ok(compact(&r));
@@ -2252,7 +2267,11 @@ pub async fn run(
                 if !chart_args.contains_key("series") {
                     let mut ve = Vec::new();
                     for k in ["volume", "efficiency"] {
-                        if let Some(v) = args.get(k).and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                        if let Some(v) = args
+                            .get(k)
+                            .and_then(|v| v.as_str())
+                            .filter(|s| !s.trim().is_empty())
+                        {
                             ve.push(json!(v));
                         }
                     }
@@ -2315,6 +2334,7 @@ pub async fn run(
                 None,
                 display_folder,
                 None,
+                true,
             )
             .await?;
             if let Some(note) = theme_note {
@@ -2406,12 +2426,7 @@ mod tests {
         let names = |cfg: &Map<String, Value>| -> Vec<String> {
             selected(cfg)
                 .iter()
-                .map(|t| {
-                    t["function"]["name"]
-                        .as_str()
-                        .unwrap_or("")
-                        .to_string()
-                })
+                .map(|t| t["function"]["name"].as_str().unwrap_or("").to_string())
                 .collect()
         };
         let mut cfg = Map::new();
@@ -2503,7 +2518,10 @@ mod tests {
             ("add_html_waterfall", &["measure", "axis"]),
             ("add_html_funnel", &["measure", "axis"]),
             ("add_html_calendar_heatmap", &["measure", "date_column"]),
-            ("add_html_two_series_compare", &["measure", "compare_measure", "axis"]),
+            (
+                "add_html_two_series_compare",
+                &["measure", "compare_measure", "axis"],
+            ),
             ("add_html_insight_box", &["title", "body"]),
             ("add_html_volume_efficiency", &["title", "insight_text"]),
             ("add_html_cover", &["title"]),

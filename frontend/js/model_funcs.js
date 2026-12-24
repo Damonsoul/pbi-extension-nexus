@@ -825,7 +825,13 @@ async function saveOverviewEdit() {
         const parts = oldFullPath.split('\\');
         parts[parts.length - 1] = newName;
         const newFullPath = parts.join('\\');
-        
+        if (newFullPath === oldFullPath) {
+            toggleOverviewEdit(false, true);
+            btn.disabled = false;
+            btn.innerHTML = originalHtml;
+            return;
+        }
+
         res = await appBridge.api.update_model_item(
             activeNode.table,
             "folder",

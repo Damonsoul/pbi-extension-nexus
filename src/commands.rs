@@ -687,9 +687,8 @@ pub async fn chat_stream(
         if sse_error.is_some() {
             break;
         }
-        let chunk = chunk.map_err(|e| {
-            marked_error(&format!("连接模型失败: 流式响应中断 ({e})"))
-        })?;
+        let chunk =
+            chunk.map_err(|e| marked_error(&format!("连接模型失败: 流式响应中断 ({e})")))?;
         buffer.push_str(&String::from_utf8_lossy(&chunk));
         // SSE 事件分隔符同时兼容 "\n\n" 与 "\r\n\r\n"（部分网关用 CRLF）。
         while let Some((pos, sep_len)) = find_sse_separator(&buffer) {
@@ -855,7 +854,10 @@ async fn chat_stream_with_tools(
                         logging::error_with(
                             "chat",
                             "网关返回可重试状态，正在重试",
-                            &[("status", status.to_string()), ("attempt", attempts.to_string())],
+                            &[
+                                ("status", status.to_string()),
+                                ("attempt", attempts.to_string()),
+                            ],
                         );
                         continue;
                     }
@@ -906,9 +908,8 @@ async fn chat_stream_with_tools(
             if sse_error.is_some() {
                 break;
             }
-            let chunk = chunk.map_err(|e| {
-                marked_error(&format!("连接模型失败: 流式响应中断 ({e})"))
-            })?;
+            let chunk =
+                chunk.map_err(|e| marked_error(&format!("连接模型失败: 流式响应中断 ({e})")))?;
             buffer.push_str(&String::from_utf8_lossy(&chunk));
             // SSE 事件分隔符同时兼容 "\n\n" 与 "\r\n\r\n"（部分网关用 CRLF）。
             while let Some((pos, sep_len)) = find_sse_separator(&buffer) {
@@ -1308,7 +1309,10 @@ async fn chat_stream_with_tools(
     // 连接重置包成 HTTP 200 的空流）。此前被当成「正常成功」返回，前端
     // 只看到空白轮次；现在显式报错让用户可重试。用户主动停止不算失败。
     if segments.is_empty()
-        && state.abort_generation.load(std::sync::atomic::Ordering::SeqCst) < generation
+        && state
+            .abort_generation
+            .load(std::sync::atomic::Ordering::SeqCst)
+            < generation
     {
         return Err(marked_error(
             "模型返回了空响应（连接可能被中断）。请重试，或检查模型网关状态。",
@@ -1322,11 +1326,15 @@ async fn chat_stream_with_tools(
         .and_then(|s| s.get("content_type").and_then(|t| t.as_str()))
         == Some("tool_result");
     if ends_with_tool_result
-        && state.abort_generation.load(std::sync::atomic::Ordering::SeqCst) < generation
+        && state
+            .abort_generation
+            .load(std::sync::atomic::Ordering::SeqCst)
+            < generation
     {
         let summary = executed_tools.join("、");
         let note = if summary.is_empty() {
-            "⚠️ 模型在工具执行后没有继续回复（连接可能中断）。发送「继续」我会接着处理。".to_string()
+            "⚠️ 模型在工具执行后没有继续回复（连接可能中断）。发送「继续」我会接着处理。"
+                .to_string()
         } else {
             format!(
                 "⚠️ 模型在工具执行后没有继续回复（连接可能中断）。\n\n已执行：{summary}。\n\n发送「继续」我会基于以上结果接着处理。"
@@ -2944,6 +2952,7 @@ pub async fn xmla_add_measure(
     desc: Option<String>,
     display_folder: Option<String>,
     format_string: Option<String>,
+    force_update: Option<bool>,
 ) -> Result<Value, String> {
     let result = tom_write::add_measure(
         port,
@@ -2954,6 +2963,7 @@ pub async fn xmla_add_measure(
         desc.as_deref(),
         display_folder.as_deref(),
         format_string.as_deref(),
+        force_update.unwrap_or(false),
     )
     .await;
     if result.is_ok() {
@@ -2973,6 +2983,7 @@ pub async fn xmla_update_measure(
     desc: Option<String>,
     display_folder: Option<String>,
     format_string: Option<String>,
+    kind: Option<String>,
 ) -> Result<Value, String> {
     let result = tom_write::update_measure(
         port,
@@ -2984,6 +2995,7 @@ pub async fn xmla_update_measure(
         desc.as_deref(),
         display_folder.as_deref(),
         format_string.as_deref(),
+        kind.as_deref(),
     )
     .await;
     if result.is_ok() {
@@ -3235,6 +3247,9 @@ pub async fn tom_dotnet_snippet(
         table: &table,
         name: &name,
         new_name: None,
+        kind: None,
+        old_name: None,
+        force_update: false,
         expression: expr.as_deref(),
         description: None,
         display_folder: None,
@@ -3977,10 +3992,7 @@ fn error_chain(err: &(dyn std::error::Error + 'static)) -> String {
 /// 解析 `Content-Range: bytes <start>-<end>/<total>` 中的起始偏移与总大小。
 /// 总大小未知时写作 `*`，返回 `None`。
 fn content_range_start_total(headers: &reqwest::header::HeaderMap) -> Option<(u64, Option<u64>)> {
-    let value = headers
-        .get(reqwest::header::CONTENT_RANGE)?
-        .to_str()
-        .ok()?;
+    let value = headers.get(reqwest::header::CONTENT_RANGE)?.to_str().ok()?;
     let rest = value.trim().strip_prefix("bytes ")?;
     let (range, total) = rest.split_once('/')?;
     let start = range.split_once('-')?.0.trim().parse::<u64>().ok()?;
@@ -4041,8 +4053,7 @@ async fn download_asset_resumable(
         if status == reqwest::StatusCode::PARTIAL_CONTENT {
             match content_range_start_total(response.headers()) {
                 Some((start, range_total)) if start == bytes.len() as u64 => {
-                    total =
-                        range_total.or_else(|| content_length.map(|n| n + bytes.len() as u64));
+                    total = range_total.or_else(|| content_length.map(|n| n + bytes.len() as u64));
                 }
                 _ => {
                     // 续传起点与本地数据对不上：丢弃已下载内容，从头重下。
@@ -4122,9 +4133,8 @@ pub async fn updater_install(
     let asset_name = asset_name
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| default_asset_name(&version));
-    let download_url = format!(
-        "https://github.com/{repo}/releases/download/v{version}/{asset_name}"
-    );
+    let download_url =
+        format!("https://github.com/{repo}/releases/download/v{version}/{asset_name}");
     // 流式下载：分块读取并推送进度，断线自动 Range 续传。
     // 不能用上面 30 秒总超时的 client：总时限覆盖整个响应体读取，大安装包必然中途被掐断。
     let download_client = crate::state::http_download_client().map_err(|e| e.to_string())?;
@@ -4135,9 +4145,7 @@ pub async fn updater_install(
     let downloaded = bytes.len() as u64;
     emit_update_progress(&app, "verifying", downloaded, total);
     // SEC-004: 先下载校验清单，再校验安装包哈希；任何一步失败都不提权启动。
-    let sums_url = format!(
-        "https://github.com/{repo}/releases/download/v{version}/SHA256SUMS.txt"
-    );
+    let sums_url = format!("https://github.com/{repo}/releases/download/v{version}/SHA256SUMS.txt");
     let sums_text = client
         .get(&sums_url)
         .header("User-Agent", "Nexus-Updater")
@@ -4279,12 +4287,18 @@ abc123  other.exe
             extract_tag_from_url("https://github.com/o/r/releases/tag/v2.1.21").as_deref(),
             Some("v2.1.21")
         );
-        assert_eq!(extract_tag_from_url("https://github.com/o/r/releases/latest"), None);
+        assert_eq!(
+            extract_tag_from_url("https://github.com/o/r/releases/latest"),
+            None
+        );
         assert_eq!(
             version_from_asset_name("Nexus_2.1.20_x64-setup-full.exe").as_deref(),
             Some("2.1.20")
         );
-        assert_eq!(default_asset_name("2.1.20"), "Nexus_2.1.20_x64-setup-full.exe");
+        assert_eq!(
+            default_asset_name("2.1.20"),
+            "Nexus_2.1.20_x64-setup-full.exe"
+        );
     }
 
     #[test]
@@ -4303,9 +4317,15 @@ abc123  other.exe
             "bytes 100-199/*".parse().unwrap(),
         );
         assert_eq!(content_range_start_total(&headers), Some((100, None)));
-        headers.insert(reqwest::header::CONTENT_RANGE, "bytes */100".parse().unwrap());
+        headers.insert(
+            reqwest::header::CONTENT_RANGE,
+            "bytes */100".parse().unwrap(),
+        );
         assert_eq!(content_range_start_total(&headers), None);
-        assert_eq!(content_range_start_total(&reqwest::header::HeaderMap::new()), None);
+        assert_eq!(
+            content_range_start_total(&reqwest::header::HeaderMap::new()),
+            None
+        );
     }
 
     #[test]
@@ -4375,10 +4395,7 @@ abc123  other.exe
         assert_eq!(find_sse_separator("data: x"), None);
         assert_eq!(find_sse_separator(""), None);
         // 纯 CRLF 流（旧实现 find("\n\n") 会漏掉整个流）
-        assert_eq!(
-            find_sse_separator("data: {\"a\":1}\r\n\r\n"),
-            Some((13, 4))
-        );
+        assert_eq!(find_sse_separator("data: {\"a\":1}\r\n\r\n"), Some((13, 4)));
     }
 
     #[test]

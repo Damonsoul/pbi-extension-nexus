@@ -240,9 +240,17 @@ namespace NexusNative
             {
                 Table t = db.Model.Tables.Find(table);
                 if (t == null) throw new InvalidOperationException("表不存在: " + table);
-                if (t.Measures.Find(name) != null) throw new InvalidOperationException("度量值已存在: " + name);
-                Microsoft.AnalysisServices.Tabular.Measure created = new Microsoft.AnalysisServices.Tabular.Measure { Name = name };
-                t.Measures.Add(created);
+                Microsoft.AnalysisServices.Tabular.Measure existing = t.Measures.Find(name);
+                // forceUpdate 字段只在 true 时由 Rust 侧写入载荷，用 HasField 判定
+                // （载荷里是布尔 true，IntField/StringField 都读不到）。
+                bool upsert = HasField(request, "forceUpdate");
+                if (existing != null && !upsert) throw new InvalidOperationException("度量值已存在: " + name);
+                Microsoft.AnalysisServices.Tabular.Measure created = existing;
+                if (created == null)
+                {
+                    created = new Microsoft.AnalysisServices.Tabular.Measure { Name = name };
+                    t.Measures.Add(created);
+                }
                 SetIfPresent(request, "expression", v => created.Expression = v);
                 SetIfPresent(request, "description", v => created.Description = v);
                 SetIfPresent(request, "displayFolder", v => created.DisplayFolder = v);
@@ -250,7 +258,8 @@ namespace NexusNative
                 db.Model.SaveChanges();
                 return Json(new Dictionary<string, object> {
                     {"success", true}, {"transport", "dotnet-native"}, {"action", action},
-                    {"catalog", db.Name}, {"table", table}, {"name", name}
+                    {"catalog", db.Name}, {"table", table}, {"name", name},
+                    {"updated", existing != null}
                 });
             }
             if (action == "alter")
@@ -259,6 +268,66 @@ namespace NexusNative
                 if (t == null) throw new InvalidOperationException("表不存在: " + table);
                 string oldName = StringField(request, "oldName");
                 if (string.IsNullOrEmpty(oldName)) oldName = name;
+                string alterKind = (StringField(request, "kind") ?? "measure").ToLowerInvariant();
+                if (alterKind == "column")
+                {
+                    // 概览页编辑列：改名 + 描述；表达式仅对计算列生效（与 Python 版一致）。
+                    Column targetColumn = t.Columns.Find(oldName);
+                    if (targetColumn == null) throw new InvalidOperationException("列不存在: " + oldName);
+                    if (targetColumn.Name != name)
+                    {
+                        if (t.Columns.Find(name) != null) throw new InvalidOperationException("列名已存在: " + name);
+                        targetColumn.Name = name;
+                    }
+                    SetIfPresent(request, "expression", v => {
+                        CalculatedColumn calc = targetColumn as CalculatedColumn;
+                        if (calc == null) throw new InvalidOperationException("普通列不支持修改表达式");
+                        calc.Expression = v;
+                    });
+                    SetIfPresent(request, "description", v => targetColumn.Description = v);
+                    // displayFolder / formatString 对列同样有意义：仅显式提供时更新。
+                    SetIfPresent(request, "displayFolder", v => targetColumn.DisplayFolder = v);
+                    db.Model.SaveChanges();
+                    return Json(new Dictionary<string, object> {
+                        {"success", true}, {"transport", "dotnet-native"}, {"action", action}, {"kind", alterKind},
+                        {"catalog", db.Name}, {"table", table}, {"name", name}
+                    });
+                }
+                if (alterKind == "folder")
+                {
+                    // 概览页文件夹改名：name = 旧路径（与度量值改名同约定）、newName =
+                    // 新路径；把本表内 DisplayFolder 前缀等于旧路径的度量值/列整组搬到
+                    // 新路径（对齐 Python update_model_item 的 folder 分支）。
+                    string oldPath = (name ?? "").Replace('/', '\\').Trim();
+                    string newPath = (StringField(request, "newName") ?? "").Replace('/', '\\').Trim();
+                    if (oldPath.Length == 0 || newPath.Length == 0)
+                        throw new InvalidOperationException("文件夹路径不能为空");
+                    if (oldPath == newPath)
+                        return Json(new Dictionary<string, object> {
+                            {"success", true}, {"transport", "dotnet-native"}, {"action", action}, {"kind", alterKind},
+                            {"catalog", db.Name}, {"table", table}, {"moved", 0},
+                            {"message", "文件夹名称未发生变化"}
+                        });
+                    int moved = 0;
+                    foreach (Microsoft.AnalysisServices.Tabular.Measure m in t.Measures)
+                    {
+                        string f = (m.DisplayFolder ?? "").Replace('/', '\\').Trim();
+                        string nf = RewriteFolderPath(f, oldPath, newPath);
+                        if (nf != m.DisplayFolder) { m.DisplayFolder = nf; moved++; }
+                    }
+                    foreach (Column c in t.Columns)
+                    {
+                        string f = (c.DisplayFolder ?? "").Replace('/', '\\').Trim();
+                        string nf = RewriteFolderPath(f, oldPath, newPath);
+                        if (nf != c.DisplayFolder) { c.DisplayFolder = nf; moved++; }
+                    }
+                    if (moved > 0) db.Model.SaveChanges();
+                    return Json(new Dictionary<string, object> {
+                        {"success", true}, {"transport", "dotnet-native"}, {"action", action}, {"kind", alterKind},
+                        {"catalog", db.Name}, {"table", table}, {"moved", moved},
+                        {"message", "已把 " + moved + " 个对象的文件夹重命名为 " + newPath}
+                    });
+                }
                 Microsoft.AnalysisServices.Tabular.Measure target = t.Measures.Find(oldName);
                 if (target == null) throw new InvalidOperationException("度量值不存在: " + oldName);
                 if (target.Name != name)
@@ -648,6 +717,17 @@ namespace NexusNative
         {
             if (_tom != null) { try { if (_tom.Connected) _tom.Disconnect(); } catch { } try { _tom.Dispose(); } catch { } }
             _tom = null;
+        }
+
+        // 文件夹改名：oldPath 精确匹配换 newPath，子路径保留后缀（对齐 Python update_folder_str）。
+        private static string RewriteFolderPath(string folder, string oldPath, string newPath)
+        {
+            if (string.IsNullOrEmpty(folder)) return folder;
+            string norm = folder.Replace('/', '\\').Trim();
+            if (norm == oldPath) return newPath;
+            string prefix = oldPath + "\\";
+            if (norm.StartsWith(prefix, StringComparison.Ordinal)) return newPath + norm.Substring(oldPath.Length);
+            return folder;
         }
 
         private static void SetIfPresent(string request, string key, Action<string> setter)

@@ -610,6 +610,9 @@ async fn tmsl_with_tom_fallback(
     display_folder: Option<&str>,
     format_string: Option<&str>,
     action: TomMeasureAction,
+    force_update: bool,
+    kind: Option<&str>,
+    old_name: Option<&str>,
     tmsl: &Value,
 ) -> Result<Value, String> {
     // Power BI Desktop 只开 MSOLAP TCP，不提供 HTTP XMLA。先探测：确认没有
@@ -631,6 +634,9 @@ async fn tmsl_with_tom_fallback(
         table,
         name,
         new_name,
+        kind,
+        old_name,
+        force_update,
         expression: expr,
         description: desc,
         display_folder,
@@ -780,6 +786,7 @@ pub async fn add_measure(
     desc: Option<&str>,
     display_folder: Option<&str>,
     format_string: Option<&str>,
+    force_update: bool,
 ) -> Result<Value, String> {
     require_catalog(catalog)?;
     validate_identifier(table, "表名")?;
@@ -799,6 +806,9 @@ pub async fn add_measure(
         display_folder,
         format_string,
         TomMeasureAction::Add,
+        force_update,
+        None,
+        None,
         &tmsl,
     )
     .await
@@ -817,11 +827,65 @@ pub async fn update_measure(
     desc: Option<&str>,
     display_folder: Option<&str>,
     format_string: Option<&str>,
+    kind: Option<&str>,
 ) -> Result<Value, String> {
     require_catalog(catalog)?;
     validate_identifier(table, "表名")?;
     validate_identifier(name, "度量值名称")?;
-    validate_expression(expr)?;
+
+    let kind_is = |k: &str| kind.map(|s| s.eq_ignore_ascii_case(k)).unwrap_or(false);
+    // folder 改名：name = 旧路径、new_name = 新路径（与度量值改名同约定）；
+    // 桥接按 DisplayFolder 前缀整组搬移，无需表达式。
+    if kind_is("folder") {
+        let new_path = new_name.map(str::trim).filter(|s| !s.is_empty());
+        if new_path.is_none() {
+            return Err("文件夹路径不能为空".to_string());
+        }
+        let request = TomMeasureRequest {
+            action: TomMeasureAction::Update,
+            port,
+            catalog,
+            table,
+            name,
+            new_name: new_path,
+            kind: Some("folder"),
+            old_name: None,
+            force_update: false,
+            expression: None,
+            description: None,
+            display_folder: None,
+            format_string: None,
+            move_names: Vec::new(),
+            assembly_dir: None,
+        };
+        let result = request.apply_native().await;
+        return match result {
+            Ok(v) => Ok(v),
+            Err(native_err) => {
+                let native_ok =
+                    tokio::task::spawn_blocking(crate::core::native_dotnet::native_available)
+                        .await
+                        .unwrap_or(false);
+                if !native_ok {
+                    request
+                        .with_bundled_assembly_dir()
+                        .apply()
+                        .await
+                        .map_err(|e| write_error("修改", &e))
+                } else {
+                    Err(native_err)
+                }
+            }
+        };
+    }
+
+    let expr_empty = expr.trim().is_empty();
+    if !kind_is("column") && expr_empty {
+        return Err("DAX 表达式不能为空".to_string());
+    }
+    if !expr_empty {
+        validate_expression(expr)?;
+    }
 
     let target_name = new_name.map(str::trim).filter(|s| !s.is_empty());
     if let Some(n) = target_name {
@@ -829,7 +893,30 @@ pub async fn update_measure(
     }
     let final_name = target_name.unwrap_or(name);
 
-    let def = measure_definition(final_name, expr, desc, display_folder, format_string);
+    // column 编辑：表达式为空时 bridge 只更新描述/改名（alter 的 SetIfPresent 语义）。
+    let expr_for_def = if expr_empty && kind_is("column") {
+        None
+    } else {
+        Some(expr)
+    };
+    let def = measure_definition(
+        final_name,
+        expr_for_def.unwrap_or(""),
+        desc,
+        display_folder,
+        format_string,
+    );
+    let def = match expr_for_def {
+        Some(_) => def,
+        None => {
+            let mut m = match def {
+                Value::Object(m) => m,
+                _ => unreachable!(),
+            };
+            m.remove("expression");
+            Value::Object(m)
+        }
+    };
     let tmsl = tmsl_alter(catalog, table, name, &def);
     tmsl_with_tom_fallback(
         port,
@@ -837,11 +924,14 @@ pub async fn update_measure(
         table,
         name,
         target_name,
-        Some(expr),
+        if expr_empty { None } else { Some(expr) },
         desc,
         display_folder,
         format_string,
         TomMeasureAction::Update,
+        false,
+        kind,
+        None,
         &tmsl,
     )
     .await
@@ -870,6 +960,9 @@ pub async fn delete_measure(
         None,
         None,
         TomMeasureAction::Delete,
+        false,
+        None,
+        None,
         &tmsl,
     )
     .await
@@ -922,6 +1015,13 @@ pub struct TomMeasureRequest<'a> {
     pub name: &'a str,
     /// 可选：更新时把度量值重命名为该名称（仅 Update 使用；空/相同表示不改名）。
     pub new_name: Option<&'a str>,
+    /// 可选：编辑对象类型（"column" / "folder"；空 = 度量值）。仅 alter 通道使用，
+    /// 与 Python 版 update_model_item 的 item_type 对齐。
+    pub kind: Option<&'a str>,
+    /// 可选：folder 改名时的旧路径（name 承载新路径；空 = name 即旧路径）。
+    pub old_name: Option<&'a str>,
+    /// 可选：create 动作下同名度量值是否覆盖（upsert，对齐 Python force_update）。
+    pub force_update: bool,
     pub expression: Option<&'a str>,
     pub description: Option<&'a str>,
     pub display_folder: Option<&'a str>,
@@ -1248,10 +1348,34 @@ impl<'a> TomMeasureRequest<'a> {
             }
         }
         if self.action != TomMeasureAction::Delete && self.action != TomMeasureAction::MoveFolder {
-            let expr = self
-                .expression
-                .ok_or_else(|| "DAX 表达式不能为空".to_string())?;
-            validate_expression(expr)?;
+            // folder 改名走 alter 的 DisplayFolder 前缀搬移，不携带表达式；
+            // column 编辑表达式可选（普通列不可改，计算列才生效）。
+            let is_folder = self
+                .kind
+                .map(|k| k.eq_ignore_ascii_case("folder"))
+                .unwrap_or(false);
+            let is_column = self
+                .kind
+                .map(|k| k.eq_ignore_ascii_case("column"))
+                .unwrap_or(false);
+            if is_folder {
+                // name = 旧路径（validate_identifier 已覆盖），new_name = 新路径必须非空。
+                if self
+                    .new_name
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .is_none()
+                {
+                    return Err("文件夹路径不能为空".to_string());
+                }
+            } else if !is_column {
+                let expr = self
+                    .expression
+                    .ok_or_else(|| "DAX 表达式不能为空".to_string())?;
+                validate_expression(expr)?;
+            } else if let Some(expr) = self.expression {
+                validate_expression(expr)?;
+            }
         }
         validate_optional_field(self.description, "描述")?;
         validate_optional_field(self.display_folder, "显示文件夹")?;
@@ -1310,7 +1434,11 @@ impl<'a> TomMeasureRequest<'a> {
         obj.insert("op".to_string(), json!("tom.apply"));
         // 托管桥接的 alter 分支支持 oldName → name 重命名；改名时走 alter，
         // 否则沿用 update（两者都按 name 定位并写入表达式/描述/文件夹/格式）。
-        let rename_to = if self.action == TomMeasureAction::Update {
+        // kind 指定 alter 目标类型：measure（默认）/ column / folder——列编辑与
+        // 文件夹改名复用同一条 alter 通道（与 Python 版 update_model_item 对齐）。
+        let kind = self.kind.map(str::trim).filter(|s| !s.is_empty());
+        let kind_is = |k: &str| kind.map(|s| s.eq_ignore_ascii_case(k)).unwrap_or(false);
+        let rename_to = if self.action == TomMeasureAction::Update && !kind_is("folder") {
             self.new_name
                 .map(str::trim)
                 .filter(|s| !s.is_empty() && *s != self.name)
@@ -1319,18 +1447,33 @@ impl<'a> TomMeasureRequest<'a> {
         };
         obj.insert(
             "action".to_string(),
-            json!(if rename_to.is_some() {
-                "alter"
-            } else {
-                self.action.as_str()
-            }),
+            json!(
+                if rename_to.is_some() || kind_is("column") || kind_is("folder") {
+                    "alter"
+                } else {
+                    self.action.as_str()
+                }
+            ),
         );
         obj.insert("port".to_string(), json!(self.port));
         obj.insert("catalog".to_string(), json!(self.catalog));
         obj.insert("table".to_string(), json!(self.table));
-        obj.insert("name".to_string(), json!(rename_to.unwrap_or(self.name)));
-        if rename_to.is_some() {
-            obj.insert("oldName".to_string(), json!(self.name));
+        if kind_is("folder") {
+            // 文件夹改名：沿用度量值改名约定 —— name = 旧路径、newName = 新路径；
+            // 桥接按 DisplayFolder 前缀整组搬移，不定位具体度量值。
+            obj.insert("name".to_string(), json!(self.name));
+            obj.insert("kind".to_string(), json!("folder"));
+            if let Some(n) = self.new_name.map(str::trim).filter(|s| !s.is_empty()) {
+                obj.insert("newName".to_string(), json!(n));
+            }
+        } else {
+            obj.insert("name".to_string(), json!(rename_to.unwrap_or(self.name)));
+            if rename_to.is_some() {
+                obj.insert("oldName".to_string(), json!(self.name));
+            }
+            if kind_is("column") {
+                obj.insert("kind".to_string(), json!("column"));
+            }
         }
         if !self.move_names.is_empty() {
             obj.insert("names".to_string(), json!(self.move_names));
@@ -1346,6 +1489,10 @@ impl<'a> TomMeasureRequest<'a> {
         }
         if let Some(v) = self.format_string {
             obj.insert("formatString".to_string(), json!(v));
+        }
+        if self.force_update && self.action == TomMeasureAction::Add {
+            // 同名覆盖：桥接 create 分支内按 forceUpdate 走 upsert。
+            obj.insert("forceUpdate".to_string(), json!(true));
         }
         Ok(Value::Object(obj))
     }
@@ -1483,6 +1630,9 @@ pub async fn add_measure_via_powershell(
         table,
         name,
         new_name: None,
+        kind: None,
+        old_name: None,
+        force_update: false,
         expression: Some(expr),
         description: desc,
         display_folder,
@@ -1513,6 +1663,9 @@ pub async fn update_measure_via_powershell(
         table,
         name,
         new_name: None,
+        kind: None,
+        old_name: None,
+        force_update: false,
         expression: Some(expr),
         description: desc,
         display_folder,
@@ -1539,6 +1692,9 @@ pub async fn delete_measure_via_powershell(
         table,
         name,
         new_name: None,
+        kind: None,
+        old_name: None,
+        force_update: false,
         expression: None,
         description: None,
         display_folder: None,
@@ -1567,6 +1723,9 @@ pub async fn move_measures_to_folder_via_powershell(
         table,
         name: "",
         new_name: None,
+        kind: None,
+        old_name: None,
+        force_update: false,
         expression: None,
         description: None,
         display_folder: Some(target_folder),
@@ -1661,6 +1820,9 @@ mod tests {
             table: "T",
             name: "M",
             new_name: None,
+            kind: None,
+            old_name: None,
+            force_update: false,
             expression: Some("1"),
             description: Some("d"),
             display_folder: Some("f"),
@@ -1709,6 +1871,73 @@ mod tests {
         let mut bad = req(TomMeasureAction::Update);
         bad.new_name = Some("bad\u{0001}name");
         assert!(bad.validate().is_err());
+    }
+
+    #[test]
+    fn column_edit_routes_alter_with_kind() {
+        // 概览页列编辑：kind=column 时走 alter + kind 字段（桥接按列定位）。
+        let mut r = req(TomMeasureAction::Update);
+        r.kind = Some("column");
+        // 列编辑不要求表达式：描述/改名单独可保存。
+        r.description = Some("新的列描述");
+        r.display_folder = None;
+        r.format_string = None;
+        r.expression = None;
+        assert!(r.validate().is_ok(), "列编辑允许无表达式");
+        let payload = r.native_payload().unwrap();
+        assert_eq!(payload["action"], "alter");
+        assert_eq!(payload["kind"], "column");
+        assert_eq!(payload["name"], "Total Sales");
+        assert_eq!(payload["description"], "新的列描述");
+        assert!(payload.get("expression").is_none());
+        assert!(payload.get("oldName").is_none());
+    }
+
+    #[test]
+    fn folder_rename_routes_alter_with_old_and_new_path() {
+        // 概览页文件夹改名：name = 旧路径、newName = 新路径（与度量值改名同约定），
+        // 不要求表达式。
+        let mut r = req(TomMeasureAction::Update);
+        r.kind = Some("folder");
+        r.name = "KPI";
+        r.new_name = Some("KPI2");
+        r.expression = None;
+        r.description = None;
+        r.display_folder = None;
+        r.format_string = None;
+        assert!(r.validate().is_ok(), "文件夹改名不需要表达式");
+        let payload = r.native_payload().unwrap();
+        assert_eq!(payload["action"], "alter");
+        assert_eq!(payload["kind"], "folder");
+        assert_eq!(payload["name"], "KPI");
+        assert_eq!(payload["newName"], "KPI2");
+        assert!(payload.get("oldName").is_none());
+
+        // 新路径为空/缺失必须报错（validate 兜底，update_measure 入口也已挡）
+        let mut bad = r.clone_fields();
+        bad.new_name = Some("  ");
+        assert!(bad.validate().is_err());
+        let mut no_new = r.clone_fields();
+        no_new.new_name = None;
+        assert!(no_new.validate().is_err());
+    }
+
+    #[test]
+    fn create_with_force_update_carries_flag() {
+        let mut r = req(TomMeasureAction::Add);
+        r.force_update = true;
+        let payload = r.native_payload().unwrap();
+        assert_eq!(payload["action"], "create");
+        assert_eq!(payload["forceUpdate"], true);
+        // 未开启时不携带该字段
+        let plain = req(TomMeasureAction::Add);
+        let p = plain.native_payload().unwrap();
+        assert!(p.get("forceUpdate").is_none());
+        // update 动作不携带（upsert 只属于 create）
+        let mut up = req(TomMeasureAction::Update);
+        up.force_update = true;
+        let p2 = up.native_payload().unwrap();
+        assert!(p2.get("forceUpdate").is_none());
     }
 
     #[test]
@@ -1766,6 +1995,9 @@ mod tests {
             table: "Sales",
             name: "Total Sales",
             new_name: None,
+            kind: None,
+            old_name: None,
+            force_update: false,
             expression: Some("SUM(Sales[Amount])"),
             description: Some("销售额"),
             display_folder: Some("KPI"),
@@ -1776,6 +2008,29 @@ mod tests {
                 Vec::new()
             },
             assembly_dir: None,
+        }
+    }
+
+    impl<'a> TomMeasureRequest<'a> {
+        /// 测试辅助：克隆全部字段（struct 未实现 Clone，字段里含引用生命周期）。
+        fn clone_fields(&self) -> TomMeasureRequest<'a> {
+            TomMeasureRequest {
+                action: self.action,
+                port: self.port,
+                catalog: self.catalog,
+                table: self.table,
+                name: self.name,
+                new_name: self.new_name,
+                kind: self.kind,
+                old_name: self.old_name,
+                force_update: self.force_update,
+                expression: self.expression,
+                description: self.description,
+                display_folder: self.display_folder,
+                format_string: self.format_string,
+                move_names: self.move_names.clone(),
+                assembly_dir: self.assembly_dir.clone(),
+            }
         }
     }
 
@@ -1848,6 +2103,9 @@ function 'HtmlKit.CardGrid' = (Cards : STRING) => Cards
             table: "Sales",
             name: "",
             new_name: None,
+            kind: None,
+            old_name: None,
+            force_update: false,
             expression: None,
             description: None,
             display_folder: Some("KPI\\Q1"),
@@ -1880,6 +2138,9 @@ function 'HtmlKit.CardGrid' = (Cards : STRING) => Cards
             table: "Sales",
             name: "",
             new_name: None,
+            kind: None,
+            old_name: None,
+            force_update: false,
             expression: None,
             description: None,
             display_folder: Some("KPI"),
@@ -1908,6 +2169,9 @@ function 'HtmlKit.CardGrid' = (Cards : STRING) => Cards
             table: "Sales",
             name: "",
             new_name: None,
+            kind: None,
+            old_name: None,
+            force_update: false,
             expression: None,
             description: None,
             display_folder: Some("KPI"),
