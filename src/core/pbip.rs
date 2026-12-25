@@ -1491,7 +1491,7 @@ fn all_measures(root: &Path) -> Vec<(String, String, String)> {
     out
 }
 
-/// 去掉 DAX 字符串字面量（"..."，"" 为转义）与注释（//、/* */），
+/// 去掉 DAX 字符串字面量（"..."，"" 为转义）与注释（--、//、/* */），
 /// 避免把字面量里的 [..] 片段误判成列引用。
 fn strip_dax_literals(expr: &str) -> String {
     let chars: Vec<char> = expr.chars().collect();
@@ -1510,6 +1510,11 @@ fn strip_dax_literals(expr: &str) -> String {
                     i += 1;
                     break;
                 }
+                i += 1;
+            }
+            out.push(' ');
+        } else if c == '-' && i + 1 < chars.len() && chars[i + 1] == '-' {
+            while i < chars.len() && chars[i] != '\n' {
                 i += 1;
             }
             out.push(' ');
@@ -2427,10 +2432,11 @@ mod tests {
     #[test]
     fn lineage_ignores_string_literals_and_reports_unresolved() {
         let cleaned = strip_dax_literals(
-            "VAR x = \"a [Fake] \"\"b\"\" [AlsoFake]\" // [Comment]\n& /* [Block] */ [Real]",
+            "VAR x = \"a [Fake] \"\"b\"\" [AlsoFake]\" -- [DashComment]\n// [Comment]\n& /* [Block] */ [Real]",
         );
         assert!(!cleaned.contains("Fake"));
         assert!(!cleaned.contains("Comment"));
+        assert!(!cleaned.contains("DashComment"));
         assert!(!cleaned.contains("Block"));
         assert!(cleaned.contains("[Real]"));
 
@@ -2451,7 +2457,36 @@ mod tests {
         assert_eq!(line["dependsOnMeasures"], json!(["Total"]));
         assert_eq!(line["dependsOnColumns"], json!([]));
         assert_eq!(line["unresolvedRefs"], json!(["Missing"]));
+
+        // -- 行注释里的 [Total] / 'Sales'[Amount] 不是真实依赖（2026-12-26 补）。
+        let root2 = std::env::temp_dir().join(format!(
+            "nexus-lineage-dash-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let def2 = root2.join("Model.SemanticModel").join("definition");
+        fs::create_dir_all(&def2).unwrap();
+        fs::write(
+            def2.join("Sales.tmdl"),
+            "table 'Sales'\n    measure Total = SUM ( 'Sales'[Amount] )\n    measure DashOnly =\n            -- 旧公式 [Total] 已废弃，注意 'Sales'[Amount]\n            42\n",
+        )
+        .unwrap();
+        let p2 = root2.to_str().unwrap();
+        let line2 = get_measure_lineage(p2, "Sales", "Total", true);
+        assert_eq!(
+            line2["usedBy"],
+            json!([]),
+            "-- 注释里的引用不算 usedBy: {}",
+            line2["usedBy"]
+        );
+        let line3 = get_measure_lineage(p2, "Sales", "DashOnly", true);
+        assert_eq!(
+            line3["dependsOnMeasures"],
+            json!([]),
+            "-- 注释里的引用不算 dependsOnMeasures"
+        );
+        assert_eq!(line3["unresolvedRefs"], json!([]));
         let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&root2);
     }
 
     #[test]

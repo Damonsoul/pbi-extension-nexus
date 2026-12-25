@@ -5739,7 +5739,12 @@ window.addEventListener('appBridgeready', function () {
 });
 
 window.switchLineageTargetNative = function (tableName, measureName) {
-    if (activeNode && activeNode.table === tableName && activeNode.name === measureName) {
+    // 早退仅用于「同一目标重复点击」；若正处于「全部度量值」/多选模式，
+    // 点击节点应退出这些模式并聚焦到该度量值，不能无响应（2026-12-26）。
+    const sameTarget = activeNode && activeNode.type === 'measure'
+        && activeNode.table === tableName && activeNode.name === measureName;
+    if (sameTarget && !lineageShowAll
+        && !(typeof treeSelection !== 'undefined' && treeSelection.filter(s => s.type === 'measure').length >= 2)) {
         return;
     }
 
@@ -5763,6 +5768,10 @@ window.switchLineageTargetNative = function (tableName, measureName) {
     lineageShowAll = false;
     document.querySelectorAll('.measure-cb:checked, .column-cb:checked').forEach(cb => { cb.checked = false; });
     if (typeof updateCheckedList === 'function') updateCheckedList();
+    // treeSelection 也必须对齐到该度量值：handleLineageTab 的 mode 判定里
+    // multi/singleFromSel 优先于 activeNode，不同步的话「已选中 A 时点击图中
+    // 另一个度量值节点 B」仍会画 A 的血缘（看似没反应）（2026-12-26）。
+    treeSelection = [{ table: tableName, name: measureName, type: 'measure' }];
 
     activeNode = { ...foundItem, table: tableName };
 
@@ -5802,14 +5811,20 @@ window.switchLineageCenterNative = function (target) {
     if (!target || !target.name) return;
     const type = target.type === 'table' ? 'table' : 'column';
     const tableName = target.table || target.name;
-    if (activeNode && activeNode.type === type
-        && activeNode.table === tableName && activeNode.name === target.name) {
+    // 同上：同节点重复点击才早退；「全部度量值」/多选模式下点击应切换中心（2026-12-26）。
+    const sameTarget = activeNode && activeNode.type === type
+        && activeNode.table === tableName && activeNode.name === target.name;
+    if (sameTarget && !lineageShowAll
+        && !(typeof treeSelection !== 'undefined' && treeSelection.filter(s => s.type === 'measure').length >= 2)) {
         return;
     }
     // 明确的单点血缘：退出「全部」与批量勾选，避免 mode 判定被覆盖。
     lineageShowAll = false;
     document.querySelectorAll('.measure-cb:checked, .column-cb:checked').forEach(cb => { cb.checked = false; });
     if (typeof updateCheckedList === 'function') updateCheckedList();
+    // 清空 Ctrl/Shift 多选：handleLineageTab 里 multi（>=2 个选中度量值）优先于
+    // activeNode，不同步的话「多选后点击图上的列/表节点」仍画多选并集（2026-12-26）。
+    treeSelection = [];
 
     activeNode = type === 'table'
         ? { type: 'table', name: target.name, table: target.name }

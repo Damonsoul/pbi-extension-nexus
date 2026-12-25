@@ -24,6 +24,14 @@ function functionBody(src, name) {
   return end < 0 ? src.slice(start) : src.slice(start, end + 3);
 }
 
+/** 提取 `window.<name> = function (...) { ... };` 的赋值函数体。 */
+function windowFnBody(src, name) {
+  const start = src.indexOf('window.' + name + ' = function (');
+  if (start < 0) return null;
+  const end = src.indexOf('\n};', start);
+  return end < 0 ? src.slice(start) : src.slice(start, end + 3);
+}
+
 test('handleLineageTab 支持 column / table 两种中心模式', () => {
   const body = functionBody(modelFuncs, 'handleLineageTab');
   assert.ok(body, '应能定位 handleLineageTab');
@@ -84,3 +92,39 @@ test('点击血缘图上的列/表节点可切换中心', () => {
 test('工具提示标注节点类型（Table / Column / Measure）', () => {
   assert.match(modelFuncs, /const kind = isTable \? 'Table' : \(isColumn \? 'Column' : 'Measure'\)/);
 });
+
+/* handleLineageTab 的 mode 判定里 multi / singleFromSel（treeSelection）优先于
+ * activeNode；点击血缘图节点切换中心时若不同步 treeSelection，就会出现
+ * 「已选中 A 时点击图中度量值 B 仍画 A 的血缘」「多选后点列/表仍画多选并集」。
+ * 两个 switchLineage*Native 必须把 treeSelection 对齐（2026-12-26）。 */
+test('点击度量值节点切换中心时 treeSelection 对齐到该度量值', () => {
+  const body = windowFnBody(modelFuncs, 'switchLineageTargetNative');
+  assert.ok(body, '应能定位 window.switchLineageTargetNative');
+  assert.match(
+    body,
+    /treeSelection = \[\{ table: tableName, name: measureName, type: 'measure' \}\]/,
+    '切换目标度量值时必须重置 treeSelection，否则 multi/singleFromSel 抢占 mode 判定'
+  );
+  assert.match(body, /lineageShowAll = false/, '同时退出「全部度量值」模式');
+});
+
+test('点击列/表节点切换中心时清空多选 treeSelection', () => {
+  const body = windowFnBody(modelFuncs, 'switchLineageCenterNative');
+  assert.ok(body, '应能定位 window.switchLineageCenterNative');
+  assert.match(body, /treeSelection = \[\];/,
+    '列/表为中心时必须清空多选，否则 multi 并集覆盖列/表视图');
+  assert.match(body, /lineageShowAll = false/, '同时退出「全部度量值」模式');
+});
+
+/* 同节点重复点击早退不能吞掉「全部度量值」/多选模式下点击节点：那种状态下
+ * 点击应退出模式并聚焦到该节点，否则是无响应的死点击（2026-12-26）。 */
+test('同节点早退仅在非「全部」且非多选时生效', () => {
+  for (const name of ['switchLineageTargetNative', 'switchLineageCenterNative']) {
+    const body = windowFnBody(modelFuncs, name);
+    assert.ok(body, `应能定位 ${name}`);
+    assert.match(body, /sameTarget && !lineageShowAll/, `${name} 早退须放行「全部度量值」模式`);
+    assert.match(body, /treeSelection\.filter\(s => s\.type === 'measure'\)\.length >= 2/,
+      `${name} 早退须放行多选`);
+  }
+});
+
