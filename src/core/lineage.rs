@@ -69,6 +69,54 @@ pub fn measure_key(name: &str) -> String {
     }
 }
 
+/// 去掉 DAX 字符串字面量（"..."，"" 为转义）与注释（--、//、/* */），
+/// 避免把字面量/注释里的 `[..]` 片段误判成度量值或列引用。
+/// 只用于引用扫描：表达式原文仍保留给工具提示展示。
+pub fn strip_dax_literals(expr: &str) -> String {
+    let chars: Vec<char> = expr.chars().collect();
+    let mut out = String::with_capacity(expr.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c == '"' {
+            i += 1;
+            while i < chars.len() {
+                if chars[i] == '"' {
+                    if i + 1 < chars.len() && chars[i + 1] == '"' {
+                        i += 2;
+                        continue;
+                    }
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            out.push(' ');
+        } else if c == '-' && i + 1 < chars.len() && chars[i + 1] == '-' {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            out.push(' ');
+        } else if c == '/' && i + 1 < chars.len() && chars[i + 1] == '/' {
+            while i < chars.len() && chars[i] != '\n' {
+                i += 1;
+            }
+            out.push(' ');
+        } else if c == '/' && i + 1 < chars.len() && chars[i + 1] == '*' {
+            i += 2;
+            while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
+                i += 1;
+            }
+            i = (i + 2).min(chars.len());
+            out.push(' ');
+        } else {
+            out.push(c);
+            i += 1;
+        }
+    }
+    out
+}
+
 // ---------------------------------------------------------------------------
 // TMDL 文本解析（自包含，不依赖 pbip.rs 的私有辅助函数）
 // ---------------------------------------------------------------------------
@@ -244,8 +292,12 @@ fn parse_tmdl_content(
                             .filter(|s| !s.trim().is_empty())
                             .map(|s| (indent_of(s), s.trim().to_string()))
                             .collect();
-                        let (expression, description, display_folder) =
+                        let (expression, mut description, display_folder) =
                             measure_details(inline, &sub);
+                        // `///` 描述行在对象声明上方（与对象同缩进），属性式 description 为空时生效。
+                        if description.is_empty() {
+                            description = description_above(&lines, i);
+                        }
                         measures.push(ParsedMeasure {
                             name,
                             table: tbl.clone(),
@@ -279,6 +331,9 @@ fn parse_tmdl_content(
                                 }
                             }
                         }
+                        if description.is_empty() {
+                            description = description_above(&lines, i);
+                        }
                         columns.push(ParsedColumn {
                             name,
                             table: tbl.clone(),
@@ -294,6 +349,30 @@ fn parse_tmdl_content(
     }
 
     (table_name, measures, columns)
+}
+
+/// 对象声明（measure/column）上方的 `///` 描述行（与对象同缩进，官方 TMDL 写法）。
+/// 与 pbip.rs 的 description_before 同语义；lineage.rs 的节点 tooltip 也需要它。
+fn description_above(lines: &[String], start: usize) -> String {
+    let obj_indent = indent_of(&lines[start]);
+    let mut collected: Vec<String> = Vec::new();
+    let mut i = start;
+    while i > 0 {
+        let prev = &lines[i - 1];
+        if prev.trim().is_empty() {
+            break;
+        }
+        if indent_of(prev) != obj_indent {
+            break;
+        }
+        match prev.trim().strip_prefix("///") {
+            Some(rest) => collected.push(rest.strip_prefix(' ').unwrap_or(rest).to_string()),
+            None => break,
+        }
+        i -= 1;
+    }
+    collected.reverse();
+    collected.join("\n")
 }
 
 // ---------------------------------------------------------------------------
@@ -398,6 +477,13 @@ pub fn build_from_tmdl_with_columns(
         }
 
         let expr = &m.expression;
+        if expr.is_empty() {
+            continue;
+        }
+
+        // 引用扫描前先剥离字符串字面量与注释：`"…[Base]…"`、`-- [Base]`、
+        // `// [Base]`、`/* [Base] */` 里的 `[..]` 不是真实依赖（2026-12-26）。
+        let expr = &strip_dax_literals(expr);
         if expr.is_empty() {
             continue;
         }
@@ -943,5 +1029,79 @@ mod tests {
         let m = to_mermaid(&graph);
         assert!(m.contains("A&amp;B"));
         assert!(m.contains("X&lt;Y"));
+    }
+
+    #[test]
+    fn strip_dax_literals_removes_strings_and_comments() {
+        let cleaned = strip_dax_literals(
+            "VAR x = \"a [Fake] \"\"b\"\" [AlsoFake]\" -- [Dash] [DashCol]\n// [Slash]\n/* [Block] 'T'[Q] */ [Real]",
+        );
+        assert!(!cleaned.contains("Fake"));
+        assert!(!cleaned.contains("Dash"));
+        assert!(!cleaned.contains("Slash"));
+        assert!(!cleaned.contains("Block"));
+        assert!(cleaned.contains("[Real]"));
+    }
+
+    #[test]
+    fn lineage_ignores_refs_inside_literals_and_comments() {
+        // 字符串字面量与三种注释里的 [Base] / 'Sales'[Amount] 都不是真实依赖。
+        let files = vec![(
+            "t.tmdl".to_string(),
+            "table 'Sales'\n    measure 'Base' = SUM ( 'Sales'[Amount] )\n    measure 'Literal' = \"See [Base] and 'Sales'[Amount]\" & [Base]\n    measure 'LineComment' =\n            // uses [Base]\n            [Base] + 1\n    measure 'DashComment' =\n            -- need [Base] here\n            [Base] + 2\n    measure 'BlockComment' =\n            /* [Base] */\n            [Base] + 3\n    column Amount\n".to_string(),
+        )];
+        let graph = build_from_tmdl(&files);
+        let outs: Vec<(String, String)> = graph
+            .edges
+            .iter()
+            .map(|e| (e.from.clone(), e.to.clone()))
+            .collect();
+        let base_outs: Vec<&String> = outs
+            .iter()
+            .filter(|(f, _)| f == "[Base]")
+            .map(|(_, t)| t)
+            .collect();
+        assert_eq!(
+            base_outs,
+            vec!["col::Sales::Amount"],
+            "[Base] 只应依赖自己的列，字面量/注释里的引用不算: {outs:?}"
+        );
+        // 三个"假引用方"与 [Base] 之间的边只应是真实表达式产生的（各自 1 条入边）。
+        for who in [
+            "[Literal]",
+            "[LineComment]",
+            "[DashComment]",
+            "[BlockComment]",
+        ] {
+            let ins = outs.iter().filter(|(f, _)| f == who).count();
+            assert_eq!(ins, 1, "{who} 应恰有 1 条真实依赖边: {outs:?}");
+        }
+        assert_eq!(
+            measure_dependents(&graph, "Sales", "Base"),
+            vec![
+                "[BlockComment]",
+                "[DashComment]",
+                "[LineComment]",
+                "[Literal]"
+            ]
+        );
+    }
+
+    #[test]
+    fn measure_details_reads_slash_slash_description_above_object() {
+        // TMDL 官方写法：`///` 描述行在对象声明上方、与对象同缩进。
+        let files = vec![(
+            "t.tmdl".to_string(),
+            "table 'Sales'\n    /// --- 分组标题 ---\n    /// 指标说明第二行\n    measure 'Total' = SUM ( 'Sales'[Amount] )\n        displayFolder: F1\n    column Amount\n".to_string(),
+        )];
+        let graph = build_from_tmdl(&files);
+        let total = graph.nodes.iter().find(|n| n.key == "[Total]").unwrap();
+        assert_eq!(total.description, "--- 分组标题 ---\n指标说明第二行");
+        assert_eq!(total.display_folder, "F1");
+        // 描述行里的 [引用] 不应产生依赖边。
+        assert!(graph
+            .edges
+            .iter()
+            .all(|e| e.from != "[Total]" || e.to == "col::Sales::Amount"));
     }
 }

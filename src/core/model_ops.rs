@@ -674,8 +674,11 @@ pub fn measures_dependents(model: &Value, table: &str, name: &str) -> Value {
     // DAX 语义：未限定的 `[Measure]` 在当前表的度量值上下文里优先解析，因此
     // 先查同表 (table, name)，再回退全局首个命中。否则跨表同名时会把 B[User]
     // 里的 `[Base]` 错挂到 A[Base]，导致 B[Base] 的 dependents 漏报（2026-12-25）。
+    // 扫描前剥离字符串字面量与注释（与 core::lineage 同语义）：
+    // `"…[Base]…"`、`-- [Base]`、`// [Base]` 不是真实依赖（2026-12-26）。
     let mut used_by: Vec<Vec<usize>> = vec![Vec::new(); entries.len()];
     for (i, (tn, _, expr)) in entries.iter().enumerate() {
+        let expr = crate::core::lineage::strip_dax_literals(expr);
         let mut rest = expr.as_str();
         while let Some(p) = rest.find('[') {
             let after = &rest[p + 1..];
@@ -1864,5 +1867,22 @@ mod tests {
         // A[Base] 没有被 B[User] 依赖（DAX 未限定引用优先同表）。
         let va = measures_dependents(&model, "A", "Base");
         assert_eq!(va["dependents"].as_array().unwrap().len(), 0);
+    }
+
+    #[test]
+    fn measures_dependents_ignores_literals_and_comments() {
+        // 删除前风险提示不能把字符串字面量 / 注释里的 [Base] 当成真实依赖（2026-12-26）。
+        let model = json!({
+            "tables": [{"name": "T", "measures": [
+                {"name": "Base", "expression": "1"},
+                {"name": "LiteralOnly", "expression": "\"[Base]\" & \" see [Base] \""},
+                {"name": "CommentOnly", "expression": "// [Base]\n-- [Base]\n/* [Base] */\n1"},
+                {"name": "Real", "expression": "CALCULATE([Base])"}
+            ]}]
+        });
+        let v = measures_dependents(&model, "T", "Base");
+        let d = v["dependents"].as_array().unwrap();
+        assert_eq!(d.len(), 1, "只有 Real 是真实依赖方: {d:?}");
+        assert_eq!(d[0]["name"], "Real");
     }
 }

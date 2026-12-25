@@ -228,7 +228,9 @@ impl DepGraph {
         let bare: regex::Regex = regex::Regex::new(r"\[([^\]]+)\]").unwrap();
         let keys: Vec<String> = g.measures.keys().cloned().collect();
         for key in keys {
-            let expr = g.measures[&key].expression.clone();
+            // 引用扫描前先剥离字符串字面量与注释（与 core::lineage 同语义）：
+            // `"…[Base]…"`、`-- [Base]`、`// [Base]` 不是真实依赖（2026-12-26）。
+            let expr = crate::core::lineage::strip_dax_literals(&g.measures[&key].expression);
             if expr.is_empty() {
                 continue;
             }
@@ -1174,6 +1176,33 @@ mod tests {
         // Ref：'Sales'[Total] → 限定引用回退为度量值引用
         let ref_info = g.measures.get("[Ref]").unwrap();
         assert!(ref_info.refs.contains("[Total]"));
+    }
+
+    #[test]
+    fn depgraph_ignores_refs_inside_literals_and_comments() {
+        // 字符串字面量与注释里的 [Base] 不是真实依赖（2026-12-26）。
+        let model = json!({
+            "tables": [{"name": "T", "columns": [], "measures": [
+                {"name": "Base", "expression": "SUM('T'[x])", "description": "", "format_string": "", "display_folder": ""},
+                {"name": "LiteralOnly", "expression": "\"[Base]\" & \" see [Base] \"", "description": "", "format_string": "", "display_folder": ""},
+                {"name": "Comment", "expression": "-- [Base]\n// [Base]\n/* [Base] */\n[Base] + 1", "description": "", "format_string": "", "display_folder": ""}
+            ]}]
+        });
+        let g = DepGraph::build(&model, true);
+        assert!(
+            g.measures["[LiteralOnly]"].refs.is_empty(),
+            "字面量里的 [Base] 不算依赖"
+        );
+        assert_eq!(
+            g.measures["[Comment]"].refs,
+            HashSet::from(["[Base]".to_string()]),
+            "注释里的 [Base] 不算，真实表达式算"
+        );
+        // 全量血缘 Mermaid 中只有 Comment → Base 一条真实边。
+        let v = lineage_from_tree(&model, false);
+        let m = v["mermaid"].as_str().unwrap();
+        let edges: Vec<&str> = m.lines().filter(|l| l.contains(" --> ")).collect();
+        assert_eq!(edges.len(), 1, "只有一条真实边: {edges:?}");
     }
 
     #[test]
