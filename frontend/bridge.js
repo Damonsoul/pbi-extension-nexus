@@ -953,7 +953,7 @@
 
     async function format_dax_code(expression, short_format) {
         try {
-            const r = await ti("dax_format", { code: expression });
+            const r = await ti("dax_format", { code: expression, short_format: !!short_format });
             // Python 返回 {success, data: formatted}
             if (r && typeof r === "object" && "data" in r) return r;
             return { success: true, data: (r && (r.formatted || r.data)) || r };
@@ -964,21 +964,101 @@
         try {
             const { port, catalog } = await connArgs();
             if (!port) return { success: false, msg: "Not connected" };
-            // 逐条格式化（Rust 端 dax_format 是纯文本；批量的对象枚举在前端已有）。
-            const out = [];
-            const list = Array.isArray(items) ? items : [];
-            for (const it of list) {
-                const expr = (it && (it.expression !== undefined ? it.expression : it.expr)) || "";
-                try {
-                    const r = await ti("dax_format", { code: expr });
-                    out.push({ table: it.table, name: it.name, type: it.type || "measure",
-                        old: expr, formatted: (r && (r.formatted || r.data)) || expr, success: true });
-                } catch (e) {
-                    out.push({ table: it.table, name: it.name, type: it.type || "measure",
-                        old: expr, formatted: expr, success: false, msg: String(e && e.message || e) });
+            // 对齐 Python batch_format_objects 语义：
+            //   · process_all=true → 忽略 items，格式化模型中全部度量值；
+            //   · 否则用 items 指定目标。勾选快照只带 {table,name,type}，
+            //     必须先从实时模型树补全表达式，否则会把空串发给格式化服务。
+            //   · 格式化结果要写回模型（alter 原地更新表达式），并返回可展示的 msg。
+            let targets = [];
+            if (process_all) {
+                const tree = await get_model_tree();
+                if (!tree || !tree.success) return { success: false, msg: (tree && tree.msg) || "Not connected" };
+                (tree.data || []).forEach(t => {
+                    (t.children || []).forEach(c => {
+                        if (c.type === "measure" && c.expression) {
+                            targets.push({ table: t.name, name: c.name, type: "measure",
+                                expression: c.expression, desc: c.description || "",
+                                folder: c.displayFolder || "", fmt: c.formatString || "" });
+                        }
+                    });
+                });
+            } else {
+                const list = Array.isArray(items) ? items : [];
+                if (!list.length) return { success: false, msg: "未选中任何度量值或计算列。" };
+                // 勾选快照可能缺 expression：从实时模型树补全（保持目标顺序）
+                const needExpr = list.some(it => it && !(it.expression !== undefined ? it.expression : it.expr));
+                let live = new Map();
+                if (needExpr) {
+                    const tree = await get_model_tree();
+                    if (tree && tree.success) {
+                        (tree.data || []).forEach(t => {
+                            (t.children || []).forEach(c => {
+                                if (c.type === "measure") live.set(t.name + "|" + c.name, c);
+                            });
+                        });
+                    }
+                }
+                for (const it of list) {
+                    if (!it || !it.table || !it.name) continue;
+                    const liveItem = live.get(it.table + "|" + it.name);
+                    const expr = (it.expression !== undefined ? it.expression : it.expr)
+                        || (liveItem && liveItem.expression) || "";
+                    if (!expr) continue; // 无表达式（普通列等）跳过，与 Python 版一致
+                    targets.push({ table: it.table, name: it.name, type: it.type || "measure", expression: expr,
+                        desc: (liveItem && liveItem.description) || it.description || "",
+                        folder: (liveItem && liveItem.displayFolder) || it.displayFolder || "",
+                        fmt: (liveItem && liveItem.formatString) || it.formatString || "" });
                 }
             }
-            return { success: true, results: out };
+            if (!targets.length) return { success: true, msg: "没有找到可格式化的度量值或计算列。", results: [] };
+
+            const out = [];
+            let updated = 0, failed = 0;
+            for (const t of targets) {
+                try {
+                    const r = await ti("dax_format", { code: t.expression, short_format: !!short_format });
+                    const formatted = (r && (r.formatted || r.data)) || "";
+                    if (!r || r.success === false || !formatted.trim()) {
+                        out.push({ table: t.table, name: t.name, type: t.type, old: t.expression,
+                            formatted: t.expression, success: false,
+                            msg: (r && r.msg) || "格式化服务返回空结果" });
+                        failed++;
+                        continue;
+                    }
+                    // 表达式有变化才写回。alter 是对象级替换：把实时树读到的
+                    // 描述/文件夹/格式串一并回传，避免 HTTP-TMSL 路径把未传字段重置。
+                    if (formatted !== t.expression) {
+                        const w = await ti("xmla_update_measure", {
+                            port, catalog, table: t.table,
+                            name: t.name, newName: t.name,
+                            expr: formatted,
+                            desc: t.desc || null, displayFolder: t.folder || null,
+                            formatString: t.fmt || null,
+                        });
+                        if (!w || w.success === false) {
+                            out.push({ table: t.table, name: t.name, type: t.type, old: t.expression,
+                                formatted, success: false, msg: (w && w.msg) || "写回模型失败" });
+                            failed++;
+                            continue;
+                        }
+                        updated++;
+                    }
+                    out.push({ table: t.table, name: t.name, type: t.type, old: t.expression,
+                        formatted, success: true });
+                } catch (e) {
+                    out.push({ table: t.table, name: t.name, type: t.type, old: t.expression,
+                        formatted: t.expression, success: false, msg: String(e && e.message || e) });
+                    failed++;
+                }
+            }
+            if (updated > 0) {
+                // 写回走 xmla_update_measure，成功时后端会清掉 60s 模型树缓存，
+                // initModelView() 随即能读到新表达式，无需在此额外清缓存。
+                const msg = `已格式化 ${updated} 个对象 (错误: ${failed})`;
+                return { success: true, msg, message: msg, results: out };
+            }
+            const msg = `无需更改 (错误: ${failed})`;
+            return { success: true, msg, message: msg, results: out };
         } catch (e) { return asFail(e); }
     }
 

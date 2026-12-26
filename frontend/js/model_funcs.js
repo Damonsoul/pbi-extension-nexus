@@ -185,7 +185,16 @@ function _daxScanText(text, starts) {
         // DAX 用 "" tables示字符串内的引号
         if (text[i + 1] === '"') { i += 2; continue; }
         inStr = false;
-        strings.push({ start: strings.length ? strings[strings.length - 1].start : i, end: i });
+        // 闭合「最近的未闭合」区间，而不是再 push 一个新区间：
+        // 旧实现 push {start:开引号后, end:闭引号前} 的新条目，而开引号时已 push
+        // 过 {start, end:-1} 的占位条目，占位条目在末尾被统一补成 end=n —— 结果
+        // 是第一个字符串字面量之后的整个尾部都被当成「字符串内部」，VAR 提取
+        // 把其后所有 VAR 声明全部误判丢弃（补全候选丢失）。
+        if (strings.length && strings[strings.length - 1].end < 0) {
+          strings[strings.length - 1].end = i;
+        } else {
+          strings.push({ start: i, end: i });
+        }
       }
       i++;
       continue;
@@ -197,6 +206,23 @@ function _daxScanText(text, starts) {
       continue;
     }
     if (c === '/' && text[i + 1] === '/') {
+      const s = i;
+      let e = i + 2;
+      while (e < n && text[e] !== '\n') e++;
+      let te = e;
+      while (te > s + 2 && (text[te - 1] === '\r')) te--;
+      const sl = _daxLineOf(starts, s);
+      comments.push({
+        start: s, end: e, kind: 'line',
+        text: text.substring(s + 2, te).trim(),
+        startLine: sl, endLine: sl,
+        pure: text.substring(starts[sl], s).trim() === '',
+      });
+      i = e;
+      continue;
+    }
+    // DAX 也允许 -- 行注释（与 // 等价）：不识别会把注释掉的 VAR 当成真实声明
+    if (c === '-' && text[i + 1] === '-') {
       const s = i;
       let e = i + 2;
       while (e < n && text[e] !== '\n') e++;
@@ -1197,6 +1223,24 @@ function toggleDaxLineComment(ta) {
   return true;
 }
 
+// Ctrl+Shift+F：就地格式化当前 DAX 编辑框内容（帮助页登记的「Format DAX」快捷键）。
+// 走 execCommand 撤销栈，Ctrl+Z 可还原；离线/服务失败时保留原文并 toast 提示。
+async function formatDaxEditorInPlace(ta) {
+  if (!ta) return;
+  const code = ta.value;
+  if (!code || !code.trim()) return;
+  try {
+    const fr = await appBridge.api.format_dax_code(code, false);
+    if (fr && fr.success && fr.data) {
+      if (fr.data !== code) replaceDaxRangeUndoable(ta, 0, ta.value.length, fr.data);
+    } else if (fr && fr.msg) {
+      toast('Format failed: ' + fr.msg);
+    }
+  } catch (e) {
+    toast('Format failed: ' + e);
+  }
+}
+
 function handleDaxKeydown(e) {
   // 补全菜单 / 函数提示卡的打开状态。
   // 注意：menuOpen 必须在使用前声明。此前只声明了 menuOpen0（查找Replace分支内），
@@ -1212,6 +1256,25 @@ function handleDaxKeydown(e) {
     if (isDaxEditorTarget(e.target)) {
       e.preventDefault();
       forceDaxAutocomplete(e.target);
+    }
+    return;
+  }
+
+  // Ctrl/Cmd + Space：触发补全（帮助页登记的快捷键；与 Ctrl+I 等价）。
+  // 必须放在 Ctrl+F/Ctrl+H 之前：查找分支不判 Shift，Ctrl+Shift+F 会被误当成查找。
+  if ((e.ctrlKey || e.metaKey) && (e.key === ' ' || e.code === 'Space')) {
+    if (isDaxEditorTarget(e.target)) {
+      e.preventDefault();
+      forceDaxAutocomplete(e.target);
+    }
+    return;
+  }
+
+  // Ctrl/Cmd + Shift + F：格式化当前编辑框的 DAX（帮助页登记的「Format DAX」）。
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'f' || e.key === 'F')) {
+    if (isDaxEditorTarget(e.target)) {
+      e.preventDefault();
+      formatDaxEditorInPlace(e.target);
     }
     return;
   }
