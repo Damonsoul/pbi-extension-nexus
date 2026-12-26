@@ -678,3 +678,121 @@ test('add_measure 透传 forceUpdate → xmla_add_measure 的 force_update', asy
     await api.add_measure('Sales', 'M1', '1', null, null, null, null, false);
     assert.equal(calls[calls.length - 1][1].forceUpdate, false);
 });
+
+// ---------- DAX 格式化链路回归（2026-12-27 夜检）----------
+// 缺陷：batch_format 对齐 Python batch_format_objects 的三处语义在 Rust 桥里全丢了：
+// ① process_all=true 被忽略（「Format all」对空 items 循环 = 什么都不做）；
+// ② 勾选快照只有 {table,name,type} 没有 expression → 把空串发给 dax_format；
+// ③ 格式化结果从不写回模型（没有 xmla_update_measure），也没有 msg 供 toast 展示。
+function makeFormatBridge(opts = {}) {
+    const calls = [];
+    const tree = opts.tree || {
+        success: true,
+        tables: [
+            { name: 'Sales', columns: ['Region'], measures: [
+                { name: 'A', expression: 'SUM(Sales[Amount])', description: 'descA', display_folder: 'KPI', format_string: '#,0' },
+                { name: 'B', expression: 'COUNTROWS(Sales)', description: '', display_folder: '', format_string: '' },
+            ] },
+            { name: 'Other', columns: [], measures: [
+                { name: 'C', expression: '1+1', description: '', display_folder: '', format_string: '' },
+            ] },
+        ],
+    };
+    const api = loadBridgeWithConn(async (cmd, args) => {
+        calls.push([cmd, args]);
+        if (cmd === 'pbi_conn_args') return opts.conn || { port: 62144, catalog: 'Model' };
+        if (cmd === 'xmla_model_tree') return tree;
+        if (cmd === 'dax_format') {
+            if (opts.formatFail) return { success: true, formatted: '', data: '' };
+            if (opts.formatErrors) return { success: true, errors: [{ message: 'syntax' }], formatted: '' };
+            return { success: true, formatted: 'FMT(' + args.code + ')', data: 'FMT(' + args.code + ')' };
+        }
+        if (cmd === 'xmla_update_measure') return opts.updateFail ? { success: false, msg: '写入被拒' } : { success: true };
+        return {};
+    });
+    return { api, calls };
+}
+
+test('batch_format(选中) 从实时模型树补全表达式并写回模型（带原描述/文件夹/格式串）', async () => {
+    const { api, calls } = makeFormatBridge();
+    // 勾选快照只有 {table,name,type}（updateCheckedList 的真实形状）
+    const r = await api.batch_format([{ table: 'Sales', name: 'A', type: 'measure' }], false, false);
+    assert.equal(r.success, true);
+    assert.match(r.msg, /已格式化 1 个对象/);
+    const fmt = calls.filter(([c]) => c === 'dax_format');
+    assert.equal(fmt.length, 1);
+    assert.equal(fmt[0][1].code, 'SUM(Sales[Amount])', '必须从实时树取表达式，不能把空串发给格式化服务');
+    const upd = calls.filter(([c]) => c === 'xmla_update_measure');
+    assert.equal(upd.length, 1);
+    assert.equal(upd[0][1].expr, 'FMT(SUM(Sales[Amount]))');
+    assert.equal(upd[0][1].desc, 'descA');
+    assert.equal(upd[0][1].displayFolder, 'KPI');
+    assert.equal(upd[0][1].formatString, '#,0');
+});
+
+test('batch_format(process_all) 格式化模型中全部度量值，不再对空列表空转', async () => {
+    const { api, calls } = makeFormatBridge();
+    const r = await api.batch_format([], false, true);
+    assert.equal(r.success, true);
+    assert.match(r.msg, /已格式化 3 个对象/);
+    assert.equal(calls.filter(([c]) => c === 'xmla_update_measure').length, 3);
+});
+
+test('batch_format 空勾选且非全量 → 返回失败与提示（Python 语义）', async () => {
+    const { api, calls } = makeFormatBridge();
+    const r = await api.batch_format([], false, false);
+    assert.equal(r.success, false);
+    assert.ok(r.msg);
+    assert.equal(calls.filter(([c]) => c === 'dax_format').length, 0);
+});
+
+test('batch_format 透传 short_format（Compact mode）给 dax_format', async () => {
+    const { api, calls } = makeFormatBridge();
+    await api.batch_format([{ table: 'Sales', name: 'B', type: 'measure' }], true, false);
+    const fmt = calls.filter(([c]) => c === 'dax_format');
+    assert.equal(fmt[0][1].shortFormat, true);
+});
+
+test('batch_format 表达式无变化时不写回；格式化失败/写回失败计入错误数', async () => {
+    // 无变化：dax_format 返回原文 → 不调用 xmla_update_measure
+    {
+        const calls = [];
+        const api = loadBridgeWithConn(async (cmd, args) => {
+            calls.push([cmd, args]);
+            if (cmd === 'pbi_conn_args') return { port: 1, catalog: 'M' };
+            if (cmd === 'xmla_model_tree') return { success: true, tables: [{ name: 'T', columns: [], measures: [{ name: 'M', expression: '1' }] }] };
+            if (cmd === 'dax_format') return { success: true, formatted: '1', data: '1' };
+            return { success: true };
+        });
+        const r = await api.batch_format([{ table: 'T', name: 'M', type: 'measure' }], false, false);
+        assert.match(r.msg, /无需更改/);
+        assert.equal(calls.filter(([c]) => c === 'xmla_update_measure').length, 0);
+    }
+    // 写回失败 → 错误计数 + 单项 success:false
+    {
+        const { api } = makeFormatBridge({ updateFail: true });
+        const r = await api.batch_format([{ table: 'Sales', name: 'A', type: 'measure' }], false, false);
+        assert.equal(r.success, true);
+        assert.match(r.msg, /错误: 1/);
+        assert.equal(r.results[0].success, false);
+    }
+    // 格式化服务返回空 → 不写回，计入错误
+    {
+        const { api, calls } = makeFormatBridge({ formatFail: true });
+        const r = await api.batch_format([{ table: 'Sales', name: 'A', type: 'measure' }], false, false);
+        assert.match(r.msg, /错误: 1/);
+        assert.equal(calls.filter(([c]) => c === 'xmla_update_measure').length, 0);
+    }
+});
+
+test('format_dax_code 透传 short_format 给 dax_format 命令', async () => {
+    const calls = [];
+    const api = loadBridgeWithConn(async (cmd, args) => {
+        calls.push([cmd, args]);
+        if (cmd === 'dax_format') return { success: true, formatted: 'X', data: 'X' };
+        return {};
+    });
+    await api.format_dax_code('SUM(1)', true);
+    assert.equal(calls[0][0], 'dax_format');
+    assert.equal(calls[0][1].shortFormat, true);
+});

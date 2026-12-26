@@ -169,28 +169,38 @@ pub fn dax_get_function(name: String) -> Result<Value, String> {
     }
 }
 
-#[tauri::command]
-pub async fn dax_format(state: State<'_, Arc<AppState>>, code: String) -> Result<Value, String> {
-    let cfg = state.snapshot_config();
-    let base = cfgmod::get_str(&cfg, "dax_formatter_endpoint");
-    // 与 Python 版 DaxFormatterService 对齐：daxformatter.com 的 daxtextformat 接口，
-    // maxLineLength=0 为长行美化（1 为短行）。旧实现用的 onlinelinestyle + LINE_MINIFIED
-    // 是压缩模式，会把表达式压成一长段写回模型。
-    let endpoint = if base.is_empty() {
-        "https://api.daxformatter.com/api/daxtextformat".to_string()
-    } else {
-        base
-    };
-    let body = json!({
+/// 构造 daxformatter.com 的 daxtextformat 请求体。
+/// 与 Python 版 DaxFormatterService 对齐：maxLineLength=0 为长行美化，
+/// 1 为短行/紧凑（UI「Compact mode」开关）。
+fn dax_format_body(code: &str, short_format: bool) -> Value {
+    json!({
         "dax": code,
-        "maxLineLength": 0,
+        "maxLineLength": if short_format { 1 } else { 0 },
         "skipSpaceAfterFunctionName": false,
         "listSeparator": ",",
         "decimalSeparator": ".",
         "callerApp": "Nexus",
         "callerVersion": "1.0",
         "serverType": "Offline"
-    });
+    })
+}
+
+#[tauri::command]
+pub async fn dax_format(
+    state: State<'_, Arc<AppState>>,
+    code: String,
+    short_format: Option<bool>,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let base = cfgmod::get_str(&cfg, "dax_formatter_endpoint");
+    // 旧实现用的 onlinelinestyle + LINE_MINIFIED 是压缩模式，
+    // 会把表达式压成一长段写回模型。
+    let endpoint = if base.is_empty() {
+        "https://api.daxformatter.com/api/daxtextformat".to_string()
+    } else {
+        base
+    };
+    let body = dax_format_body(&code, short_format.unwrap_or(false));
     let resp = state
         .http
         .post(&endpoint)
@@ -4411,5 +4421,16 @@ abc123  other.exe
         assert_eq!(a.len(), 32);
         assert!(a.chars().all(|c| c.is_ascii_hexdigit()));
         assert_ne!(a, b);
+    }
+
+    #[test]
+    fn dax_format_body_honors_short_format_flag() {
+        // 长行（默认）：maxLineLength=0；Compact mode（short_format=true）：maxLineLength=1
+        let long = dax_format_body("SUM(Sales[Amount])", false);
+        assert_eq!(long["maxLineLength"], 0);
+        assert_eq!(long["dax"], "SUM(Sales[Amount])");
+        let short = dax_format_body("SUM(Sales[Amount])", true);
+        assert_eq!(short["maxLineLength"], 1);
+        assert_eq!(short["callerApp"], "Nexus");
     }
 }
