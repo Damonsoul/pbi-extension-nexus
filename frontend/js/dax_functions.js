@@ -7450,7 +7450,10 @@ window.DAX_FUNCTION_LIBRARY = [
  * DAX 示例美化：在「补全详情 / DAX 函数参考」中展示示例时按括号层级缩进，
  * 让多参数函数的示例读起来像真正的 DAX 代码。仅用于显示，不改变数据本身，
  * 也不影响补全插入的文本（插入仍用原始单行串）。
- * 支持字符串字面量（" 与 ' 包裹）、行注释 // 与块注释，括号内的空格不计入结构。
+ * 支持字符串字面量（" 与 ' 包裹）、行注释 // 与 -- 及块注释，括号内的空格不计入结构。
+ * 注意：-- 注释必须先于字符串/括号判断——DAX 的减法运算不会出现两个连续 - 后直接
+ * 跟到行尾的情况（`a--b` 在 DAX 里也不是合法表达式），而 8 个内置示例的说明行
+ * （如 `-- IGNORE ( 度量表达式 )`）含括号与引号，若不整行跳过会被误缩进成多行代码。
  */
 window.formatDaxExample = function (src) {
   if (!src) return src;
@@ -7463,6 +7466,11 @@ window.formatDaxExample = function (src) {
   function ws() { var s = ''; for (var d = 0; d < depth; d++) s += IND; return s; }
   while (i < n) {
     var c = src[i], next = src[i + 1];
+    // 行注释 --（先于字符串/括号判断：示例说明行内常含括号与引号）
+    if (c === '-' && next === '-') {
+      var dash = i; while (dash < n && src[dash] !== '\n') { out += src[dash]; dash++; }
+      i = dash; lineStart = false; continue;
+    }
     if (c === '"' || c === "'") {
       var q = c, j = i + 1; out += q;
       while (j < n) {

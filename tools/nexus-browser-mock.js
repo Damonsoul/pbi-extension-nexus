@@ -67,12 +67,17 @@
         if (f.isNew) counts.new += 1;
       }
       const zhToEn = { '聚合函数': 'Aggregation', '日期和时间函数': 'Date and Time', '筛选器函数': 'Filter', '财务函数': 'Financial', 'INFO 函数': 'INFO', '信息函数': 'Information', '逻辑函数': 'Logical', '数学和三角函数': 'Math and Trig', '其他函数': 'Other', '父函数和子函数': 'Parent and Child', '关系函数': 'Relationship', '统计函数': 'Statistical', '表操作函数': 'Table Manipulation', '文本函数': 'Text', '时间智能函数': 'Time Intelligence' };
+      // 与 Rust 端契约一致：counts.groups 键保持中文分组名（前端按 categories[].key 取数），
+      // 英文模式下只本地化 functions[].group 与 categories[].name。
+      let functions = funcs.slice(0, limit);
+      let categories = data.meta || [];
       if (lang === 'en' || lang === 'en-US') {
-        const enGroups = {};
-        for (const [k, v] of Object.entries(counts.groups)) enGroups[zhToEn[k] || k] = v;
-        counts.groups = enGroups;
+        functions = functions.map(f => (f.group ? { ...f, group: zhToEn[f.group] || f.group } : f));
+        categories = categories.map(m => (m.name === m.key || m.key === '__new__')
+          ? { ...m, name: zhToEn[m.key] || (m.key === '__new__' ? 'New DAX functions' : m.key) }
+          : m);
       }
-      return { success: true, total: funcs.length, returned: Math.min(funcs.length, limit), truncated: funcs.length > limit, group, query: args.query || '', counts, functions: funcs.slice(0, limit), categories: data.meta || [] };
+      return { success: true, total: funcs.length, returned: Math.min(funcs.length, limit), truncated: funcs.length > limit, group, query: args.query || '', counts, functions, categories };
     }
     if (cmd === 'dax_categories') {
       const lang = String(args.lang || 'zh');

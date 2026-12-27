@@ -129,6 +129,17 @@ fn list_functions_impl(group: &str, query: &str, limit: usize, lang: &str) -> Va
 }
 
 /// Localized version of `list_functions` used by the reference page.
+///
+/// Language contract (must match `frontend/js/daxref.js`):
+/// - `functions[].group` is localized (English labels in `en` mode);
+/// - `categories[]` keeps the Chinese `key` (the frontend stores it in
+///   `data-cat` and echoes it back in the next request's `group`, where
+///   `list_functions_impl` maps English labels back to Chinese) and gets a
+///   localized display `name`;
+/// - `counts.groups` keys are the Chinese group names — the frontend looks
+///   badge counts up by `categories[].key`. They are NOT renamed to English
+///   here; renaming them made every badge show 0 and every category click
+///   return "No matching functions." in English mode.
 pub fn list_functions_localized(group: &str, query: &str, limit: usize, lang: &str) -> Value {
     let mut result = list_functions_impl(group, query, limit, lang);
     if lang != "en" && lang != "en-US" {
@@ -137,18 +148,6 @@ pub fn list_functions_localized(group: &str, query: &str, limit: usize, lang: &s
     if let Some(rows) = result.get_mut("functions").and_then(Value::as_array_mut) {
         for row in rows.iter_mut() {
             *row = localize_function(row, lang);
-        }
-    }
-    if let Some(groups) = result
-        .get_mut("counts")
-        .and_then(|v| v.get_mut("groups"))
-        .and_then(Value::as_object_mut)
-    {
-        let original: Vec<(String, Value)> =
-            groups.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-        groups.clear();
-        for (k, v) in original {
-            groups.insert(english_group(&k).to_string(), v);
         }
     }
     result["categories"] = get_categories_for_lang(lang);
@@ -833,6 +832,48 @@ mod tests {
         let funcs = out.get("functions").and_then(Value::as_array).unwrap();
         assert!(funcs.iter().all(|f| field(f, "group") == "Aggregation"));
         assert!(field(&funcs[0], "description").is_empty() || true);
+    }
+
+    /// EN-mode badge contract: `counts.groups` keys must stay the Chinese group
+    /// names so the frontend can look counts up by `categories[].key`.
+    /// Regression: renaming these keys to English made every category badge
+    /// show 0 and every category click return "No matching functions.".
+    #[test]
+    fn english_reference_counts_keys_match_category_keys() {
+        let out = list_functions_localized("", "", 10_000, "en");
+        let groups = out["counts"]["groups"]
+            .as_object()
+            .expect("counts.groups 应为对象");
+        assert!(!groups.is_empty(), "counts.groups 不应为空");
+        let cats = out["categories"].as_array().expect("categories 应为数组");
+        for c in cats {
+            let key = c.get("key").and_then(Value::as_str).unwrap_or("");
+            if key == "__new__" || key.is_empty() {
+                continue;
+            }
+            assert!(
+                groups.contains_key(key),
+                "categories[].key「{key}」必须能在 counts.groups 中找到（英文模式也不得改名）"
+            );
+        }
+        // All + every group counts must still add up to the total.
+        let sum: u64 = groups.values().filter_map(|v| v.as_u64()).sum();
+        assert_eq!(sum, out["counts"]["all"].as_u64().unwrap_or(0));
+    }
+
+    /// EN mode: searching with an English group label must work end to end
+    /// (frontend echoes the clicked category's key back as `group`).
+    #[test]
+    fn english_reference_search_english_group_label_matches() {
+        let zh = list_functions("聚合函数", "", 10_000);
+        let en = list_functions_localized("Aggregation", "", 10_000, "en");
+        assert_eq!(
+            zh["total"].as_u64().unwrap_or(0),
+            en["total"].as_u64().unwrap_or(0),
+            "英文分组标签 Aggregation 应与中文「聚合函数」命中同样的函数数"
+        );
+        let funcs = en["functions"].as_array().unwrap();
+        assert!(funcs.iter().all(|f| field(f, "group") == "Aggregation"));
     }
 
     #[test]
