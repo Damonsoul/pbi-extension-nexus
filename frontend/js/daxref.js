@@ -30,8 +30,18 @@
   function groupCount(key) {
     if (key === '__new__') return counts ? counts.new : lib.filter(f => f.isNew).length;
     if (counts && counts.groups) return counts.groups[key] || 0;
-    return lib.filter(f => f.group === key).length;
+    // Fallback: backend sends localized group names on functions; count those.
+    return lib.filter(f => f.group === key || EN_GROUP[key] === f.group).length;
   }
+  // English labels for the Chinese group keys (mirror of the backend map).
+  const EN_GROUP = {
+    '聚合函数': 'Aggregation', '日期和时间函数': 'Date and Time', '筛选器函数': 'Filter',
+    '财务函数': 'Financial', 'INFO 函数': 'INFO', '信息函数': 'Information',
+    '逻辑函数': 'Logical', '数学和三角函数': 'Math and Trig', '其他函数': 'Other',
+    '父函数和子函数': 'Parent and Child', '关系函数': 'Relationship',
+    '统计函数': 'Statistical', '表操作函数': 'Table Manipulation',
+    '文本函数': 'Text', '时间智能函数': 'Time Intelligence',
+  };
 
   function catItem(key, name, count, active) {
     const badge = active
@@ -119,7 +129,13 @@
     const q = (state.search || '').trim().toLowerCase();
     let list = lib;
     if (state.group !== '__all__') {
-      list = state.group === '__new__' ? list.filter(f => f.isNew) : list.filter(f => f.group === state.group);
+      // state.group is the category key (Chinese group name or __new__).
+      // In English mode backend-localized functions carry English group names,
+      // so match either the key or its English label; the backend already
+      // pre-filtered this group, this only re-filters the client copy.
+      list = state.group === '__new__'
+        ? list.filter(f => f.isNew)
+        : list.filter(f => f.group === state.group || f.group === EN_GROUP[state.group]);
     }
     if (q) {
       list = list.filter(function (f) {

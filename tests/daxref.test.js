@@ -87,6 +87,61 @@ test('归一化：不暴露 docs 字段（旧版不展示）', () => {
   assert.strictEqual(f.docs, undefined, 'docs 不应进入渲染对象');
 });
 
+/* ------------------------------ 示例美化（formatDaxExample） ------------------------------ */
+
+function loadExampleFormatter() {
+  const window = {};
+  const sandbox = { window, globalThis: window, console };
+  vm.createContext(sandbox);
+  vm.runInContext(
+    fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'dax_functions.js'), 'utf8'),
+    sandbox
+  );
+  return window.formatDaxExample;
+}
+
+test('美化：-- 行注释保持整行原样（内置 8 个示例的说明行含括号/引号）', () => {
+  const fmt = loadExampleFormatter();
+  const out = fmt('-- IGNORE ( 度量表达式 )\nEVALUATE\n    ROW ( "说明", "x" )');
+  assert.match(out, /^-- IGNORE \( 度量表达式 \)\n/, '-- 注释行必须原样保留在首行');
+  assert.ok(!/-- IGNORE \(\n/.test(out), '注释行不得被拆成多行代码');
+});
+
+test('美化：SQRTPI 说明行中的 (π × 数值) 不被缩进重排', () => {
+  const fmt = loadExampleFormatter();
+  const out = fmt('-- 计算 (π × 数值) 的平方根\nEVALUATE ROW ( "值", SQRTPI ( 2 ) )');
+  assert.match(out, /^-- 计算 \(π × 数值\) 的平方根\n/, '说明行含括号必须原样保留');
+});
+
+test('美化：真实 DAX 代码仍按括号层级缩进（不因注释支持而退化）', () => {
+  const fmt = loadExampleFormatter();
+  const out = fmt('EVALUATE ROW ( "a", SUM ( Sales[Amount] ) )');
+  // 括号展开后 ROW( 内应有换行缩进
+  assert.match(out, /ROW \(\n/, '代码部分仍需按括号展开');
+  assert.match(out, /SUM \(\n/, '嵌套括号仍需展开');
+});
+
+test('美化：全部内置示例经美化后不再包含被误展开的 -- 注释行', () => {
+  const fmt = loadExampleFormatter();
+  const lib = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets', 'dax_functions.json'), 'utf8'));
+  let checked = 0;
+  for (const f of lib.functions) {
+    const exs = f.examples && f.examples.length ? f.examples : (f.example ? [{ code: f.example }] : []);
+    for (const ex of exs) {
+      if (!ex.code || !ex.code.includes('--')) continue;
+      checked++;
+      const out = fmt(ex.code);
+      for (const line of ex.code.split('\n')) {
+        const t = line.trim();
+        if (t.startsWith('--')) {
+          assert.ok(out.includes(t), f.name + ' 的注释行被改写: ' + JSON.stringify(t));
+        }
+      }
+    }
+  }
+  assert.ok(checked > 300, '应检查 300+ 个含 -- 注释的真实示例，实际 ' + checked);
+});
+
 /* ------------------------------ 试一试条件 ------------------------------ */
 
 test('试一试：含 EVALUATE 时显示', () => {
@@ -333,6 +388,124 @@ test('jsdom：后端报错时显示错误文案而不是白屏', async () => {
   await new Promise((r) => setTimeout(r, 60));
   const text = w.document.querySelector('#daxRefResults').textContent || '';
   assert.match(text, /backend down|daxref/i, '应显示错误提示，实际: ' + text);
+});
+
+/* ------------------------------ 英文模式（后端本地化契约） ------------------------------ */
+
+/**
+ * 忠实模拟修复后的 Rust list_functions_localized（en 模式）：
+ * - functions[].group / description / example 本地化为英文；
+ * - categories[].key 保持中文分组名（前端 data-cat 与徽标计数取数键），
+ *   name 本地化为英文显示名；
+ * - counts.groups 键保持中文分组名。
+ */
+function enBackend(args = {}) {
+  const lib = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'assets', 'dax_functions.json'), 'utf8'));
+  const funcs = lib.functions || [];
+  const zhToEn = {
+    '聚合函数': 'Aggregation', '日期和时间函数': 'Date and Time', '筛选器函数': 'Filter',
+    '财务函数': 'Financial', 'INFO 函数': 'INFO', '信息函数': 'Information',
+    '逻辑函数': 'Logical', '数学和三角函数': 'Math and Trig', '其他函数': 'Other',
+    '父函数和子函数': 'Parent and Child', '关系函数': 'Relationship',
+    '统计函数': 'Statistical', '表操作函数': 'Table Manipulation',
+    '文本函数': 'Text', '时间智能函数': 'Time Intelligence',
+  };
+  const enToZh = Object.fromEntries(Object.entries(zhToEn).map(([k, v]) => [v, k]));
+  const groups = {};
+  funcs.forEach((f) => { if (f.group) groups[f.group] = (groups[f.group] || 0) + 1; });
+  let g = String(args.group || '').trim();
+  if (enToZh[g]) g = enToZh[g];
+  if (g === 'New DAX functions') g = '__new__';
+  const q = String(args.query || '').trim().toLowerCase();
+  let list = funcs;
+  if (g && g !== '__all__') {
+    list = g === '__new__' ? list.filter((f) => f.isNew) : list.filter((f) => f.group === g);
+  }
+  if (q) {
+    list = list.filter(
+      (f) =>
+        String(f.name || '').toLowerCase().includes(q) ||
+        String(f.description || '').toLowerCase().includes(q)
+    );
+  }
+  return {
+    success: true,
+    total: list.length,
+    returned: list.length,
+    truncated: false,
+    counts: { all: funcs.length, new: funcs.filter((f) => f.isNew).length, groups },
+    functions: list.map((f) => (f.group ? { ...f, group: zhToEn[f.group] || f.group } : f)),
+    categories: lib.meta.map((m) => (m.name === m.key || m.key === '__new__')
+      ? { ...m, name: zhToEn[m.key] || (m.key === '__new__' ? 'New DAX functions' : m.key) }
+      : m),
+  };
+}
+
+function enLocalizedInvoke() {
+  return async (cmd, args = {}) => {
+    if (cmd !== 'dax_list_functions') return { success: true };
+    return enBackend(args);
+  };
+}
+
+test('jsdom EN：分类徽标计数非 0（counts.groups 键保持中文，按 categories[].key 取数）', async () => {
+  const { w, mod } = mountWithLibrary(enLocalizedInvoke());
+  // 英文语言环境：legacy 模块读 I18n.t，取 key；不影响计数逻辑
+  await mod.load();
+  await new Promise((r) => setTimeout(r, 60));
+  const badges = [...w.document.querySelectorAll('#daxRefCats .daxref-cat-count')].map((e) => Number(e.textContent));
+  const cats = [...w.document.querySelectorAll('#daxRefCats [data-cat]')];
+  const zeroCats = cats.filter((el, i) => el.getAttribute('data-cat') !== '__all__' && badges[i] === 0);
+  assert.strictEqual(zeroCats.length, 0, '英文模式下分组徽标不得全为 0，实际: ' +
+    cats.map((el, i) => el.getAttribute('data-cat') + '=' + badges[i]).join(', '));
+});
+
+test('jsdom EN：点英文标签分类后显示该组英文函数（不再 No matching functions.）', async () => {
+  // 当前页模块（frontend/js/daxref.js）会传 lang=en；用与修复后 Rust 一致的 mock。
+  const { JSDOM } = require('jsdom');
+  const dom = new JSDOM(
+    '<!doctype html><body>' +
+      '<input id="daxref-search"><button id="daxref-clear"></button>' +
+      '<span id="daxref-count"></span><div id="daxref-cats"></div><div id="daxref-list"></div>' +
+      '</body>',
+    { url: 'http://localhost' }
+  );
+  const w = dom.window;
+  w.I18n = { lang: 'en', getLang: () => 'en' };
+  w.nexusT = (t) => t;
+  w.appBridge = { api: { dax_list_functions: (args) => enBackend(args) } };
+  const src = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'js', 'daxref.js'), 'utf8');
+  const sandbox = { window: w, globalThis: w, document: w.document, console, Date, Number, String, Array, Object, JSON, Promise, setTimeout, clearTimeout };
+  vm.createContext(sandbox);
+  vm.runInContext(src, sandbox);
+  await new Promise((r) => setTimeout(r, 80));
+  const agg = [...w.document.querySelector('#daxref-cats').children].find((b) =>
+    b.textContent.includes('Aggregation'));
+  assert.ok(agg, '应有英文 Aggregation 分类');
+  agg.dispatchEvent(new w.Event('click'));
+  await new Promise((r) => setTimeout(r, 120));
+  const cards = w.document.querySelectorAll('#daxref-list .card').length;
+  assert.ok(cards > 0, '点击 Aggregation 后应显示函数卡片，实际 0（No matching functions.）');
+  const badgeGroups = [...w.document.querySelectorAll('#daxref-list .badge.bg-info')].map((e) => e.textContent);
+  assert.ok(badgeGroups.length > 0 && badgeGroups.every((g) => g === 'Aggregation'),
+    '卡片分组徽标应为 Aggregation，实际: ' + badgeGroups.join(','));
+});
+
+test('jsdom EN：counts.groups 键与 categories[].key 对齐（前端可按 key 取到计数）', async () => {
+  // 直接用当前页 JS 的渲染结果验证：data-cat 键在 innerHTML 中都有对应非 0 徽标
+  const { w, mod } = mountWithLibrary(enLocalizedInvoke());
+  await mod.load();
+  await new Promise((r) => setTimeout(r, 60));
+  const html = w.document.querySelector('#daxRefCats').innerHTML;
+  // 每个非 __all__ 的 data-cat 后跟的徽标数字 > 0（排除 __new__ 可能为 0 的合法情形）
+  const re = /data-cat="([^"]+)"[^]*?daxref-cat-count">(\d+)</g;
+  let m, checked = 0;
+  while ((m = re.exec(html)) !== null) {
+    if (m[1] === '__all__') continue;
+    checked++;
+    if (m[1] !== '__new__') assert.notStrictEqual(Number(m[2]), 0, 'data-cat=' + m[1] + ' 徽标为 0');
+  }
+  assert.ok(checked >= 10, '应至少校验 10 个分类，实际 ' + checked);
 });
 
 /* ------------------------------ 当前页面标签本地化 ------------------------------ */
