@@ -83,6 +83,9 @@ fn parse_relationship_endpoints(txt: &str) -> Option<((String, String), (String,
 }
 static RE_HIER_LEVEL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^Level\s+(\d+)\s*[:=]\s*(.*)$").unwrap());
+/// 官方 TMDL 层级级别声明：`level 名称`（名称可带引号，不含 `:`/`=`）。
+static RE_HIER_LEVEL_NAME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^level\s+([^:=]+)$").unwrap());
 static RE_HIER_COLUMN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^(?:column|level)\s*[:=]\s*(.+)$").unwrap());
 
@@ -157,6 +160,80 @@ fn prop(text: &str) -> Option<(String, String)> {
             unquote(c.get(2).unwrap().as_str()),
         )
     })
+}
+
+/// TMDL 中值为 true 的布尔属性只写属性名（如 `isHidden`、`isKey`、`isNameInferred`），
+/// 这里识别这种无值标记行并返回小写属性名；表达式里的 DAX 关键字（RETURN 等）由调用方
+/// 只按白名单属性名取用，不会被误当成属性。
+fn bare_ident(text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let mut chars = t.chars();
+    let first = chars.next().unwrap();
+    if !(first.is_ascii_alphabetic() || first == '_')
+        || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return None;
+    }
+    Some(t.to_ascii_lowercase())
+}
+
+/// 对象块内紧跟声明的多行表达式行：官方 TMDL 规定多行表达式比属性再深一级缩进，
+/// 且位于属性之前。属性、注解与裸布尔标记都在属性缩进层，不会被混入表达式。
+fn leading_expression_lines(sub: &[(usize, String)], object_indent: usize) -> Vec<String> {
+    let prop_indent = object_indent + 4;
+    let mut out = Vec::new();
+    for (ind, text) in sub {
+        if *ind <= prop_indent {
+            break;
+        }
+        out.push(text.clone());
+    }
+    out
+}
+
+/// 合并内联表达式（`measure X = ...`）与其后更深缩进的多行表达式（含 ``` 围栏写法）。
+fn combine_expression(
+    inline: Option<String>,
+    sub: &[(usize, String)],
+    object_indent: usize,
+) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(e) = inline {
+        let t = e.trim();
+        if !t.is_empty() {
+            parts.push(t.to_string());
+        }
+    }
+    parts.extend(leading_expression_lines(sub, object_indent));
+    parts.join("\n").trim().to_string()
+}
+
+/// 对象块的属性行：只取属性缩进层（对象 +1 级）上的 `key: value` 与裸布尔标记，
+/// 并只保留 `keys` 白名单中的属性。
+fn collect_block_props(
+    sub: &[(usize, String)],
+    object_indent: usize,
+    keys: &[&str],
+    props: &mut Map<String, Value>,
+) {
+    let prop_indent = object_indent + 4;
+    for (ind, text) in sub {
+        if *ind > prop_indent {
+            continue;
+        }
+        if let Some((k, v)) = prop(text) {
+            if keys.contains(&k.as_str()) {
+                props.insert(k, Value::String(v));
+            }
+        } else if let Some(k) = bare_ident(text) {
+            if keys.contains(&k.as_str()) {
+                props.insert(k, Value::String("true".to_string()));
+            }
+        }
+    }
 }
 
 fn collect_subtree(
@@ -277,11 +354,33 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                 let (n, inline, props) = parse_header("table", stripped);
                 current_table = Some(n.clone());
                 table_indent = ind;
-                let hidden = props
+                let mut hidden = props
                     .get("ishidden")
                     .and_then(|v| v.as_str())
                     .map(truthy)
                     .unwrap_or(false);
+                // 表级属性与子对象（column/measure/...）同缩进一级，只读首个属性/子对象前的属性行。
+                let mut j = i + 1;
+                while j < lines.len() {
+                    let t2 = lines[j].trim();
+                    if t2.is_empty() {
+                        j += 1;
+                        continue;
+                    }
+                    if indent_of(&lines[j]) as isize != ind + 4 || in_re.is_match(t2) {
+                        break;
+                    }
+                    if let Some((k, v)) = prop(t2) {
+                        if k == "ishidden" {
+                            hidden = truthy(&v);
+                        }
+                    } else if let Some(k) = bare_ident(t2) {
+                        if k == "ishidden" {
+                            hidden = true;
+                        }
+                    }
+                    j += 1;
+                }
                 let mut tbl = json!({"name": n, "isHidden": hidden, "source": ""});
                 if let Some(expr) = inline {
                     tbl["source"] = Value::String(expr);
@@ -334,33 +433,14 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                 if low.starts_with("measure") {
                     let (n, inline, mut props) = parse_header("measure", stripped);
                     let (sub, end) = collect_subtree(&lines, i, object_indent);
-                    for (_, text) in &sub {
-                        if let Some((k, v)) = prop(text) {
-                            if measure_props.contains(&k.as_str()) {
-                                props.insert(k, Value::String(v));
-                            }
+                    collect_block_props(&sub, object_indent, &measure_props, &mut props);
+                    let mut expr = combine_expression(inline, &sub, object_indent);
+                    if expr.is_empty() {
+                        let block = extract_value_block(&sub, "expression", object_indent + 4);
+                        if !block.is_empty() {
+                            expr = block;
                         }
                     }
-                    let expr = if let Some(e) = inline {
-                        e
-                    } else {
-                        let block = extract_value_block(&sub, "expression", object_indent + 1);
-                        if block.is_empty() {
-                            sub.iter()
-                                .filter(|(_, s)| {
-                                    prop(s)
-                                        .map(|(k, _)| !measure_props.contains(&k.as_str()))
-                                        .unwrap_or(true)
-                                })
-                                .map(|(_, s)| s.clone())
-                                .collect::<Vec<_>>()
-                                .join("\n")
-                                .trim()
-                                .to_string()
-                        } else {
-                            block
-                        }
-                    };
                     let get = |k: &str| {
                         props
                             .get(k)
@@ -384,20 +464,14 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                     i = end;
                     continue;
                 } else if low.starts_with("column") {
-                    let (n, _inline, mut props) = parse_header("column", stripped);
+                    let (n, inline, mut props) = parse_header("column", stripped);
                     let (sub, end) = collect_subtree(&lines, i, object_indent);
-                    let mut expr_parts = Vec::new();
-                    for (_, text) in &sub {
-                        if let Some((k, v)) = prop(text) {
-                            if column_props.contains(&k.as_str()) {
-                                if k == "expression" {
-                                    expr_parts.push(v);
-                                } else {
-                                    props.insert(k, Value::String(v));
-                                }
-                            }
-                        } else if !text.is_empty() {
-                            expr_parts.push(text.clone());
+                    collect_block_props(&sub, object_indent, &column_props, &mut props);
+                    let mut expr = combine_expression(inline, &sub, object_indent);
+                    if expr.is_empty() {
+                        let block = extract_value_block(&sub, "expression", object_indent + 4);
+                        if !block.is_empty() {
+                            expr = block;
                         }
                     }
                     let get = |k: &str| {
@@ -418,7 +492,7 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                         "formatString": get("formatstring"),
                         "summarizeBy": get("summarizeby"),
                         "sourceColumn": get("sourcecolumn"),
-                        "expression": expr_parts.join("\n").trim(),
+                        "expression": expr,
                         "displayFolder": get("displayfolder"), "file": "",
                     }));
                     i = end;
@@ -427,11 +501,24 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                     let (n, _, _) = parse_header("hierarchy", stripped);
                     let (sub, end) = collect_subtree(&lines, i, object_indent);
                     let lvl_re = &*RE_HIER_LEVEL;
+                    let lvl_named_re = &*RE_HIER_LEVEL_NAME;
                     let col_re = &*RE_HIER_COLUMN;
                     let mut levels: Vec<Value> = Vec::new();
                     for (_, text) in &sub {
                         if let Some(c) = lvl_re.captures(text) {
-                            levels.push(json!({"ordinal": c.get(1).unwrap().as_str().parse::<i64>().unwrap_or(0), "column": unquote(c.get(2).unwrap().as_str())}));
+                            // 旧式 `Level 1: 列名`
+                            levels.push(json!({
+                                "ordinal": c.get(1).unwrap().as_str().parse::<i64>().unwrap_or(0),
+                                "name": "",
+                                "column": unquote(c.get(2).unwrap().as_str()),
+                            }));
+                        } else if let Some(c) = lvl_named_re.captures(text) {
+                            // 官方 TMDL：`level 名称` 声明，其下 `column: 列名`
+                            levels.push(json!({
+                                "ordinal": levels.len() + 1,
+                                "name": unquote(c.get(1).unwrap().as_str()),
+                                "column": "",
+                            }));
                         } else if let Some(c) = col_re.captures(text) {
                             let col = unquote(c.get(1).unwrap().as_str());
                             if let Some(last) = levels.last_mut() {
@@ -439,7 +526,9 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                                     last["column"] = Value::String(col);
                                 }
                             } else {
-                                levels.push(json!({"ordinal": levels.len() + 1, "column": col}));
+                                levels.push(
+                                    json!({"ordinal": levels.len() + 1, "name": "", "column": col}),
+                                );
                             }
                         }
                     }
@@ -1058,39 +1147,19 @@ fn measure_parts(
         "lineagetag",
         "detailrows",
     ];
-    for (_, text) in &sub {
-        if let Some((k, v)) = prop(text) {
-            if keys.contains(&k.as_str()) {
-                props.insert(k, Value::String(v));
-            }
-        }
-    }
+    collect_block_props(&sub, object_indent, &keys, &mut props);
     // 官方 TMDL 把描述写成对象声明上方的 `///` 行，优先于旧式 description 属性。
     let desc = description_before(lines, start);
     if !desc.is_empty() {
         props.insert("description".into(), Value::String(desc));
     }
-    let expr = match inline {
-        Some(e) if !e.trim().is_empty() => e,
-        _ => {
-            let block = extract_value_block(&sub, "expression", object_indent + 1);
-            if block.is_empty() {
-                sub.iter()
-                    .filter(|(_, s)| {
-                        prop(s)
-                            .map(|(k, _)| !keys.contains(&k.as_str()))
-                            .unwrap_or(true)
-                    })
-                    .map(|(_, s)| s.clone())
-                    .collect::<Vec<_>>()
-                    .join("\n")
-                    .trim()
-                    .to_string()
-            } else {
-                block
-            }
+    let mut expr = combine_expression(inline, &sub, object_indent);
+    if expr.is_empty() {
+        let block = extract_value_block(&sub, "expression", object_indent + 4);
+        if !block.is_empty() {
+            expr = block;
         }
-    };
+    }
     (name, expr, props)
 }
 
@@ -1889,6 +1958,7 @@ fn visual_field_ref(field: &Value) -> Option<Value> {
             .unwrap_or("");
         let hname = h
             .pointer("/Expression/Hierarchy/Property")
+            .or_else(|| h.pointer("/Expression/Hierarchy/Hierarchy"))
             .and_then(|v| v.as_str())
             .unwrap_or("");
         let level = h.get("Level").and_then(|v| v.as_str()).unwrap_or("");
@@ -2604,6 +2674,165 @@ mod tests {
         assert_eq!(b["bindings"][0]["role"], "Values");
         assert_eq!(b["bindings"][0]["fields"][0]["ref"], "Sales[Region]");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn parse_tmdl_multiline_expression_and_flags() {
+        let root = std::env::temp_dir().join(format!(
+            "nexus-pbip-tmdl-flags-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let def = root.join("Demo.SemanticModel").join("definition");
+        let tables = def.join("tables");
+        fs::create_dir_all(&tables).unwrap();
+        let content = [
+            "table 'Sales'",
+            "\tmeasure 'Total Sales' =",
+            "\t\t\tVAR x = SUM(Sales[Amount])",
+            "\t\t\tRETURN x",
+            "\t\tformatString: #,0",
+            "\t\tisHidden",
+            "",
+            "\tmeasure Fenced = ```",
+            "\t\t\tVAR a = 1",
+            "\t\t\tRETURN a",
+            "\t\t\t```",
+            "\t\tdisplayFolder: F",
+            "",
+            "\tcolumn Amount",
+            "\t\tdataType: Double",
+            "\t\tisHidden",
+            "\t\tisNameInferred",
+            "\t\tsourceColumn: Amount",
+            "\t\tannotation SummarizationSetBy = Automatic",
+            "",
+            "\tcolumn 'Calc Col' =",
+            "\t\t\t[Amount] * 2",
+            "\t\tdataType: Double",
+            "",
+            "\tcolumn Label",
+            "\t\trelatedColumnDetails",
+            "\t\t\tgroupByColumn: Amount",
+            "\t\tannotation SummarizationSetBy = Automatic",
+        ]
+        .join("\n");
+        let file = tables.join("Sales.tmdl");
+        fs::write(&file, &content).unwrap();
+        let v = parse_tmdl_file(&file);
+        let ms = v["measures"].as_array().unwrap();
+        assert_eq!(ms.len(), 2);
+        assert_eq!(ms[0]["name"], "Total Sales");
+        assert_eq!(ms[0]["expression"], "VAR x = SUM(Sales[Amount])\nRETURN x");
+        assert_eq!(ms[0]["formatString"], "#,0");
+        assert_eq!(ms[0]["isHidden"], true);
+        assert_eq!(ms[1]["name"], "Fenced");
+        let fenced = ms[1]["expression"].as_str().unwrap();
+        assert!(
+            fenced.starts_with("```") && fenced.ends_with("```"),
+            "{fenced:?}"
+        );
+        assert!(fenced.contains("VAR a = 1"), "{fenced:?}");
+        assert!(!fenced.contains("displayFolder"), "{fenced:?}");
+        assert_eq!(ms[1]["displayFolder"], "F");
+        let cols = v["columns"].as_array().unwrap();
+        assert_eq!(cols.len(), 3);
+        assert_eq!(cols[0]["name"], "Amount");
+        assert_eq!(cols[0]["expression"], "");
+        assert_eq!(cols[0]["isHidden"], true);
+        assert_eq!(cols[1]["name"], "Calc Col");
+        assert_eq!(cols[1]["expression"], "[Amount] * 2");
+        assert_eq!(cols[2]["name"], "Label");
+        assert_eq!(cols[2]["expression"], "");
+
+        let p = root.to_str().unwrap();
+        let m = get_measure(p, "Sales", "Total Sales");
+        assert_eq!(m["success"], true, "unexpected: {m}");
+        assert_eq!(m["expression"], "VAR x = SUM(Sales[Amount])\nRETURN x");
+        assert_eq!(m["isHidden"], true);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn parse_tmdl_hierarchy_levels_and_table_flag() {
+        let dir =
+            std::env::temp_dir().join(format!("nexus-pbip-hier-{}", uuid::Uuid::new_v4().simple()));
+        fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("Dim.tmdl");
+        let content = [
+            "table 'DateAutoTemplate'",
+            "\tisHidden",
+            "\tlineageTag: t1",
+            "",
+            "\tcolumn Date",
+            "\t\tisHidden",
+            "\t\tdataType: dateTime",
+            "",
+            "\thierarchy Calendar",
+            "\t\tlineageTag: h1",
+            "",
+            "\t\tlevel Year",
+            "\t\t\tlineageTag: l1",
+            "\t\t\tcolumn: Year",
+            "",
+            "\t\tlevel Month",
+            "\t\t\tlineageTag: l2",
+            "\t\t\tcolumn: 'Year Month'",
+            "",
+            "\t\tlevel 'Date Level'",
+            "\t\t\tcolumn: Date",
+            "",
+            "\thierarchy Legacy",
+            "\t\tLevel 1: A",
+            "\t\tLevel 2: B",
+        ]
+        .join("\n");
+        fs::write(&p, content).unwrap();
+        let v = parse_tmdl_file(&p);
+        assert_eq!(v["tables_full"][0]["isHidden"], true);
+        assert_eq!(v["columns"][0]["isHidden"], true);
+        let hs = v["hierarchies"].as_array().unwrap();
+        assert_eq!(hs.len(), 2);
+        let levels = hs[0]["levels"].as_array().unwrap();
+        assert_eq!(levels.len(), 3);
+        assert_eq!(levels[0]["ordinal"], 1);
+        assert_eq!(levels[0]["name"], "Year");
+        assert_eq!(levels[0]["column"], "Year");
+        assert_eq!(levels[1]["ordinal"], 2);
+        assert_eq!(levels[1]["name"], "Month");
+        assert_eq!(levels[1]["column"], "Year Month");
+        assert_eq!(levels[2]["name"], "Date Level");
+        assert_eq!(levels[2]["column"], "Date");
+        let legacy = hs[1]["levels"].as_array().unwrap();
+        assert_eq!(legacy.len(), 2);
+        assert_eq!(legacy[0]["ordinal"], 1);
+        assert_eq!(legacy[0]["column"], "A");
+        assert_eq!(legacy[1]["ordinal"], 2);
+        assert_eq!(legacy[1]["column"], "B");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn visual_field_ref_reads_hierarchy_level() {
+        let field = json!({
+            "HierarchyLevel": {
+                "Expression": {
+                    "Hierarchy": {
+                        "Expression": {"SourceRef": {"Entity": "DimCalendar"}},
+                        "Hierarchy": "Calendar"
+                    }
+                },
+                "Level": "Month"
+            }
+        });
+        let r = visual_field_ref(&field).expect("应识别层级级别字段");
+        assert_eq!(r["kind"], "hierarchyLevel");
+        assert_eq!(r["table"], "DimCalendar");
+        assert_eq!(r["name"], "Calendar");
+        assert_eq!(r["level"], "Month");
+        assert_eq!(r["ref"], "DimCalendar[Calendar].[Month]");
+        // 兼容旧写法 Property
+        let old = json!({"HierarchyLevel": {"Expression": {"Hierarchy": {"Expression": {"SourceRef": {"Entity": "D"}}, "Property": "H"}}, "Level": "L"}});
+        assert_eq!(visual_field_ref(&old).unwrap()["name"], "H");
     }
 
     #[test]
