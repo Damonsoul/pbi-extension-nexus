@@ -52,6 +52,8 @@ pub fn defaults() -> Config {
     m.insert("volcengine_api_key".into(), json!(""));
     m.insert("extra_body_options".into(), json!({}));
     m.insert("pbip_path".into(), json!(""));
+    // PBIP 离线项目属于实验性功能，默认关闭；开启后才能配置 pbip_path 与使用 PBIP 工具。
+    m.insert("pbip_experimental".into(), json!(false));
     // MCP 写操作 token：首次打开 MCP 设置时生成，写入客户端配置的 NEXUS_MCP_TOKEN。
     m.insert("mcp_token".into(), json!(""));
     m.insert("http_timeout".into(), json!(600));
@@ -84,6 +86,36 @@ pub fn get_i64(cfg: &Config, key: &str, fallback: i64) -> i64 {
 
 pub fn get_f64(cfg: &Config, key: &str, fallback: f64) -> f64 {
     cfg.get(key).and_then(|v| v.as_f64()).unwrap_or(fallback)
+}
+
+/// PBIP 离线项目实验性功能开关（默认关闭）。
+pub fn pbip_experimental_enabled(cfg: &Config) -> bool {
+    get_bool(cfg, "pbip_experimental")
+}
+
+/// 合并一批配置写入并执行 PBIP 实验性开关约束：
+/// - 开关关闭时拒绝写入非空 pbip_path；
+/// - 关闭开关时清空 pbip_path。
+pub fn merge_config_values(cfg: &mut Config, values: &Map<String, Value>) -> Result<(), String> {
+    let effective_pbip = values
+        .get("pbip_experimental")
+        .and_then(|v| v.as_bool())
+        .unwrap_or_else(|| pbip_experimental_enabled(cfg));
+    if let Some(v) = values.get("pbip_path") {
+        let non_empty = v.as_str().map(|s| !s.trim().is_empty()).unwrap_or(false);
+        if non_empty && !effective_pbip {
+            return Err(
+                "PBIP 属于实验性功能，请先在设置中开启 PBIP 实验性功能后再配置项目目录。".into(),
+            );
+        }
+    }
+    for (k, v) in values {
+        cfg.insert(k.clone(), v.clone());
+    }
+    if values.get("pbip_experimental").and_then(|v| v.as_bool()) == Some(false) {
+        cfg.insert("pbip_path".into(), json!(""));
+    }
+    Ok(())
 }
 
 /// 加载配置：默认值补全 + 老用户兼容回填 + 需要时写回。
@@ -201,6 +233,7 @@ mod tests {
             "volcengine_api_key",
             "extra_body_options",
             "pbip_path",
+            "pbip_experimental",
             "http_timeout",
             "http_max_retries",
             "auto_compact",
@@ -254,5 +287,56 @@ mod tests {
         let text = serde_json::to_string(&cfg).unwrap();
         let back: Config = serde_json::from_str(&text).unwrap();
         assert_eq!(back.get("my_custom_key"), Some(&json!(42)));
+    }
+
+    #[test]
+    fn pbip_experimental_defaults_off() {
+        let cfg = defaults();
+        assert_eq!(cfg.get("pbip_experimental"), Some(&json!(false)));
+        assert!(!pbip_experimental_enabled(&cfg));
+        assert!(!pbip_experimental_enabled(&Config::new()));
+    }
+
+    #[test]
+    fn merge_rejects_pbip_path_until_experimental_enabled() {
+        let mut cfg = defaults();
+        let err = merge_config_values(
+            &mut cfg,
+            &json!({"pbip_path": "D:/Project/demo"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        );
+        assert!(err.is_err());
+        assert_eq!(get_str(&cfg, "pbip_path"), "");
+
+        merge_config_values(
+            &mut cfg,
+            &json!({"pbip_experimental": true})
+                .as_object()
+                .unwrap()
+                .clone(),
+        )
+        .unwrap();
+        merge_config_values(
+            &mut cfg,
+            &json!({"pbip_path": "D:/Project/demo"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        )
+        .unwrap();
+        assert_eq!(get_str(&cfg, "pbip_path"), "D:/Project/demo");
+
+        // 关闭开关时同时清空已配置的 PBIP 路径。
+        merge_config_values(
+            &mut cfg,
+            &json!({"pbip_experimental": false})
+                .as_object()
+                .unwrap()
+                .clone(),
+        )
+        .unwrap();
+        assert_eq!(get_str(&cfg, "pbip_path"), "");
     }
 }

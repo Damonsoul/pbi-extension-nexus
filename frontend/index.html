@@ -417,12 +417,12 @@
                 </div>
                 <button class="btn btn-primary btn-sm w-100" onclick="connectPBI()" id="btn-conn" data-page-node-id="qx3GXJSFLfdf0AMBY8jBzO">Connect</button>
 
-                <!-- PBIP project path -->
-                <div class="mt-2 pt-2 border-top" data-page-node-id="LA7V47KAfYNip7J7hjED91">
+                <!-- PBIP project path（实验性功能开启后才显示） -->
+                <div class="mt-2 pt-2 border-top d-none" id="pbip-inline-block" data-page-node-id="LA7V47KAfYNip7J7hjED91">
                     <label class="form-label small text-muted mb-1" data-page-node-id="damplELZtKU2XnpzjqjuvZ">PBIP project folder</label>
                     <div class="input-group input-group-sm" data-page-node-id="7YuGGu6v8kHMnETKKX7DFG">
                         <input type="text" class="form-control" id="cfg-pbip-path-inline"
-                            placeholder="Select the folder containing .SemanticModel" readonly data-page-node-id="X8VCvTaXzYQPHoeOJx9tNd">
+                            placeholder="Select the folder containing .SemanticModel" readonly disabled data-page-node-id="X8VCvTaXzYQPHoeOJx9tNd">
                         <button class="btn btn-outline-secondary" onclick="browsePbipPathInline()"
                             title="Choose folder" aria-label="Choose PBIP folder" data-page-node-id="s7etCHft7l3nJCjAkEyLH6"><i class="bi bi-folder" data-page-node-id="CzVqQamC9Xpk5fJ8HNeefW"></i></button>
                         <button class="btn btn-outline-danger" onclick="clearPbipPathInline()"
@@ -2214,6 +2214,24 @@
 
                         <div class="settings-pane pe-2">
                             <div class="settings-section">
+<div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-flask"></i></span><div><h6 data-i18n="Experimental: PBIP offline project">Experimental: PBIP offline project</h6><p data-i18n="Read and write Power BI Project (PBIP) files on disk with AI tools. Experimental and off by default.">Read and write Power BI Project (PBIP) files on disk with AI tools. Experimental and off by default.</p></div></div>
+                            <div class="mb-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" role="switch" id="cfg-pbip-experimental"
+                                        onchange="nexusTogglePbipExperimental(this)">
+                                    <label class="form-check-label" for="cfg-pbip-experimental" data-i18n="Enable PBIP experimental features">Enable PBIP experimental features</label>
+                                </div>
+                                <div class="alert alert-danger small mt-2 mb-0" role="alert">
+                                    <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                    <strong data-i18n="Experimental feature — may damage files.">Experimental feature — may damage files.</strong>
+                                    <span data-i18n="It may corrupt or overwrite your PBIP project files. Back up your files before enabling and before every use.">It may corrupt or overwrite your PBIP project files. Back up your files before enabling and before every use.</span>
+                                </div>
+                            </div>
+                            </div>
+                        </div>
+
+                        <div class="settings-pane pe-2">
+                            <div class="settings-section">
 <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-arrows-collapse"></i></span><div><h6 data-i18n="Conversation context">Conversation context</h6><p data-i18n="Condense older turns automatically when the context window fills up.">Condense older turns automatically when the context window fills up.</p></div></div>
                             <div class="mb-3">
                                 <div class="form-check form-switch">
@@ -2729,6 +2747,27 @@
                     <button type="button" class="btn btn-secondary" id="nexus-update-restart-later" data-bs-dismiss="modal" onclick="nexusUpdateRestartLater()" data-i18n="Later">Later</button>
                     <button type="button" class="btn btn-primary" id="nexus-update-restart-confirm" onclick="nexusConfirmRestartInstall()">
                         <i class="bi bi-arrow-repeat me-1"></i><span data-i18n="Restart and install now">Restart and install now</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PBIP Experimental Warning Modal：开启 PBIP 实验性功能前必须确认 -->
+    <div class="modal fade" id="nexusPbipExperimentalModal" tabindex="-1" aria-labelledby="nexusPbipExperimentalTitle" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title" id="nexusPbipExperimentalTitle" data-i18n="Experimental feature warning"><i class="bi bi-exclamation-triangle-fill me-2"></i>Experimental feature warning</h5>
+                </div>
+                <div class="modal-body">
+                    <p class="fw-semibold mb-2" data-i18n="PBIP offline project is an experimental feature and may damage your files.">PBIP offline project is an experimental feature and may damage your files.</p>
+                    <p class="small text-muted mb-0" data-i18n="It writes directly to the files in your PBIP project folder and may corrupt or overwrite them. Back up your project files yourself before enabling and before using it.">It writes directly to the files in your PBIP project folder and may corrupt or overwrite them. Back up your project files yourself before enabling and before using it.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" id="nexus-pbip-exp-cancel" data-bs-dismiss="modal" onclick="nexusCancelPbipExperimental()" data-i18n="Cancel">Cancel</button>
+                    <button type="button" class="btn btn-danger" id="nexus-pbip-exp-confirm" onclick="nexusConfirmPbipExperimental()">
+                        <i class="bi bi-exclamation-triangle-fill me-1"></i><span data-i18n="I have backed up my files — enable">I have backed up my files — enable</span>
                     </button>
                 </div>
             </div>

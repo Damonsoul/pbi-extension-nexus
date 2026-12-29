@@ -366,7 +366,7 @@ test('字段参数桥方法不再因 api TDZ 抛 api is not defined', async () =
         __TAURI_INTERNALS__: {
             invoke: async (cmd, args) => {
                 calls.push([cmd, args]);
-                if (cmd === 'config_get') return { pbip_path: 'D:/fake-project' };
+                if (cmd === 'config_get') return { pbip_path: 'D:/fake-project', pbip_experimental: true };
                 if (cmd === 'fp_parse') return { success: true, params: [] };
                 if (cmd === 'pbi_conn_args') return { port: 62144, catalog: 'Demo' };
                 if (cmd === 'xmla_model_tree') return { success: true, tables: [{ name: 'Sales', columns: [{ name: 'Region' }], measures: [{ name: 'Total Sales' }] }] };

@@ -421,9 +421,17 @@ async function loadSettings() {
     const jinaInput = document.getElementById('cfg-web-fetch-jina');
     if (jinaInput) jinaInput.checked = c.web_fetch_jina_fallback === true;
 
-    // PBIP project path（左下角）
+    // PBIP 实验性功能开关与项目路径（左下角）：开关关闭时隐藏路径设置
+    const pbipExp = c.pbip_experimental === true;
+    const pbipExpInput = document.getElementById('cfg-pbip-experimental');
+    if (pbipExpInput) pbipExpInput.checked = pbipExp;
+    const pbipBlock = document.getElementById('pbip-inline-block');
+    if (pbipBlock) pbipBlock.classList.toggle('d-none', !pbipExp);
     const pbipInput = document.getElementById('cfg-pbip-path-inline');
-    if (pbipInput) pbipInput.value = c.pbip_path || '';
+    if (pbipInput) {
+        pbipInput.value = pbipExp ? (c.pbip_path || '') : '';
+        pbipInput.disabled = !pbipExp;
+    }
 
     // 全局 HTTP 读写超时（秒）：写回输入框，并同步前端的「生成超时」闸门
     const timeoutSec = normalizeHttpTimeoutSec(c.http_timeout);
@@ -1044,13 +1052,93 @@ function toggleAgnesVisibility() {
     }
 }
 
+// ====== PBIP 实验性功能开关（设置页） ======
+function isPbipExperimentalOn() {
+    const cb = document.getElementById('cfg-pbip-experimental');
+    return !!(cb && cb.checked);
+}
+
+function applyPbipExperimentalUi(enabled) {
+    const cb = document.getElementById('cfg-pbip-experimental');
+    if (cb) cb.checked = !!enabled;
+    const block = document.getElementById('pbip-inline-block');
+    if (block) block.classList.toggle('d-none', !enabled);
+    const input = document.getElementById('cfg-pbip-path-inline');
+    if (input) {
+        input.disabled = !enabled;
+        if (!enabled) input.value = '';
+    }
+}
+
+// 开启前必须先通过强提示弹窗确认；关闭直接保存并清空 PBIP 路径。
+async function nexusTogglePbipExperimental(checkbox) {
+    const wantOn = !!(checkbox && checkbox.checked);
+    if (!wantOn) {
+        await setPbipExperimental(false);
+        return;
+    }
+    // 先回退开关，确认后再真正开启
+    if (checkbox) checkbox.checked = false;
+    const modalEl = document.getElementById('nexusPbipExperimentalModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+}
+
+function nexusCancelPbipExperimental() {
+    applyPbipExperimentalUi(false);
+}
+
+async function nexusConfirmPbipExperimental() {
+    const modalEl = document.getElementById('nexusPbipExperimentalModal');
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    }
+    await setPbipExperimental(true);
+}
+
+async function setPbipExperimental(enabled) {
+    const tr = (k) => (window.nexusT ? window.nexusT(k) : k);
+    try {
+        const r = await appBridge.api.save_config('pbip_experimental', !!enabled);
+        if (!r || r.success === false) {
+            applyPbipExperimentalUi(!enabled);
+            toast((r && r.msg) || tr('Save failed'));
+            return;
+        }
+        applyPbipExperimentalUi(!!enabled);
+        if (enabled) {
+            // 老配置可能已保存过 pbip_path：开启后回填到左下角输入框
+            try {
+                const c = await appBridge.api.get_config();
+                const input = document.getElementById('cfg-pbip-path-inline');
+                if (input && c) input.value = c.pbip_path || '';
+            } catch (e) {}
+        }
+        try { await appBridge.api.reset_chat_clients(); } catch (e) {}
+        toast(enabled ? tr('PBIP experimental features enabled') : tr('PBIP experimental features disabled'));
+    } catch (e) {
+        applyPbipExperimentalUi(!enabled);
+        toast(tr('Save failed') + ': ' + (e && e.message ? e.message : e));
+    }
+}
+
 // ====== PBIP project path（左下角 PBI 连接区域） ======
 async function browsePbipPathInline() {
+    const tr = (k) => (window.nexusT ? window.nexusT(k) : k);
+    if (!isPbipExperimentalOn()) {
+        toast(tr('Enable PBIP experimental features in Settings first'));
+        return;
+    }
     try {
         const r = await appBridge.api.browse_folder();
         if (r && r.path) {
             document.getElementById('cfg-pbip-path-inline').value = r.path;
-            await appBridge.api.save_config('pbip_path', r.path);
+            const saved = await appBridge.api.save_config('pbip_path', r.path);
+            if (!saved || saved.success === false) {
+                toast((saved && saved.msg) || tr('Save failed'));
+                return;
+            }
             try { await appBridge.api.reset_chat_clients(); } catch (e) {}
             toast('PBIP path set');
         } else if (r && r.msg) {

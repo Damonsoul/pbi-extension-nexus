@@ -806,9 +806,14 @@ pub fn selected(cfg: &Map<String, Value>) -> Vec<Value> {
         "search_model",
         "save_report",
     ];
-    // 配置了 PBIP 项目目录时，PBIP 离线工具自动提供给模型，无需在权限面板逐个勾选。
-    let pbip_on = !cfgmod::get_str(cfg, "pbip_path").trim().is_empty();
+    // PBIP 离线项目是实验性功能：开启开关且配置了项目目录时才提供给模型，
+    // 即使 allowed_tools 里残留 pbip_* 也不暴露。
+    let pbip_on = cfgmod::pbip_experimental_enabled(cfg)
+        && !cfgmod::get_str(cfg, "pbip_path").trim().is_empty();
     let picked = |name: &str| {
+        if name.starts_with("pbip_") && !pbip_on {
+            return false;
+        }
         implicit.contains(&name)
             || (pbip_on && name.starts_with("pbip_"))
             || allowed.iter().any(|a| a == name)
@@ -947,9 +952,10 @@ pub fn approval_target(state: &AppState) -> String {
     if let Ok((port, catalog)) = pbi_conn(state) {
         return format!("{port}:{catalog}");
     }
-    // 未连接 Power BI 时，PBIP 离线写操作按项目目录区分审批授权。
-    let pbip_path = cfgmod::get_str(&crate::core::config::load_config(), "pbip_path");
-    if !pbip_path.trim().is_empty() {
+    // 未连接 Power BI 时，PBIP 离线写操作按项目目录区分审批授权（仅实验性开关开启时）。
+    let cfg = crate::core::config::load_config();
+    let pbip_path = cfgmod::get_str(&cfg, "pbip_path");
+    if cfgmod::pbip_experimental_enabled(&cfg) && !pbip_path.trim().is_empty() {
         return format!("pbip:{pbip_path}");
     }
     String::new()
@@ -1146,6 +1152,11 @@ pub async fn run(
     name: &str,
     args: &Map<String, Value>,
 ) -> Result<String, String> {
+    if name.starts_with("pbip_") && !cfgmod::pbip_experimental_enabled(cfg) {
+        return Err(
+            "PBIP 属于实验性功能，当前未开启。请先在设置中开启 PBIP 实验性功能后再使用。".into(),
+        );
+    }
     match name {
         "web_search" => {
             let q = arg_str(args, "query");
@@ -2432,7 +2443,14 @@ mod tests {
         let mut cfg = Map::new();
         cfg.insert("allowed_tools".into(), json!(["web_search"]));
         assert!(!names(&cfg).iter().any(|n| n.starts_with("pbip_")));
+        // 仅配置路径但未开启实验性开关时不暴露 PBIP 工具。
         cfg.insert("pbip_path".into(), json!("D:/Project/tmp/html示例"));
+        assert!(!names(&cfg).iter().any(|n| n.starts_with("pbip_")));
+        // 即使权限面板里残留 pbip_* 勾选，开关关闭时也不暴露。
+        cfg.insert("allowed_tools".into(), json!(["web_search", "pbip_scan"]));
+        assert!(!names(&cfg).iter().any(|n| n.starts_with("pbip_")));
+        cfg.insert("allowed_tools".into(), json!(["web_search"]));
+        cfg.insert("pbip_experimental".into(), json!(true));
         let with_path = names(&cfg);
         assert!(with_path.iter().any(|n| n == "pbip_scan"));
         assert!(with_path.iter().any(|n| n == "pbip_get_page_layout"));

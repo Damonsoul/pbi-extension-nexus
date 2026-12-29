@@ -987,7 +987,7 @@ window._nexus_slashCommand = async function(command, userText) {
             "**Available capabilities**",
             "- Type `@` to mention tables / measures / columns and inject their structure into the chat",
             "- Web search: toggle in the chat header, or use `/search`",
-            "- PBIP project read/write: activates automatically once a PBIP path is configured",
+            "- PBIP project read/write (experimental): enable it in Settings first, then choose a PBIP project folder",
             "- Agnes image generation and understanding: available after configuring an Agnes key"
         ].join("\n");
         if (window.ShinyChatBridge) window.ShinyChatBridge.sendMessage('assistant', helpMd, 'markdown');
@@ -998,14 +998,15 @@ window._nexus_slashCommand = async function(command, userText) {
         // /context — 查看当前注入的模型上下文
         try {
             var cfg = await window.appBridge.api.get_config();
-            var pbip = (cfg && cfg.pbip_path) || '';
+            var pbipOn = !!(cfg && cfg.pbip_experimental === true);
+            var pbip = pbipOn ? ((cfg && cfg.pbip_path) || '') : '';
             var ctxLines = ['**Current model context**'];
             try {
                 var pr2 = await window.appBridge.api.get_model_profiles();
                 var act = (pr2.profiles || []).find(function (p) { return p.id === pr2.active_id; });
                 if (act) ctxLines.push('- Model profile: **' + escapeHtml(act.name) + '**');
             } catch (e) {}
-            ctxLines.push('- PBIP project: ' + (pbip ? '`' + escapeHtml(pbip) + '`' : 'Not configured'));
+            ctxLines.push('- PBIP project: ' + (!pbipOn ? 'Disabled (experimental feature off)' : (pbip ? '`' + escapeHtml(pbip) + '`' : 'Not configured')));
             var raw = await window.appBridge.api.get_model_tree();
             var tables = [];
             if (Array.isArray(raw)) tables = raw;

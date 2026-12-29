@@ -1817,6 +1817,9 @@
         }
         const cfg = await api.get_config([], true);
         const values = (cfg && cfg.values) || cfg || {};
+        if (values.pbip_experimental !== true) {
+            return { success: false, msg: "PBIP is an experimental feature. Enable it in Settings first." };
+        }
         const pbip = String(values.pbip_project_path || values.pbip_path || "").trim();
         if (!pbip) {
             return { success: false, msg: "Please select a PBIP project folder in Settings first." };

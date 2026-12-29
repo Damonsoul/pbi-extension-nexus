@@ -438,6 +438,22 @@
         "重置为默认": "Reset to default", "立即生效": "Effective immediately",
         "请选择": "Please select", "无结果": "No results",
     });
+    // PBIP 实验性功能开关（设置页 / 强提示弹窗）
+    Object.assign(DICT.en, {
+        "实验性功能：PBIP 离线项目": "Experimental: PBIP offline project",
+        "使用 AI 工具直接读写磁盘上的 Power BI 项目（PBIP）文件。实验性功能，默认关闭。": "Read and write Power BI Project (PBIP) files on disk with AI tools. Experimental and off by default.",
+        "启用 PBIP 实验性功能": "Enable PBIP experimental features",
+        "实验性功能——可能造成文件损坏。": "Experimental feature — may damage files.",
+        "可能损坏或覆盖你的 PBIP 项目文件。开启前及每次使用前请自行备份文件。": "It may corrupt or overwrite your PBIP project files. Back up your files before enabling and before every use.",
+        "实验性功能警告": "Experimental feature warning",
+        "PBIP 离线项目是实验性功能，可能造成文件破坏。": "PBIP offline project is an experimental feature and may damage your files.",
+        "它会直接写入 PBIP 项目目录中的文件，可能造成文件损坏或被覆盖。开启前及使用前请自行备份项目文件。": "It writes directly to the files in your PBIP project folder and may corrupt or overwrite them. Back up your project files yourself before enabling and before using it.",
+        "我已备份文件，启用": "I have backed up my files — enable",
+        "已开启 PBIP 实验性功能": "PBIP experimental features enabled",
+        "已关闭 PBIP 实验性功能": "PBIP experimental features disabled",
+        "请先在设置中开启 PBIP 实验性功能": "Enable PBIP experimental features in Settings first",
+        "保存失败": "Save failed",
+    });
     // 反字典：英文 → 中文（DICT.en 的 value → key）。后续所有 Object.assign(DICT.zh)
     // 都在这个反转之后执行，可安全覆盖个别冲突条目。
     DICT.zh = {};
