@@ -114,3 +114,29 @@ test('cloud.js 语法可加载并暴露页面入口函数', () => {
         assert.equal(typeof sandbox.window[name], 'function', `缺少 ${name}`);
     }
 });
+
+test('cloudSelectCloud 切换云端时重置 client_id', () => {
+    const els = {
+        'cloud-client-id': { value: '' },
+        'cloud-tab-china': { classList: { toggle: () => {} } },
+        'cloud-tab-global': { classList: { toggle: () => {} } },
+        'cloud-client-hint': { textContent: '' },
+        'cloud-login-info': { textContent: '' },
+    };
+    const sandbox = { window: {}, document: { addEventListener: () => {}, getElementById: (id) => els[id] || null }, console };
+    vm.createContext(sandbox);
+    vm.runInContext(cloudJs, sandbox);
+    const sel = sandbox.window.cloudSelectCloud;
+    const cid = els['cloud-client-id'];
+    sel('china');
+    assert.equal(cid.value, '');
+    cid.value = 'china-client';
+    sel('global');
+    assert.equal(cid.value, '81262f9e-b732-4e88-b2ae-b76c57c1b94c');
+    sel('china');
+    assert.equal(cid.value, 'china-client');
+    sel('global');
+    assert.equal(cid.value, '81262f9e-b732-4e88-b2ae-b76c57c1b94c');
+    sel('china');
+    assert.equal(cid.value, 'china-client');
+});

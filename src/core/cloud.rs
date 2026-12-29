@@ -288,10 +288,16 @@ pub fn build_workspaces_url_paged(api_base: &str, next_link: Option<&str>) -> St
     }
 }
 
+/// 个人工作区：空 id 或前端约定的 "me"（不区分大小写）。
+fn is_personal_group(group_id: &str) -> bool {
+    let gid = group_id.trim();
+    gid.is_empty() || gid.eq_ignore_ascii_case("me")
+}
+
 pub fn build_reports_url(api_base: &str, group_id: &str) -> String {
     let base = api_base.trim_end_matches('/');
     let gid = group_id.trim();
-    if gid.is_empty() {
+    if is_personal_group(gid) {
         format!("{base}/reports")
     } else {
         format!("{base}/groups/{gid}/reports")
@@ -302,7 +308,7 @@ pub fn build_reports_url(api_base: &str, group_id: &str) -> String {
 pub fn build_embed_url(embed_base: &str, report_id: &str, group_id: &str) -> String {
     let rid = report_id.trim();
     let gid = group_id.trim();
-    if gid.is_empty() {
+    if is_personal_group(gid) {
         format!("{embed_base}?reportId={rid}")
     } else {
         format!("{embed_base}?reportId={rid}&groupId={gid}")
@@ -628,6 +634,36 @@ mod tests {
             build_reports_url(ep.api_base, ""),
             "https://api.powerbi.com/v1.0/myorg/reports"
         );
+        // 前端个人工作区发送 "me"，必须同样走个人报表接口（大小写不敏感）
+        assert_eq!(
+            build_reports_url(ep.api_base, "me"),
+            "https://api.powerbi.com/v1.0/myorg/reports"
+        );
+        assert_eq!(
+            build_reports_url(ep.api_base, "ME"),
+            "https://api.powerbi.com/v1.0/myorg/reports"
+        );
+    }
+
+    #[test]
+    fn personal_workspace_me_maps_to_personal_endpoints() {
+        let ep = endpoints("global");
+        for gid in ["me", "ME", " Me ", ""] {
+            assert_eq!(
+                build_reports_url(ep.api_base, gid),
+                "https://api.powerbi.com/v1.0/myorg/reports",
+                "gid={gid:?}"
+            );
+            assert_eq!(
+                build_embed_url(ep.embed_base, "r1", gid),
+                "https://app.powerbi.com/reportEmbed?reportId=r1",
+                "gid={gid:?}"
+            );
+        }
+        assert_eq!(
+            build_reports_url(ep.api_base, "g1"),
+            "https://api.powerbi.com/v1.0/myorg/groups/g1/reports"
+        );
     }
 
     #[test]
@@ -639,6 +675,14 @@ mod tests {
         assert_eq!(
             build_embed_url("https://app.powerbi.cn/reportEmbed", "r1", ""),
             "https://app.powerbi.cn/reportEmbed?reportId=r1"
+        );
+        assert_eq!(
+            build_embed_url("https://app.powerbi.cn/reportEmbed", "r1", "me"),
+            "https://app.powerbi.cn/reportEmbed?reportId=r1"
+        );
+        assert_eq!(
+            build_embed_url("https://app.powerbi.com/reportEmbed", "r1", "Me"),
+            "https://app.powerbi.com/reportEmbed?reportId=r1"
         );
     }
 

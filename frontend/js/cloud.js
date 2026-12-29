@@ -13,6 +13,7 @@
         reports: [],
         selectedWorkspaceId: "me",
         selectedWorkspaceName: "",
+        chinaClientId: "",
         currentReport: null,
         embed: null,
         syncTimer: null,
@@ -52,13 +53,18 @@
 
     // ---- 登录 ----
     function cloudSelectCloud(cloud) {
-        state.cloud = cloud === "global" ? "global" : "china";
+        const next = cloud === "global" ? "global" : "china";
+        const cid = $("cloud-client-id");
+        if (cid) {
+            // 记住当前世纪互联的客户端 ID，切回世纪互联时恢复；国际版固定使用公共客户端 ID
+            if (state.cloud === "china" && cid.value.trim()) state.chinaClientId = cid.value.trim();
+            cid.value = next === "global" ? GLOBAL_CLIENT_ID : (state.chinaClientId || "");
+        }
+        state.cloud = next;
         const china = $("cloud-tab-china");
         const global = $("cloud-tab-global");
         if (china) china.classList.toggle("active", state.cloud === "china");
         if (global) global.classList.toggle("active", state.cloud === "global");
-        const cid = $("cloud-client-id");
-        if (cid && !cid.value.trim()) cid.value = state.cloud === "global" ? GLOBAL_CLIENT_ID : "";
         const hint = $("cloud-client-hint");
         if (hint) {
             hint.textContent = state.cloud === "china"
@@ -81,6 +87,7 @@
         try {
             const cfg = await api().get_config();
             if (cfg && window.appBridge) {
+                if (cfg.cloud_last_cloud === "china" && cfg.cloud_last_client_id) state.chinaClientId = cfg.cloud_last_client_id;
                 if (cfg.cloud_last_cloud) cloudSelectCloud(cfg.cloud_last_cloud);
                 const u = $("cloud-username");
                 if (u && !u.value) u.value = cfg.cloud_last_username || "";

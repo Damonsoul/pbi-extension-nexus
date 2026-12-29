@@ -1619,7 +1619,8 @@ pub async fn cloud_open_report(
     if rid.is_empty() {
         return Err("缺少报表 ID".to_string());
     }
-    let detail_url = if wid.is_empty() || wid == "me" {
+    let personal = wid.is_empty() || wid.eq_ignore_ascii_case("me");
+    let detail_url = if personal {
         format!("{}/reports/{rid}", ep.api_base)
     } else {
         format!("{}/groups/{wid}/reports/{rid}", ep.api_base)
@@ -1637,7 +1638,7 @@ pub async fn cloud_open_report(
         .filter(|s| !s.is_empty())
         .map(|s| s.to_string())
         .unwrap_or_else(|| cloudmod::build_embed_url(ep.embed_base, rid, &wid));
-    let workspace_name = if wid.is_empty() || wid == "me" {
+    let workspace_name = if personal {
         "我的工作区".to_string()
     } else {
         let group_url = format!("{}/groups/{wid}", ep.api_base);
@@ -1647,6 +1648,8 @@ pub async fn cloud_open_report(
             .and_then(|v| v.get("name").and_then(Value::as_str).map(|s| s.to_string()))
             .unwrap_or_else(|| wid.to_string())
     };
+    // 上面的 REST 调用可能已触发令牌续期，返回前重读当前会话，避免返回过期 token。
+    let sess = cloud_session(&state)?;
     Ok(json!({
         "embedUrl": embed_url,
         "reportId": rid,
