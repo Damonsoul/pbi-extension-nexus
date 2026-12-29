@@ -1381,6 +1381,7 @@
         "Serper API Key (Google search)": "Serper API Key （Google 检索）",
         "Set as lineage target": "设为血缘分析目标",
         "Settings": "系统设置",
+        "Manage models, appearance, integrations and backups.": "管理模型、外观、集成与备份。",
         "Shortcuts": "快捷键",
         "Shortcuts, common tasks and module guides. Type to filter this page.": "快捷键速查、常用任务与各模块说明；输入关键词可过滤整页内容。",
         "Show dependent columns": "展示依赖的表列",

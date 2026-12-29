@@ -220,10 +220,11 @@ function activateNewsTab(tab) {
 // 从而避免「两个 tab 内容堆叠 / tab 不生效」。保留用户上次选中的 tab（无则取第一个）。
 function syncPageTabs(pageEl) {
     if (!pageEl) return;
-    pageEl.querySelectorAll('.nav-tabs').forEach(function (tabs) {
-        const btns = tabs.querySelectorAll('button.nav-link[data-bs-toggle="tab"]');
+    // .nav-tabs：传统 Bootstrap 标签页；.settings-nav：设置页左侧竖向导航。
+    pageEl.querySelectorAll('.nav-tabs, .settings-nav').forEach(function (tabs) {
+        const btns = tabs.querySelectorAll('button.nav-link[data-bs-toggle="tab"], button.settings-nav-item[data-bs-toggle="tab"]');
         if (!btns.length) return;
-        const activeBtn = tabs.querySelector('button.nav-link.active') || btns[0];
+        const activeBtn = tabs.querySelector('button.nav-link.active, button.settings-nav-item.active') || btns[0];
         btns.forEach(function (b) { b.classList.remove('active'); });
         activeBtn.classList.add('active');
         const targetSel = activeBtn.getAttribute('data-bs-target');

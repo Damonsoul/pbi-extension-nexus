@@ -64,9 +64,13 @@
 
         if (!entries.length) { aside.style.display = 'none'; return; }
 
+        // 实际滚动容器是最外层 .tab-content（overflow-auto），不是 .settings-main：
+        // main 自身会随内容一起上移，不能用它当基准线。
+        var scroller = pane.closest('.tab-content') || main;
+
         function updateActive() {
             var best = 0;
-            var top = main.getBoundingClientRect().top + 24;
+            var top = scroller.getBoundingClientRect().top + 24;
             entries.forEach(function (entry, idx) {
                 if (entry.section.getBoundingClientRect().top <= top) best = idx;
             });
@@ -75,19 +79,28 @@
             });
         }
 
-        // 实际滚动容器是最外层 .tab-content（overflow-auto），不是 .settings-main。
-        var scroller = pane.closest('.tab-content') || main;
         scroller.addEventListener('scroll', updateActive, { passive: true });
         updateActive();
+
+        // 目录可能在页面仍为 display:none 时就已构建（所有矩形为 0），此时高亮
+        // 会落到最后一项。容器从隐藏变为可见时尺寸会从 0 变为非 0，借此重算。
+        pane._nxUpdateOutline = updateActive;
+        if (typeof ResizeObserver === 'function') {
+            new ResizeObserver(function () { updateActive(); }).observe(scroller);
+        }
     }
 
     function init() {
-        document.querySelectorAll('#settingsTabs .nav-link').forEach(function (tab) {
+        // 设置页导航为 #settingsTabs 下的 .settings-nav-item（左侧竖向导航）。
+        document.querySelectorAll('#settingsTabs [data-bs-toggle="tab"]').forEach(function (tab) {
             tab.addEventListener('shown.bs.tab', function () {
-                buildOutline(document.querySelector(tab.getAttribute('data-bs-target')));
+                var pane = document.querySelector(tab.getAttribute('data-bs-target'));
+                buildOutline(pane);
+                // 淡入动画结束后再算一次，避免用动画中途的矩形
+                setTimeout(function () { if (pane && pane._nxUpdateOutline) pane._nxUpdateOutline(); }, 0);
             });
         });
-        var active = document.querySelector('#settingsTabs .nav-link.active');
+        var active = document.querySelector('#settingsTabs [data-bs-toggle="tab"].active');
         if (active) buildOutline(document.querySelector(active.getAttribute('data-bs-target')));
     }
 

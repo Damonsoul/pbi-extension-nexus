@@ -50,7 +50,7 @@
     <link href="lib/css/bootstrap.min.css" rel="stylesheet" data-page-node-id="xKFCO7iR3shnLaZyKIYSy1">
     <link href="lib/css/bootstrap-icons.min.css" rel="stylesheet" data-page-node-id="hOeqdTC0sRfEY27w2gIWZH">
     <!-- 自定义样式 -->
-    <link href="css/style.css?v=8.3" rel="stylesheet" data-page-node-id="ye90RSCo42QSU46BT7j6jE">
+    <link href="css/style.css?v=8.4" rel="stylesheet" data-page-node-id="ye90RSCo42QSU46BT7j6jE">
     <!-- 深色主题（三模式外观）：令牌 → 外壳/通用 → 聊天/编辑器；All规则以
          html[data-bs-theme="dark"] 前缀生效，Light模式零影响。必须在 style.css 之后。 -->
     <link href="css/theme-dark-tokens.css?v=1.1" rel="stylesheet">
@@ -63,7 +63,7 @@
     <link href="css/help.css?v=1.2" rel="stylesheet">
     <!-- Rust 视觉令牌层（最后加载，同特异性下获胜） -->
     <link href="nexus-rust-theme.css?v=2.0" rel="stylesheet">
-    <link href="css/settings-outline.css?v=1.0" rel="stylesheet">
+    <link href="css/settings-outline.css?v=2.0" rel="stylesheet">
 
     <!-- Tauri 桥：appBridge.api 兼容层（必须最先加载） -->
     <script src="bridge.js"></script>
@@ -1892,35 +1892,34 @@
             </div>
 
             <div id="page-settings" class="page h-100 d-none p-4 d-flex flex-column" data-page-node-id="hjEUJDL6XY9of4i4ngRZgH">
-                <h4 class="mb-4 flex-shrink-0" data-page-node-id="goeQ7em1jsMp7mByjalm7w">⚙️</h4>
+                <div class="settings-header flex-shrink-0">
+                    <div class="settings-header-title">
+                        <span class="settings-header-icon"><i class="bi bi-gear"></i></span>
+                        <div>
+                            <h4 class="mb-0" data-i18n="Settings">Settings</h4>
+                            <p class="settings-header-sub mb-0" data-i18n="Manage models, appearance, integrations and backups.">Manage models, appearance, integrations and backups.</p>
+                        </div>
+                    </div>
+                </div>
 
-                <ul class="nav nav-tabs mb-3 flex-shrink-0" id="settingsTabs" role="tablist" data-page-node-id="nXEF4rZ5nvvEwAv0DCxZao">
-                    <li class="nav-item" role="presentation" data-page-node-id="xqMPpkkwFBA4ITj29tUqsB">
-                        <button class="nav-link active" id="tab-model-tab" data-bs-toggle="tab"
-                            data-bs-target="#tab-model" type="button" role="tab" data-page-node-id="DyC7FNNBdntNE03FpQ6Yhr" data-i18n="AI Models">AI Models</button>
-                    </li>
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link" id="tab-general-tab" data-bs-toggle="tab"
-                            data-bs-target="#tab-general" type="button" role="tab" data-i18n="General">General</button>
-                    </li>
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link" id="tab-sync-tab" data-bs-toggle="tab"
-                            data-bs-target="#tab-sync" type="button" role="tab" data-i18n="Sync & Backup">Sync & Backup</button>
-                    </li>
-                    <li class="nav-item" role="presentation">
-                        <button class="nav-link" id="tab-integration-tab" data-bs-toggle="tab"
-                            data-bs-target="#tab-integration" type="button" role="tab" data-i18n="Integrations">Integrations</button>
-                    </li>
-                    <li class="nav-item" role="presentation" data-page-node-id="G5iFAFW62YDDV0mcWAUnkO">
-                        <button class="nav-link" id="tab-about-tab" data-bs-toggle="tab"
-                            data-bs-target="#tab-about" type="button" role="tab" data-i18n="About" data-page-node-id="TlBeL34WDsDdM5pQEk3YT9">About</button>
-                    </li>
-                </ul>
+                <div class="settings-body flex-grow-1" style="min-height: 0;">
+                    <nav class="nav settings-nav" id="settingsTabs" role="tablist" aria-label="Settings sections">
+                    <button type="button" class="settings-nav-item active" id="tab-model-tab" data-bs-toggle="tab"
+                        data-bs-target="#tab-model" role="tab"><i class="bi bi-cpu"></i><span data-i18n="AI Models">AI Models</span></button>
+                    <button type="button" class="settings-nav-item" id="tab-general-tab" data-bs-toggle="tab"
+                        data-bs-target="#tab-general" role="tab"><i class="bi bi-sliders"></i><span data-i18n="General">General</span></button>
+                    <button type="button" class="settings-nav-item" id="tab-sync-tab" data-bs-toggle="tab"
+                        data-bs-target="#tab-sync" role="tab"><i class="bi bi-arrow-repeat"></i><span data-i18n="Sync & Backup">Sync &amp; Backup</span></button>
+                    <button type="button" class="settings-nav-item" id="tab-integration-tab" data-bs-toggle="tab"
+                        data-bs-target="#tab-integration" role="tab"><i class="bi bi-plugs"></i><span data-i18n="Integrations">Integrations</span></button>
+                    <button type="button" class="settings-nav-item" id="tab-about-tab" data-bs-toggle="tab"
+                        data-bs-target="#tab-about" role="tab"><i class="bi bi-info-circle"></i><span data-i18n="About">About</span></button>
+                    </nav>
 
                 <div class="tab-content flex-grow-1 overflow-auto pt-1" data-page-node-id="9yypm7A46UZOZvGpMLCQjf">
                     <div class="tab-pane fade show active" id="tab-model" role="tabpanel" aria-labelledby="tab-model-tab">
 
-                        <div class="settings-pane pe-2" style="max-width: 680px;" data-page-node-id="khr5JgxCZb2I9SPKwyRwxA">
+                        <div class="settings-pane pe-2" data-page-node-id="khr5JgxCZb2I9SPKwyRwxA">
                             <div class="settings-section">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-person-badge"></i></span><div><h6 data-i18n="Model Profiles">Model Profiles</h6><p data-i18n="Save and switch between different AI model configurations.">Save and switch between different AI model configurations.</p></div></div>
                             <!-- Multiple profiles -->
@@ -1929,7 +1928,7 @@
                                 <select class="form-select flex-grow-1" id="profile-select" style="min-width: 0;" onchange="onProfileSelect()" data-page-node-id="SPBrjyNcpelOXEQuCI1xU2">
                                     <option value="" data-page-node-id="QiQqCqtfZdCRJW29UxbpXY">Loading...</option>
                                 </select>
-                                <button class="btn btn-outline-primary flex-shrink-0 text-nowrap" type="button" onclick="newProfile()"
+                                <button class="btn btn-outline-secondary flex-shrink-0 text-nowrap" type="button" onclick="newProfile()"
                                     title="Add a profile" data-page-node-id="uUwtDCRGX195hrgoXCNv6r"><i class="bi bi-plus-lg" data-page-node-id="2ZqIIo4H0DofvZjqriO5KY"></i>Add</button>
                                 <button class="btn btn-outline-danger flex-shrink-0 text-nowrap" type="button" onclick="deleteProfile()"
                                     title="Delete current profile" data-page-node-id="djx6ob1aa6x4ReUHltjm1q"><i class="bi bi-trash" data-page-node-id="b62ETXO1S3WvPWzg8Zi9Lz"></i>Delete</button>
@@ -1981,7 +1980,7 @@
                                         onclick="togglePasswordVisibility()" data-page-node-id="M7SH7WLkEvzoLS5P4BKM3C">
                                         <i class="bi bi-eye" id="btn-eye-icon" data-page-node-id="rGDKBInKGXrOe872DdZoha"></i>
                                     </button>
-                                    <button class="btn btn-outline-primary" id="btn-test-conn" type="button"
+                                    <button class="btn btn-outline-secondary" id="btn-test-conn" type="button"
                                         onclick="testConnection()" data-page-node-id="suHPMa4QpdAvVRX7g58y8A">
                                         <i class="bi bi-plug" data-page-node-id="nyfkHBove0Rzei61DF08fJ"></i>Test connection
                                     </button>
@@ -2026,12 +2025,12 @@
                                 </div>
                                 <div class="form-text">For gateway models or models missing from the built-in pricing table. Cached input is billed separately and is not double counted.</div>
                             </div>
-                            <button class="btn btn-primary" onclick="saveProfile()" data-page-node-id="dR7Ao7ICDChTHRhqTTjy9I">Save profile</button>
+                            <div class="settings-actions">
+                                <button class="btn btn-primary" onclick="saveProfile()" data-page-node-id="dR7Ao7ICDChTHRhqTTjy9I"><i class="bi bi-check-lg"></i>Save profile</button>
+                            </div>
                             </div>
                         </div>
-                    
-                        <hr class="my-4">
-                        <div class="settings-pane pe-2" style="max-width: 600px;" data-page-node-id="00x0A9jE3P5aQYhMnneFCY">
+                        <div class="settings-pane pe-2" data-page-node-id="00x0A9jE3P5aQYhMnneFCY">
                             <div class="settings-section">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-globe2"></i></span><div><h6 data-i18n="Web search (optional)">Web search (optional)</h6><p data-i18n="Add an API key for more stable results, or use the built-in free engines.">Add an API key for more stable results, or use the built-in free engines.</p></div></div>
                             <div class="alert alert-light border small py-2 mb-3" data-page-node-id="D7MJ9VQA6S4ImJaKLxmuC6">
@@ -2124,9 +2123,7 @@
                             </div>
                             </div>
                         </div>
-
-                        <hr class="my-4">
-                        <div class="settings-pane pe-2" style="max-width: 600px;" data-page-node-id="LFsAwAo2QLpWC0DhHrqAfd">
+                        <div class="settings-pane pe-2" data-page-node-id="LFsAwAo2QLpWC0DhHrqAfd">
                             <div class="settings-section">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-stars"></i></span><div><h6 data-i18n="Agnes AI">Agnes AI</h6><p data-i18n="Image generation and understanding powered by Agnes AI.">Image generation and understanding powered by Agnes AI.</p></div></div>
                             <div class="mb-3" data-page-node-id="YLGOeJOWEgT39A5DGIaJWD">
@@ -2155,7 +2152,7 @@
                             <div class="mb-3 d-flex align-items-center gap-2 flex-wrap" data-page-node-id="SXAvFJsiTuQPQ7zuvGTZRb">
                                 <div class="d-flex gap-2 flex-shrink-0" data-page-node-id="6M9obzRuYacWDzFYzLeh1Z">
                                     <button class="btn btn-primary" onclick="saveAgnesKey()" data-page-node-id="aalM9U1o9DeoUPiSxnht1N"><i class="bi bi-save" data-page-node-id="Xzqx8LtkTaEVPsF2aSroVD"></i>Save key</button>
-                                    <button class="btn btn-outline-primary" id="btn-agnes-test" onclick="testAgnes()" data-page-node-id="nIRoe5YHhrugjAV6NScGjO">
+                                    <button class="btn btn-outline-secondary" id="btn-agnes-test" onclick="testAgnes()" data-page-node-id="nIRoe5YHhrugjAV6NScGjO">
                                         <i class="bi bi-plug" data-page-node-id="mZrCiNAoiHJRcmGjBH7tFI"></i>Test connection</button>
                                 </div>
                                 <span class="badge bg-secondary" id="agnes-status" data-page-node-id="3xw0Ff2Gq0NqnNSOduCyux">Not tested</span>
@@ -2175,7 +2172,8 @@
 
                     <div class="tab-pane fade" id="tab-general" role="tabpanel" aria-labelledby="tab-general-tab">
 
-                        <div class="settings-pane pe-2" style="max-width: 680px;">
+                                                <div class="settings-pane pe-2">
+                            <div class="settings-section">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-palette"></i></span><div><h6 data-i18n="Appearance">Appearance</h6><p data-i18n="Auto follows your system theme; choose Light or Dark to override.">Auto follows your system theme; choose Light or Dark to override.</p></div></div>
                             <div class="mb-2">
                                 <div class="btn-group" role="group" aria-label="Appearance mode">
@@ -2196,7 +2194,12 @@
                             </div>
                             <div class="small text-muted mb-4">Takes effect immediately; no restart needed.
                             </div>
-                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-arrow-clockwise"></i></span><div><h6 data-i18n="Updates">Updates</h6><p data-i18n="Check GitHub Releases for a newer version on startup.">Check GitHub Releases for a newer version on startup.</p></div></div>
+                            </div>
+                        </div>
+
+                        <div class="settings-pane pe-2">
+                            <div class="settings-section">
+<div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-arrow-clockwise"></i></span><div><h6 data-i18n="Updates">Updates</h6><p data-i18n="Check GitHub Releases for a newer version on startup.">Check GitHub Releases for a newer version on startup.</p></div></div>
                             <div class="mb-4">
                                 <div class="form-check form-switch">
                                     <input class="form-check-input" type="checkbox" role="switch" id="cfg-auto-check-update"
@@ -2206,7 +2209,12 @@
                                 <div class="form-text" data-i18n="When enabled, Nexus checks GitHub Releases once at startup and marks the top-right button if a newer version is available.">When enabled, Nexus checks GitHub Releases once at startup and marks the top-right button if a newer version is available.</div>
                                 <span class="form-text" id="auto-check-update-msg"></span>
                             </div>
-                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-arrows-collapse"></i></span><div><h6 data-i18n="Conversation context">Conversation context</h6><p data-i18n="Condense older turns automatically when the context window fills up.">Condense older turns automatically when the context window fills up.</p></div></div>
+                            </div>
+                        </div>
+
+                        <div class="settings-pane pe-2">
+                            <div class="settings-section">
+<div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-arrows-collapse"></i></span><div><h6 data-i18n="Conversation context">Conversation context</h6><p data-i18n="Condense older turns automatically when the context window fills up.">Condense older turns automatically when the context window fills up.</p></div></div>
                             <div class="mb-3">
                                 <div class="form-check form-switch">
                                     <input class="form-check-input" type="checkbox" role="switch" id="cfg-auto-compact"
@@ -2241,7 +2249,12 @@
                                     <span class="form-text" id="compact-prefs-msg"></span>
                                 </div>
                             </div>
-                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-hdd-network"></i></span><div><h6 data-i18n="Network & timeout">Network & timeout</h6><p data-i18n="Tune request timeouts and retries for slow or unstable connections.">Tune request timeouts and retries for slow or unstable connections.</p></div></div>
+                            </div>
+                        </div>
+
+                        <div class="settings-pane pe-2">
+                            <div class="settings-section">
+<div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-hdd-network"></i></span><div><h6 data-i18n="Network & timeout">Network & timeout</h6><p data-i18n="Tune request timeouts and retries for slow or unstable connections.">Tune request timeouts and retries for slow or unstable connections.</p></div></div>
                             <div class="mb-3">
                                 <label class="form-label">Global HTTP read/write timeout <span class="text-muted small">(seconds)</span></label>
                                 <div class="input-group" style="max-width: 240px;">
@@ -2272,11 +2285,17 @@
                             <div class="border-top pt-3 small text-muted">Too low: frequent “no response” errors. Too high: longer waits after network failures.
                                 The default is usually fine.
                             </div>
-                            <div class="mt-4"><h6 class="mb-2">Self-check</h6><div class="form-text mb-2">Checks config write permissions, WebView2 runtime, local library path, GUI assets and runtime permissions.</div><button class="btn btn-sm btn-outline-primary" onclick="runSelfCheck()"><i class="bi bi-shield-check"></i> Run self-check</button><div id="selfcheck-list" class="mt-2 small"></div></div>
+                            </div>
                         </div>
-                    
-                        <hr class="my-4">
-                        <div class="settings-pane pe-2" style="max-width: 680px;" data-page-node-id="7Vx8faIIY8o6AUaSthg48M">
+
+                        <div class="settings-pane pe-2">
+                            <div class="settings-section">
+                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-shield-check"></i></span><div><h6 data-i18n="Self-check">Self-check</h6><p data-i18n="Checks config write permissions, WebView2 runtime, local library path, GUI assets and runtime permissions.">Checks config write permissions, WebView2 runtime, local library path, GUI assets and runtime permissions.</p></div></div>
+                            <button class="btn btn-sm btn-outline-primary" onclick="runSelfCheck()"><i class="bi bi-shield-check"></i> Run self-check</button>
+                            <div id="selfcheck-list" class="mt-2 small"></div>
+                            </div>
+                        </div>
+                        <div class="settings-pane pe-2" data-page-node-id="7Vx8faIIY8o6AUaSthg48M">
                             <div class="settings-section">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-type"></i></span><div><h6 data-i18n="DAX editor preferences">DAX editor preferences</h6><p data-i18n="Typing and formatting behavior for the DAX editor.">Typing and formatting behavior for the DAX editor.</p></div></div>
                             <div class="form-check form-switch mb-3" data-page-node-id="1xeB9it0T1CXWD42OzVlDq">
@@ -2301,16 +2320,14 @@
 
                     <div class="tab-pane fade" id="tab-integration" role="tabpanel" aria-labelledby="tab-integration-tab">
 
-    <div class="settings-pane pe-2" style="max-width: 720px;">
+    <div class="settings-pane pe-2">
         <div class="settings-section">
             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-power"></i></span><div><h6 data-i18n="Power BI External Tools">Power BI External Tools</h6><p data-i18n="Register Nexus so it appears on the Power BI Desktop External Tools ribbon.">Register Nexus so it appears on the Power BI Desktop External Tools ribbon.</p></div></div>
             <button class="btn btn-primary" onclick="registerPbiExternalTool()" data-i18n="Register in Power BI External Tools">Register in Power BI External Tools</button>
             <div id="external-tool-msg" class="small text-muted mt-2"></div>
         </div>
     </div>
-
-                        <hr class="my-4">
-                        <div class="settings-pane pe-2" style="max-width: 860px;">
+                        <div class="settings-pane pe-2">
                             <div class="settings-section">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-hdd-network"></i></span><div><h6 data-i18n="MCP server setup">MCP server setup</h6><p data-i18n="Configure Nexus as an MCP server for agents.">Configure Nexus as an MCP server for agents.</p></div></div>
                                 <p class="text-muted small mb-3" data-i18n="Use nexus-mcp.exe with any stdio MCP client. Copy one of these snippets into the agent config, then restart the agent.">Use nexus-mcp.exe with any stdio MCP client. Copy one of these snippets into the agent config, then restart the agent.</p>
@@ -2392,7 +2409,7 @@
 
                     <div class="tab-pane fade" id="tab-sync" role="tabpanel" aria-labelledby="tab-sync-tab">
 
-                        <div class="settings-pane pe-2" style="max-width: 760px;">
+                        <div class="settings-pane pe-2">
                             <!-- Local backup -->
                             <div class="card mb-3">
                                 <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-archive"></i></span><div><h6 data-i18n="Local backup">Local backup</h6></div></div>
@@ -2437,8 +2454,8 @@
                                             <label class="form-label small" for="sb-auto-keep" data-i18n="Keep copies">Keep copies</label>
                                             <input type="number" class="form-control form-control-sm" id="sb-auto-keep" min="1" max="100" value="7">
                                         </div>
-                                        <div class="col-4 d-flex align-items-end">
-                                            <button type="button" class="btn btn-sm btn-outline-primary w-100" id="sb-auto-save" data-i18n="Save settings">Save settings</button>
+                                        <div class="col-4 d-flex align-items-end justify-content-end">
+                                            <button type="button" class="btn btn-sm btn-outline-primary" id="sb-auto-save" data-i18n="Save settings">Save settings</button>
                                         </div>
                                     </div>
                                     <div class="mb-2">
@@ -2542,7 +2559,7 @@
 
                     <div class="tab-pane fade" id="tab-about" role="tabpanel" aria-labelledby="tab-about-tab">
 
-                    <div class="settings-pane pe-2" style="max-width: 960px;">
+                    <div class="settings-pane pe-2">
                         <div class="nexus-about-hero">
                             <div class="nexus-about-mark"><i class="bi bi-diagram-2-fill"></i></div>
                             <div>
@@ -2552,7 +2569,7 @@
                         </div>
 
                         <div class="row g-3 mt-3">
-                            <div class="col-md-5">
+                            <div class="col-md-4">
                                 <div class="card h-100 border-0 shadow-sm">
                                     <div class="card-body text-center p-4">
                                         <div class="small text-muted mb-2" data-i18n="Scan to follow and support">Scan to follow and support</div>
@@ -2561,7 +2578,7 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="col-md-7">
+                            <div class="col-md-8">
                                 <div class="card h-100 border-0 shadow-sm">
                                     <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-info-circle"></i></span><div><h6 data-i18n="About Nexus">About Nexus</h6></div></div>
                                     <div class="card-body p-4">
@@ -3058,7 +3075,7 @@
     <script src="js/theme.js?v=1.0"></script>
     <!-- Help page interactions (search filter / anchor navigation / accordion) -->
     <script src="js/help.js?v=1.0"></script>
-    <script src="js/core.js?v=6.6"></script>
+    <script src="js/core.js?v=6.7"></script>
     <script src="js/model_tree.js?v=1.0"></script>
     <script src="js/dax_functions.js"></script>
     <script src="js/dax_highlight.js"></script>
@@ -3066,7 +3083,7 @@
     <script src="js/model_funcs.js?v=8.0"></script>
     <script src="js/field_params.js?v=1.0"></script>
     <script src="js/query_builder.js"></script>
-    <script src="js/settings_outline.js?v=1.0"></script>
+    <script src="js/settings_outline.js?v=1.1"></script>
     <script src="js/store.js?v=1.4"></script>
     <script src="js/chat.js?v=7.11"></script>
     <script src="js/html_workspace.js"></script>
