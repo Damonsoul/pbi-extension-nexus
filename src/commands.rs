@@ -3444,8 +3444,81 @@ fn fp_read_tmdl(path: &str, relative: &str) -> Result<String, String> {
         .to_string())
 }
 
+/// relative 为空时扫描整个 PBIP 项目的 definition/ 下所有 TMDL 文件，
+/// 返回 (相对路径, 内容)，供前端字段参数面板按项目定位参数表。
+fn fp_project_tmdl_files(path: &str) -> Result<Vec<(String, String)>, String> {
+    let list = pbip::list_tmdl_files(path);
+    if list.get("success").and_then(Value::as_bool) != Some(true) {
+        return Err(list
+            .get("error")
+            .and_then(Value::as_str)
+            .unwrap_or("无法列出 TMDL 文件")
+            .to_string());
+    }
+    let mut out = Vec::new();
+    for f in list
+        .get("files")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+    {
+        let rel = f.get("path").and_then(Value::as_str).unwrap_or("");
+        if let Ok(content) = fp_read_tmdl(path, rel) {
+            out.push((rel.to_string(), content));
+        }
+    }
+    Ok(out)
+}
+
+fn fp_find_param_file(files: &[(String, String)], name: &str) -> Option<usize> {
+    let target = name.trim().to_ascii_lowercase();
+    files.iter().position(|(_, tmdl)| {
+        field_params::parse_parameters(tmdl)
+            .map(|params| {
+                params.iter().any(|p| {
+                    p.get("name")
+                        .and_then(Value::as_str)
+                        .map(|n| n.eq_ignore_ascii_case(&target))
+                        .unwrap_or(false)
+                })
+            })
+            .unwrap_or(false)
+    })
+}
+
+fn fp_default_relative(name: &str) -> String {
+    let safe: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == ' ' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!(
+        "tables/{}.tmdl",
+        if safe.is_empty() {
+            "FieldParameter"
+        } else {
+            &safe
+        }
+    )
+}
+
 #[tauri::command]
 pub fn fp_parse(path: String, relative: String) -> Result<Value, String> {
+    if relative.trim().is_empty() {
+        let mut params = Vec::new();
+        for (_, tmdl) in fp_project_tmdl_files(&path)? {
+            if let Ok(mut found) = field_params::parse_parameters(&tmdl) {
+                params.append(&mut found);
+            }
+        }
+        return Ok(json!({"success": true, "params": params}));
+    }
     let tmdl = fp_read_tmdl(&path, &relative)?;
     let params = field_params::parse_parameters(&tmdl)?;
     Ok(json!({"success": true, "params": params}))
@@ -3458,9 +3531,19 @@ pub fn fp_build(params: Vec<Value>) -> Result<String, String> {
 
 #[tauri::command]
 pub fn fp_upsert(path: String, relative: String, param: Value) -> Result<Value, String> {
-    let tmdl = fp_read_tmdl(&path, &relative)?;
+    let (rel, tmdl) = if relative.trim().is_empty() {
+        let files = fp_project_tmdl_files(&path)?;
+        let name = param.get("name").and_then(Value::as_str).unwrap_or("");
+        if let Some(idx) = fp_find_param_file(&files, name) {
+            files[idx].clone()
+        } else {
+            (fp_default_relative(name), String::new())
+        }
+    } else {
+        (relative.clone(), fp_read_tmdl(&path, &relative)?)
+    };
     let next = field_params::upsert_parameter(&tmdl, &param)?;
-    let w = pbip::write_tmdl_file(&path, &relative, &next);
+    let w = pbip::write_tmdl_file(&path, &rel, &next);
     Ok(json!({
         "success": w.get("success").and_then(|v| v.as_bool()).unwrap_or(false),
         "tmdl": next,
@@ -3470,9 +3553,22 @@ pub fn fp_upsert(path: String, relative: String, param: Value) -> Result<Value, 
 
 #[tauri::command]
 pub fn fp_delete(path: String, relative: String, name: String) -> Result<Value, String> {
-    let tmdl = fp_read_tmdl(&path, &relative)?;
+    let (rel, tmdl) = if relative.trim().is_empty() {
+        let files = fp_project_tmdl_files(&path)?;
+        match fp_find_param_file(&files, &name) {
+            Some(idx) => files[idx].clone(),
+            None => return Ok(json!({"success": true, "tmdl": ""})),
+        }
+    } else {
+        (relative.clone(), fp_read_tmdl(&path, &relative)?)
+    };
     let next = field_params::delete_parameter(&tmdl, &name)?;
-    let w = pbip::write_tmdl_file(&path, &relative, &next);
+    // 删掉参数表里最后一个参数后内容为空，TMDL 不允许空文件，直接移除该表文件。
+    let w = if next.trim().is_empty() {
+        pbip::delete_tmdl_file(&path, &rel)
+    } else {
+        pbip::write_tmdl_file(&path, &rel, &next)
+    };
     Ok(json!({
         "success": w.get("success").and_then(|v| v.as_bool()).unwrap_or(false),
         "tmdl": next,
@@ -3482,6 +3578,16 @@ pub fn fp_delete(path: String, relative: String, name: String) -> Result<Value, 
 
 #[tauri::command]
 pub fn fp_usage(path: String, relative: String, name: String) -> Result<Value, String> {
+    if relative.trim().is_empty() {
+        let mut used = Vec::new();
+        for (_, tmdl) in fp_project_tmdl_files(&path)? {
+            let r = field_params::parameter_usage(&tmdl, &name);
+            if let Some(items) = r.get("usedBy").and_then(Value::as_array) {
+                used.extend(items.iter().cloned());
+            }
+        }
+        return Ok(json!({"usedBy": used, "count": used.len()}));
+    }
     let tmdl = fp_read_tmdl(&path, &relative)?;
     Ok(field_params::parameter_usage(&tmdl, &name))
 }
@@ -4286,6 +4392,66 @@ pub fn app_exit(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
+    #[test]
+    fn fp_project_level_parse_upsert_delete_and_usage() {
+        let root = std::env::temp_dir().join(format!(
+            "nexus-fp-project-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let def = root.join("Demo.SemanticModel").join("definition");
+        fs::create_dir_all(def.join("tables")).unwrap();
+        fs::write(
+            def.join("tables").join("Metric Selector.tmdl"),
+            concat!(
+                "table 'Metric Selector' =\n",
+                "\tcolumn 'Metric Selector' =\n",
+                "\t\tsourceColumn: [Value1]\n",
+                "\tpartition 'Metric Selector' =\n",
+                "\t\tsource =\n",
+                "\t\t\texpression = { (\"营收\", NAMEOF('Sales'[Revenue]), 0) }\n",
+                "\tannotation ParameterMetadata = \"{\\\"kind\\\":2}\"\n",
+            ),
+        )
+        .unwrap();
+        fs::write(
+            def.join("tables").join("Sales.tmdl"),
+            concat!(
+                "table 'Sales' =\n",
+                "\tmeasure 'Selected' = SELECTEDVALUE('Metric Selector'[Metric Selector])\n",
+                "\tcolumn 'Calc' =\n",
+                "\t\tdataType: String\n",
+                "\t\texpression = SELECTEDVALUE('Metric Selector'[Metric Selector])\n",
+            ),
+        )
+        .unwrap();
+        let p = root.to_str().unwrap().to_owned();
+
+        let parsed = fp_parse(p.clone(), String::new()).unwrap();
+        assert_eq!(parsed["success"], true, "unexpected: {parsed}");
+        assert_eq!(parsed["params"].as_array().unwrap().len(), 1);
+
+        let usage = fp_usage(p.clone(), String::new(), "Metric Selector".into()).unwrap();
+        assert_eq!(usage["count"], 2, "unexpected: {usage}");
+
+        let param = json!({
+            "name": "New Param",
+            "values": [{"label": "营收", "table": "Sales", "name": "Revenue", "type": "measure"}]
+        });
+        let up = fp_upsert(p.clone(), String::new(), param).unwrap();
+        assert_eq!(up["success"], true, "unexpected: {up}");
+        assert!(def.join("tables").join("New Param.tmdl").is_file());
+
+        let parsed = fp_parse(p.clone(), String::new()).unwrap();
+        assert_eq!(parsed["params"].as_array().unwrap().len(), 2);
+
+        let del = fp_delete(p.clone(), String::new(), "New Param".into()).unwrap();
+        assert_eq!(del["success"], true, "unexpected: {del}");
+        let parsed = fp_parse(p, String::new()).unwrap();
+        assert_eq!(parsed["params"].as_array().unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn tool_output_truncation_keeps_short_and_marks_long() {

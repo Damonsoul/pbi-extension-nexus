@@ -971,6 +971,23 @@ pub fn validate_tmdl(relative: &str, content: &str) -> Option<String> {
     None
 }
 
+/// 删除 definition/ 下的单个 TMDL 文件（字段参数表最后一个参数被删除时使用）。
+pub fn delete_tmdl_file(path_str: &str, relative: &str) -> Value {
+    let root = Path::new(path_str);
+    let sm = match find_subdir_suffix(root, ".SemanticModel") {
+        Some(d) => d,
+        None => return json!({"success": false, "error": "未找到 .SemanticModel 文件夹"}),
+    };
+    if let Err(e) = validate_tmdl_relative(relative) {
+        return json!({"success": false, "error": e});
+    }
+    let p = sm.join("definition").join(relative);
+    match fs::remove_file(&p) {
+        Ok(()) => json!({"success": true, "path": relative}),
+        Err(e) => json!({"success": false, "error": format!("删除失败: {}", e)}),
+    }
+}
+
 pub fn write_tmdl_file(path_str: &str, relative: &str, content: &str) -> Value {
     let root = Path::new(path_str);
     let sm = match find_subdir_suffix(root, ".SemanticModel") {
@@ -1201,10 +1218,21 @@ fn build_measure_block(
             expr.trim()
         ));
     }
-    for key in ["formatString", "displayFolder", "isHidden", "lineageTag"] {
+    // 属性键统一使用小写（与 measure_parts / get_measure 一致），输出时映射回 TMDL 属性名。
+    for (key, tmdl_key) in [
+        ("formatstring", "formatString"),
+        ("displayfolder", "displayFolder"),
+        ("ishidden", "isHidden"),
+        ("lineagetag", "lineageTag"),
+        ("detailrows", "detailRows"),
+    ] {
         if let Some(v) = props.get(key).and_then(|v| v.as_str()) {
             if !v.is_empty() {
-                out.push(format!("{prop_pad}{}: {}", key, tmdl_value(v)));
+                if key == "ishidden" && v.eq_ignore_ascii_case("true") {
+                    out.push(format!("{prop_pad}{tmdl_key}"));
+                } else {
+                    out.push(format!("{prop_pad}{tmdl_key}: {}", tmdl_value(v)));
+                }
             }
         }
     }
@@ -1220,8 +1248,8 @@ fn apply_measure_overrides(
 ) {
     for (key, val) in [
         ("description", desc),
-        ("displayFolder", display_folder),
-        ("formatString", format_string),
+        ("displayfolder", display_folder),
+        ("formatstring", format_string),
     ] {
         match val {
             Some(v) if !v.is_empty() => {
@@ -1234,7 +1262,7 @@ fn apply_measure_overrides(
         }
     }
     if let Some(v) = is_hidden {
-        props.insert("isHidden".into(), Value::String(v.to_string()));
+        props.insert("ishidden".into(), Value::String(v.to_string()));
     }
 }
 
@@ -1421,7 +1449,7 @@ pub fn set_measures_folder(
             if let Some((s, e)) = find_measure_range(&lines, &name) {
                 let (_, expr, mut props) = measure_parts(&lines, s, e);
                 props.insert(
-                    "displayFolder".into(),
+                    "displayfolder".into(),
                     Value::String(target_folder.to_string()),
                 );
                 let block = build_measure_block(&name, &expr, &props, indent);
@@ -2221,8 +2249,17 @@ pub fn apply_report_theme(
         .collect();
     let mut file_name = file_name
         .filter(|s| !s.is_empty())
-        .map(str::to_string)
+        .map(|s| s.trim().to_owned())
         .unwrap_or_else(|| format!("{safe}{digits}.json"));
+    // 主题文件名会直接拼到 RegisteredResources 下并写入 report.json，禁止路径穿越与分隔符。
+    if file_name.is_empty()
+        || file_name.starts_with('/')
+        || file_name.contains(['\\', '/', ':'])
+        || file_name.split('/').any(|seg| seg == "..")
+        || file_name.split('\\').any(|seg| seg == "..")
+    {
+        return json!({"success": false, "error": format!("非法主题文件名：{file_name}")});
+    }
     if !file_name.to_lowercase().ends_with(".json") {
         file_name.push_str(".json");
     }
@@ -2404,6 +2441,119 @@ mod tests {
             "TestTheme.json"
         );
         assert!(data["settings"]["useEnhancedTooltips"].as_bool().unwrap());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn apply_theme_rejects_path_traversal_file_name() {
+        let root = std::env::temp_dir().join(format!(
+            "nexus-theme-traversal-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let def = root.join("Demo.Report").join("definition");
+        fs::create_dir_all(&def).unwrap();
+        fs::write(def.join("report.json"), "{}").unwrap();
+        for bad in [
+            "../escape.json",
+            "sub/escape.json",
+            "..\\escape.json",
+            "C:evil.json",
+        ] {
+            let r = apply_report_theme(
+                root.to_str().unwrap(),
+                None,
+                Some("Test Theme"),
+                Some(bad),
+                None,
+                false,
+            );
+            assert_eq!(r["success"], false, "should reject {bad}");
+            assert!(r["error"].as_str().unwrap().contains("非法主题文件名"));
+        }
+        assert!(!root.join("escape.json").exists());
+        assert_eq!(fs::read_to_string(def.join("report.json")).unwrap(), "{}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn measure_update_and_force_add_preserve_existing_properties() {
+        let root = std::env::temp_dir().join(format!(
+            "nexus-measure-props-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let def = root.join("Model.SemanticModel").join("definition");
+        fs::create_dir_all(&def).unwrap();
+        let orig = concat!(
+            "table 'Sales'\n",
+            "\t/// 核心说明\n",
+            "\tmeasure 'Total' = SUM(Sales[Amount])\n",
+            "\t\tformatString: \"0.00\"\n",
+            "\t\tdisplayFolder: \"KPI\"\n",
+            "\t\tisHidden\n",
+            "\t\tlineageTag: abc-123\n",
+            "\t\tdetailRows: \"[Total]\"\n",
+        );
+        fs::write(def.join("Sales.tmdl"), orig).unwrap();
+        let p = root.to_str().unwrap();
+
+        let r = update_measure(
+            p,
+            "Sales",
+            "measure",
+            "Total",
+            "",
+            "SUM(Sales[Qty])",
+            None,
+            None,
+            None,
+        );
+        assert_eq!(r["success"], true, "unexpected: {r}");
+        let after = fs::read_to_string(def.join("Sales.tmdl")).unwrap();
+        assert!(validate_tmdl("tables/Sales.tmdl", &after).is_none());
+        for expected in [
+            "/// 核心说明",
+            "formatString: \"0.00\"",
+            "displayFolder: \"KPI\"",
+            "isHidden",
+            "lineageTag: \"abc-123\"",
+            "detailRows: \"[Total]\"",
+            "SUM(Sales[Qty])",
+        ] {
+            assert!(after.contains(expected), "missing {expected} in:\n{after}");
+        }
+        assert_eq!(after.matches("measure 'Total'").count(), 1);
+
+        let r = add_measure(
+            p,
+            "Sales",
+            "Total",
+            "SUM(Sales[Qty]) * 2",
+            None,
+            None,
+            Some("0.000"),
+            None,
+            true,
+        );
+        assert_eq!(r["success"], true, "unexpected: {r}");
+        let after = fs::read_to_string(def.join("Sales.tmdl")).unwrap();
+        assert!(after.contains("formatString: \"0.000\""));
+        assert!(after.contains("displayFolder: \"KPI\""));
+        assert!(after.contains("/// 核心说明"));
+        assert!(after.contains("isHidden"));
+        assert!(after.contains("lineageTag: \"abc-123\""));
+        assert_eq!(after.matches("measure 'Total'").count(), 1);
+
+        let r = set_measures_folder(
+            p,
+            &[json!({"table": "Sales", "name": "Total"})],
+            "Sales",
+            "新分组",
+        );
+        assert_eq!(r["success"], true, "unexpected: {r}");
+        let after = fs::read_to_string(def.join("Sales.tmdl")).unwrap();
+        assert!(after.contains("displayFolder: \"新分组\""));
+        assert!(after.contains("formatString: \"0.000\""));
+        assert!(after.contains("lineageTag: \"abc-123\""));
         let _ = fs::remove_dir_all(&root);
     }
 

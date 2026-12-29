@@ -507,8 +507,11 @@ pub fn parameter_usage(tmdl: &str, name: &str) -> Value {
     }
     let needle_quoted = format!("'{}'", target).to_ascii_lowercase();
     let needle_bare = format!("{}[", target).to_ascii_lowercase();
+    // 官方 TMDL 中 column 声明可以没有 `=`（如 `column 'Calc'`），
+    // measure 也支持单行内联表达式（`measure X = SELECTEDVALUE(...)`）；
+    // 因此 `=` 及其后的内联表达式均为可选，并把内联表达式计入扫描正文。
     let decl_re = Regex::new(
-        r#"^(?P<indent>\s*)(?P<kind>measure|column)\s+(?:'(?P<q>(?:[^']|'')*)'|(?P<b>[^\s=\[]+))\s*="#,
+        r#"^(?P<indent>\s*)(?P<kind>measure|column)\s+(?:'(?P<q>(?:[^']|'')*)'|(?P<b>[^\s=\[\r\n]+))(?:\s*=\s*(?P<inline>.*))?$"#,
     )
     .expect("对象声明正则");
 
@@ -530,8 +533,12 @@ pub fn parameter_usage(tmdl: &str, name: &str) -> Value {
                 .or_else(|| caps.name("b").map(|m| m.as_str().to_string()))
                 .unwrap_or_default();
 
-            // 收集缩进更深的行作为该对象的表达式正文。
-            let mut body = String::new();
+            // 声明行上的内联表达式 + 缩进更深的行共同组成该对象的表达式正文。
+            let mut body = caps
+                .name("inline")
+                .map(|m| m.as_str().trim())
+                .unwrap_or_default()
+                .to_string();
             let mut j = i + 1;
             while j < lines.len() {
                 let l = lines[j];
@@ -665,6 +672,30 @@ table 'Sales' =
         assert_eq!(arr[0]["name"], "Selected Metric");
         assert_eq!(arr[0]["table"], "Sales");
         assert_eq!(parameter_usage(tmdl, "No Such Param")["count"], 0);
+    }
+
+    #[test]
+    fn parameter_usage_scans_inline_measures_and_official_columns() {
+        let tmdl = concat!(
+            "table 'Metric Selector' =\n",
+            "\tcolumn 'Metric Selector' =\n",
+            "\t\tsourceColumn: [Value1]\n",
+            "\tpartition 'Metric Selector' =\n",
+            "\t\tsource =\n",
+            "\t\t\texpression = { (\"营收\", NAMEOF('Sales'[Revenue]), 0) }\n",
+            "\ntable 'Sales' =\n",
+            "\tmeasure 'Inline' = SELECTEDVALUE('Metric Selector'[Metric Selector])\n",
+            "\tcolumn 'Calc' =\n",
+            "\t\tdataType: String\n",
+            "\t\texpression = SELECTEDVALUE('Metric Selector'[Metric Selector])\n",
+        );
+        let usage = parameter_usage(tmdl, "Metric Selector");
+        assert_eq!(usage["count"], 2, "unexpected: {usage}");
+        let arr = usage["usedBy"].as_array().unwrap();
+        assert_eq!(arr[0]["kind"], "measure");
+        assert_eq!(arr[0]["name"], "Inline");
+        assert_eq!(arr[1]["kind"], "column");
+        assert_eq!(arr[1]["name"], "Calc");
     }
 
     #[test]
