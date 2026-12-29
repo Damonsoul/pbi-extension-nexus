@@ -26,6 +26,8 @@
 .cloud-form label { color: var(--nx-text-2, #495057); }
 .cloud-form .form-control { background: var(--nx-surface, #fff); color: var(--nx-text, #212529); border-color: var(--nx-border, #ced4da); }
 .cloud-advanced-toggle a { color: #3B82F6; font-size: .85rem; text-decoration: none; }
+.cloud-portal-link { color: #3B82F6; line-height: 1; font-size: .82rem; text-decoration: none; opacity: .85; }
+.cloud-portal-link:hover { color: #3B82F6; opacity: 1; }
 .cloud-advanced {
     padding: 12px; margin-bottom: 12px; border-radius: 8px;
     background: var(--nx-surface-2, #f8f9fa); border: 1px solid var(--nx-border, #dee2e6);

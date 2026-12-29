@@ -1348,12 +1348,21 @@
                                 <a href="javascript:void(0)" onclick="cloudToggleAdvanced()" data-i18n="Advanced settings">Advanced settings</a>
                             </div>
                             <div id="cloud-advanced" class="d-none cloud-advanced">
-                                <label class="form-label small" for="cloud-tenant" data-i18n="Tenant ID">Tenant ID</label>
+                                <div class="d-flex align-items-center gap-2 mb-1">
+                                    <label class="form-label small mb-0" for="cloud-tenant" data-i18n="Tenant ID">Tenant ID</label>
+                                    <button type="button" id="cloud-tenant-link" class="cloud-portal-link btn btn-link btn-sm p-0" role="link" onclick="cloudOpenPortalLink('cloud-tenant-link')" data-i18n-title="Where to get Tenant ID" title="Where to get Tenant ID" aria-label="Where to get Tenant ID"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></button>
+                                </div>
                                 <input id="cloud-tenant" type="text" class="form-control form-control-sm mb-2" value="organizations">
-                                <label class="form-label small" for="cloud-client-id" data-i18n="Client ID">Client ID</label>
+                                <div class="d-flex align-items-center gap-2 mb-1">
+                                    <label class="form-label small mb-0" for="cloud-client-id" data-i18n="Client ID">Client ID</label>
+                                    <button type="button" id="cloud-client-id-link" class="cloud-portal-link btn btn-link btn-sm p-0" role="link" onclick="cloudOpenPortalLink('cloud-client-id-link')" data-i18n-title="Where to get Client ID" title="Where to get Client ID" aria-label="Where to get Client ID"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></button>
+                                </div>
                                 <input id="cloud-client-id" type="text" class="form-control form-control-sm mb-2">
                                 <div id="cloud-client-hint" class="small text-muted mb-2"></div>
-                                <label class="form-label small" for="cloud-client-secret" data-i18n="Client Secret (optional)">Client Secret (optional)</label>
+                                <div class="d-flex align-items-center gap-2 mb-1">
+                                    <label class="form-label small mb-0" for="cloud-client-secret" data-i18n="Client Secret (optional)">Client Secret (optional)</label>
+                                    <button type="button" id="cloud-client-secret-link" class="cloud-portal-link btn btn-link btn-sm p-0" role="link" onclick="cloudOpenPortalLink('cloud-client-secret-link')" data-i18n-title="Where to get Client Secret" title="Where to get Client Secret" aria-label="Where to get Client Secret"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></button>
+                                </div>
                                 <input id="cloud-client-secret" type="password" class="form-control form-control-sm mb-2" autocomplete="off">
                                 <label class="form-label small" for="cloud-rls-roles" data-i18n="RLS roles (comma separated, optional)">RLS roles (comma separated, optional)</label>
                                 <input id="cloud-rls-roles" type="text" class="form-control form-control-sm" autocomplete="off" onchange="cloudSaveRlsRoles()">
@@ -1361,7 +1370,7 @@
 
                             <div id="cloud-login-error" class="cloud-error d-none alert alert-danger py-2 small mb-3"></div>
                             <button id="cloud-login-btn" type="button" class="btn btn-primary w-100" onclick="cloudDoLogin()" data-i18n="Sign in">Sign in</button>
-                            <div id="cloud-login-info" class="small text-muted mt-3"></div>
+                            <div id="cloud-login-info" class="small text-muted mt-3 d-none"></div>
                         </div>
                     </div>
                 </div>

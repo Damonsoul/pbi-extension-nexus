@@ -4,6 +4,17 @@
 
     const GLOBAL_CLIENT_ID = "81262f9e-b732-4e88-b2ae-b76c57c1b94c";
     const AI_PANEL_WIDTH = 450;
+    // 固定白名单：按当前云端跳转到 Azure 门户中生成对应凭据的页面，绝不拼接用户输入
+    const PORTAL_LINKS = {
+        china: {
+            tenant: "https://portal.azure.cn/#blade/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/Properties",
+            client: "https://portal.azure.cn/#blade/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/RegisteredApps",
+        },
+        global: {
+            tenant: "https://portal.azure.com/#blade/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/Properties",
+            client: "https://portal.azure.com/#blade/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/RegisteredApps",
+        },
+    };
 
     const state = {
         cloud: "china",
@@ -58,6 +69,32 @@
     }
 
     // ---- 登录 ----
+    function cloudSetPortalLink(id, kind, tooltip, ariaLabel) {
+        const el = $(id);
+        if (!el) return;
+        if (PORTAL_LINKS[state.cloud] && PORTAL_LINKS[state.cloud][kind]) {
+            const href = PORTAL_LINKS[state.cloud][kind];
+            el.setAttribute("data-portal-url", href);
+            const tip = t(tooltip, tooltip);
+            const label = t(ariaLabel, ariaLabel);
+            el.setAttribute("title", tip);
+            el.setAttribute("aria-label", label);
+            el.setAttribute("data-i18n-title", tooltip);
+            el.classList.remove("d-none");
+        }
+        if (typeof window.nexusTranslate === "function") window.nexusTranslate(el);
+    }
+    function cloudOpenPortalLink(id) {
+        const el = $(id);
+        if (!el) return;
+        const url = el.getAttribute("data-portal-url");
+        if (url && PORTAL_LINKS[state.cloud] &&
+            Object.values(PORTAL_LINKS[state.cloud]).indexOf(url) >= 0 &&
+            typeof window.openExternal === "function") {
+            window.openExternal(url);
+        }
+    }
+
     function cloudSelectCloud(cloud) {
         const next = cloud === "global" ? "global" : "china";
         const cid = $("cloud-client-id");
@@ -74,13 +111,25 @@
         const hint = $("cloud-client-hint");
         if (hint) {
             hint.textContent = state.cloud === "china"
-                ? "世纪互联需要在 21Vianet 租户中注册应用并填写其客户端 ID；国际版已预填公共客户端 ID。"
-                : "国际版已预填公共客户端 ID；如遇 MFA / 条件访问，ROPC 不支持，请改用支持交互式登录的应用。";
+                ? t("21Vianet requires an app registration in your tenant; click the link next to Client ID to open the portal.",
+                    "21Vianet requires an app registration in your tenant; click the link next to Client ID to open the portal.")
+                : t("Global is prefilled with a public client ID; you can still use your own app registration.",
+                    "Global is prefilled with a public client ID; you can still use your own app registration.");
         }
         const info = $("cloud-login-info");
-        if (info) info.textContent = state.cloud === "china"
-            ? "世纪互联端点：login.chinacloudapi.cn / api.powerbi.cn"
-            : "国际版端点：login.microsoftonline.com / api.powerbi.com";
+        if (info) {
+            info.textContent = "";
+            info.classList.add("d-none");
+        }
+        cloudSetPortalLink("cloud-tenant-link", "tenant",
+            "Open Azure portal tenant properties to copy Directory (Tenant) ID",
+            "Where to get Tenant ID");
+        cloudSetPortalLink("cloud-client-id-link", "client",
+            "Open Azure portal App registrations to copy Application (Client) ID",
+            "Where to get Client ID");
+        cloudSetPortalLink("cloud-client-secret-link", "client",
+            "In App registrations, open Certificates & secrets to create a Client secret",
+            "Where to get Client Secret");
     }
 
     function cloudToggleAdvanced() {
@@ -869,6 +918,7 @@
 
     window.cloudInitPage = cloudInitPage;
     window.cloudSelectCloud = cloudSelectCloud;
+    window.cloudOpenPortalLink = cloudOpenPortalLink;
     window.cloudToggleAdvanced = cloudToggleAdvanced;
     window.cloudDoLogin = cloudDoLogin;
     window.cloudDoLogout = cloudDoLogout;

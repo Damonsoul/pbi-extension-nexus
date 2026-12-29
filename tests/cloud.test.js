@@ -150,7 +150,7 @@ test('cloud.js 语法可加载并暴露页面入口函数', () => {
     vm.createContext(sandbox);
     vm.runInContext(cloudJs, sandbox);
     for (const name of [
-        'cloudInitPage', 'cloudSelectCloud', 'cloudDoLogin', 'cloudDoLogout',
+        'cloudInitPage', 'cloudSelectCloud', 'cloudOpenPortalLink', 'cloudDoLogin', 'cloudDoLogout',
         'cloudRefresh', 'cloudSelectWorkspace', 'cloudOpenReportByIndex',
         'cloudBackToBrowse', 'cloudToggleAi', 'cloudClearChat', 'cloudAiSend',
         'cloudRetryReport', 'cloudOnLeave', 'cloudSaveRlsRoles', 'cloudAiAutoGrow',
@@ -487,8 +487,11 @@ test('cloudSelectCloud 切换云端时重置 client_id', () => {
         'cloud-client-id': { value: '' },
         'cloud-tab-china': { classList: { toggle: () => {} } },
         'cloud-tab-global': { classList: { toggle: () => {} } },
-        'cloud-client-hint': { textContent: '' },
-        'cloud-login-info': { textContent: '' },
+        'cloud-client-hint': { textContent: '', classList: { add: () => {}, remove: () => {} } },
+        'cloud-login-info': { textContent: '', classList: { add: () => {}, remove: () => {} } },
+        'cloud-tenant-link': { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, classList: { add: () => {}, remove: () => {} } },
+        'cloud-client-id-link': { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, classList: { add: () => {}, remove: () => {} } },
+        'cloud-client-secret-link': { attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, classList: { add: () => {}, remove: () => {} } },
     };
     const sandbox = { window: {}, document: { addEventListener: () => {}, getElementById: (id) => els[id] || null }, console };
     vm.createContext(sandbox);
@@ -507,3 +510,117 @@ test('cloudSelectCloud 切换云端时重置 client_id', () => {
     sel('china');
     assert.equal(cid.value, 'china-client');
 });
+
+test('登录页hint与login-info不含任何端点/域名文案', () => {
+    // 静态源码层面：cloud.js 登录相关代码不应写入任何端点或域名
+    const loginSection = cloudJs.slice(
+        cloudJs.indexOf('function cloudSelectCloud'),
+        cloudJs.indexOf('function cloudToggleAdvanced')
+    );
+    for (const host of ['chinacloudapi.cn', 'api.powerbi.cn', 'login.microsoftonline.com', 'api.powerbi.com', '端点', 'endpoint', 'ROPC', 'MFA']) {
+        assert.doesNotMatch(loginSection, new RegExp(host, 'i'), `登录文案仍含 ${host}`);
+    }
+    // index.html 登录视图可见文本也不含端点
+    const loginView = html.slice(html.indexOf('id="cloud-login-view"'), html.indexOf('id="cloud-browse-view"'));
+    for (const host of ['chinacloudapi.cn', 'api.powerbi.cn', 'login.microsoftonline.com', 'api.powerbi.com', '端点']) {
+        assert.doesNotMatch(loginView, new RegExp(host, 'i'), `登录视图仍含 ${host}`);
+    }
+    // 运行时：两个云端的 hint 非空且无端点，login-info 清空
+    function run(cloud) {
+        const els = makeEls();
+        const sandbox = { window: {}, document: { addEventListener: () => {}, getElementById: (id) => els[id] || null }, console };
+        vm.createContext(sandbox);
+        vm.runInContext(cloudJs, sandbox);
+        sandbox.window.cloudSelectCloud(cloud);
+        return els;
+    }
+    for (const cloud of ['china', 'global']) {
+        const els = run(cloud);
+        assert.ok(els['cloud-client-hint'].textContent.trim().length > 0, `${cloud} hint 不应为空`);
+        assert.equal(els['cloud-login-info'].textContent, '', `${cloud} login-info 应清空`);
+        for (const host of ['chinacloudapi.cn', 'api.powerbi.cn', 'login.microsoftonline.com', 'api.powerbi.com', '端点']) {
+            assert.doesNotMatch(els['cloud-client-hint'].textContent, new RegExp(host, 'i'));
+        }
+    }
+});
+
+test('高级设置中的「在哪里获取」链接按云端指向正确的 Azure 门户页面并经 openExternal 打开', () => {
+    const opened = [];
+    function run(cloud) {
+        const els = makeEls();
+        const sandbox = {
+            window: {
+                openExternal: (url) => opened.push([cloud, url]),
+                nexusTranslate: () => {},
+            },
+            document: { addEventListener: () => {}, getElementById: (id) => els[id] || null },
+            console,
+        };
+        vm.createContext(sandbox);
+        vm.runInContext(cloudJs, sandbox);
+        sandbox.window.cloudSelectCloud(cloud);
+        return { els, win: sandbox.window };
+    }
+    const expected = {
+        china: {
+            tenant: 'https://portal.azure.cn/#blade/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/Properties',
+            client: 'https://portal.azure.cn/#blade/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/RegisteredApps',
+        },
+        global: {
+            tenant: 'https://portal.azure.com/#blade/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/Properties',
+            client: 'https://portal.azure.com/#blade/Microsoft_AAD_IAM/ActiveDirectoryMenuBlade/RegisteredApps',
+        },
+    };
+    for (const cloud of ['china', 'global']) {
+        const { els, win } = run(cloud);
+        assert.equal(els['cloud-tenant-link'].getAttribute('data-portal-url'), expected[cloud].tenant);
+        assert.equal(els['cloud-client-id-link'].getAttribute('data-portal-url'), expected[cloud].client);
+        assert.equal(els['cloud-client-secret-link'].getAttribute('data-portal-url'), expected[cloud].client);
+        assert.match(els['cloud-client-secret-link'].getAttribute('title'), /Certificates & secrets/);
+        for (const id of ['cloud-tenant-link', 'cloud-client-id-link', 'cloud-client-secret-link']) {
+            assert.ok(els[id].getAttribute('aria-label'), `${id} 缺少 aria-label`);
+            win.cloudOpenPortalLink(id);
+        }
+    }
+    assert.deepEqual(opened, [
+        ['china', expected.china.tenant],
+        ['china', expected.china.client],
+        ['china', expected.china.client],
+        ['global', expected.global.tenant],
+        ['global', expected.global.client],
+        ['global', expected.global.client],
+    ]);
+});
+
+test('index.html 高级设置包含三个外部跳转图标按钮且无 target=_blank', () => {
+    for (const id of ['cloud-tenant-link', 'cloud-client-id-link', 'cloud-client-secret-link']) {
+        const m = html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>[\\s\\S]*?<\\/button>`));
+        assert.ok(m, `缺少 ${id}`);
+        assert.match(m[0], /bi-box-arrow-up-right/);
+        assert.match(m[0], /role="link"/);
+        assert.match(m[0], /title="[^"]+"/);
+        assert.match(m[0], /aria-label="[^"]+"/);
+        assert.match(m[0], new RegExp(`onclick="cloudOpenPortalLink\\('${id}'\\)"`));
+        assert.doesNotMatch(m[0], /target="_blank"/);
+    }
+    assert.match(coreJs, /open_external_url/);
+});
+
+function makeEls() {
+    const link = () => ({
+        attrs: {},
+        setAttribute(k, v) { this.attrs[k] = v; },
+        getAttribute(k) { return this.attrs[k]; },
+        classList: { add: () => {}, remove: () => {} },
+    });
+    return {
+        'cloud-client-id': { value: '' },
+        'cloud-tab-china': { classList: { toggle: () => {} } },
+        'cloud-tab-global': { classList: { toggle: () => {} } },
+        'cloud-client-hint': { textContent: '' },
+        'cloud-login-info': { textContent: '', classList: { add: () => {}, remove: () => {} } },
+        'cloud-tenant-link': link(),
+        'cloud-client-id-link': link(),
+        'cloud-client-secret-link': link(),
+    };
+}
