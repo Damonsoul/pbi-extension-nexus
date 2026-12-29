@@ -1498,6 +1498,38 @@ async fn cloud_api_get(state: &State<'_, Arc<AppState>>, url: &str) -> Result<Va
     Err("云端认证失败，请重新登录".to_string())
 }
 
+/// Power BI REST POST JSON：401 时尝试续期并重放一次；返回 (状态码, 响应文本)。
+async fn cloud_api_post(
+    state: &State<'_, Arc<AppState>>,
+    url: &str,
+    body: &Value,
+) -> Result<(u16, String), String> {
+    for attempt in 0..2 {
+        let sess = cloud_ensure_token(state).await?;
+        let resp = state
+            .http
+            .post(url)
+            .bearer_auth(&sess.access_token)
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| format!("请求 Power BI 接口失败: {e}"))?;
+        let status = resp.status().as_u16();
+        let text = resp.text().await.unwrap_or_default();
+        if status == 401 && attempt == 0 {
+            {
+                let mut guard = state.cloud.lock().map_err(|e| e.to_string())?;
+                if let Some(s) = guard.as_mut() {
+                    s.expires_at = 0;
+                }
+            }
+            continue;
+        }
+        return Ok((status, text));
+    }
+    Err("云端认证失败，请重新登录".to_string())
+}
+
 #[tauri::command]
 pub async fn cloud_login(
     state: State<'_, Arc<AppState>>,
@@ -1611,9 +1643,12 @@ pub async fn cloud_open_report(
     state: State<'_, Arc<AppState>>,
     workspace_id: String,
     report_id: String,
+    rls_roles: Option<String>,
 ) -> Result<Value, String> {
     let sess = cloud_ensure_token(&state).await?;
     let ep = cloudmod::endpoints(&sess.cloud);
+    let cloud_name = sess.cloud.clone();
+    let login_user = sess.username.clone();
     let wid = workspace_id.trim();
     let rid = report_id.trim();
     if rid.is_empty() {
@@ -1632,11 +1667,13 @@ pub async fn cloud_open_report(
         .filter(|s| !s.is_empty())
         .unwrap_or("")
         .to_string();
+    // 世纪互联返回的 embedUrl 可能仍指向 app.powerbi.com，按云端环境统一改写主机；
+    // 缺失时用当前云端端点拼回退地址（世纪互联为 app.powerbi.cn/reportEmbed）。
     let embed_url = detail
         .get("embedUrl")
         .and_then(Value::as_str)
+        .map(|s| cloudmod::normalize_embed_url(&cloud_name, s))
         .filter(|s| !s.is_empty())
-        .map(|s| s.to_string())
         .unwrap_or_else(|| cloudmod::build_embed_url(ep.embed_base, rid, &wid));
     let workspace_name = if personal {
         "我的工作区".to_string()
@@ -1648,17 +1685,50 @@ pub async fn cloud_open_report(
             .and_then(|v| v.get("name").and_then(Value::as_str).map(|s| s.to_string()))
             .unwrap_or_else(|| wid.to_string())
     };
+    // RLS：配置了角色时走 GenerateToken，按指定用户名 + 角色签发 Embed 令牌；
+    // 个人工作区该接口 404 时回退到 Aad 令牌（RLS 按登录用户生效）。
+    let roles = cloudmod::parse_rls_roles(rls_roles.as_deref().unwrap_or(""));
+    let mut embed_token: Option<(String, i64)> = None;
+    if !roles.is_empty() {
+        let dataset_id = detail
+            .get("datasetId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        if dataset_id.is_empty() {
+            return Err("该报表未绑定数据集，无法按 RLS 角色生成嵌入令牌".to_string());
+        }
+        let token_url = cloudmod::generate_token_url(ep.api_base, &wid, rid);
+        let body = cloudmod::generate_token_body(dataset_id, rid, &login_user, &roles);
+        let (status, text) = cloud_api_post(&state, &token_url, &body).await?;
+        if status >= 400 {
+            if !(personal && status == 404) {
+                return Err(format!(
+                    "按 RLS 角色生成嵌入令牌失败：{}",
+                    cloudmod::map_http_error(status, &text)
+                ));
+            }
+        } else {
+            let v: Value =
+                serde_json::from_str(&text).map_err(|e| format!("解析嵌入令牌响应失败: {e}"))?;
+            embed_token = Some(cloudmod::parse_embed_token(&v, cloudmod::now_secs())?);
+        }
+    }
     // 上面的 REST 调用可能已触发令牌续期，返回前重读当前会话，避免返回过期 token。
     let sess = cloud_session(&state)?;
+    let (access_token, token_type, expires_at) = match embed_token {
+        Some((tok, exp)) => (tok, "Embed", exp),
+        None => (sess.access_token.to_string(), "Aad", sess.expires_at),
+    };
     Ok(json!({
         "embedUrl": embed_url,
         "reportId": rid,
         "reportName": name,
         "workspaceId": wid,
         "workspaceName": workspace_name,
-        "accessToken": sess.access_token,
-        "tokenType": "Aad",
-        "expiresAt": sess.expires_at,
+        "accessToken": access_token,
+        "tokenType": token_type,
+        "expiresAt": expires_at,
         "cloud": sess.cloud,
     }))
 }
@@ -1668,6 +1738,7 @@ pub async fn cloud_ai_chat(
     state: State<'_, Arc<AppState>>,
     messages: Vec<Value>,
     context: String,
+    profile_id: Option<String>,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
     let profiles = cfg
@@ -1676,18 +1747,30 @@ pub async fn cloud_ai_chat(
         .cloned()
         .unwrap_or_default();
     let active_id = cfg.get("active_profile_id").and_then(Value::as_str);
-    let profile = profiles
-        .iter()
-        .find(|p| p.get("id").and_then(Value::as_str) == active_id)
-        .or_else(|| profiles.first())
-        .cloned()
-        .unwrap_or_else(|| {
-            json!({
-                "api_key": cfg.get("api_key").unwrap_or(&json!("")),
-                "api_base": cfg.get("api_base").unwrap_or(&json!("")),
-                "model_name": cfg.get("model_name").unwrap_or(&json!("")),
+    let wanted = profile_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let profile = if let Some(pid) = wanted {
+        profiles
+            .iter()
+            .find(|p| p.get("id").and_then(Value::as_str) == Some(pid))
+            .cloned()
+            .ok_or_else(|| format!("未找到所选模型配置（{pid}），请检查模型配置"))?
+    } else {
+        profiles
+            .iter()
+            .find(|p| p.get("id").and_then(Value::as_str) == active_id)
+            .or_else(|| profiles.first())
+            .cloned()
+            .unwrap_or_else(|| {
+                json!({
+                    "api_key": cfg.get("api_key").unwrap_or(&json!("")),
+                    "api_base": cfg.get("api_base").unwrap_or(&json!("")),
+                    "model_name": cfg.get("model_name").unwrap_or(&json!("")),
+                })
             })
-        });
+    };
     let api_key = profile
         .get("api_key")
         .and_then(Value::as_str)

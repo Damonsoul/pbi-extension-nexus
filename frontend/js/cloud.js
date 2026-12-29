@@ -15,13 +15,19 @@
         selectedWorkspaceName: "",
         chinaClientId: "",
         currentReport: null,
+        currentReportArgs: null,
         embed: null,
         syncTimer: null,
         refreshTimer: null,
+        loadTimer: null,
+        reportLoaded: false,
+        pageVisible: false,
         context: "",
         chat: [],
         busy: false,
         aiOpen: true,
+        profiles: [],
+        profileId: "",
     };
 
     function api() {
@@ -82,7 +88,52 @@
         if (el) el.classList.toggle("d-none");
     }
 
+    // 高级设置里的 RLS 角色（非敏感配置，持久化为 cloud_rls_roles）
+    function cloudRlsRoles() {
+        const el = $("cloud-rls-roles");
+        return el ? String(el.value || "").trim() : "";
+    }
+    async function cloudSaveRlsRoles() {
+        try {
+            if (typeof api().save_config === "function") {
+                await api().save_config("cloud_rls_roles", cloudRlsRoles());
+            }
+        } catch (_) {}
+    }
+
+    // ---- AI 模型选择（与「智能对话」页一致：来自 model_profiles） ----
+    function cloudLoadProfiles(cfg) {
+        const list = (cfg && Array.isArray(cfg.model_profiles)) ? cfg.model_profiles : [];
+        state.profiles = list.filter(function (p) { return p && p.id; });
+        const active = (cfg && cfg.active_profile_id) ? String(cfg.active_profile_id) : "";
+        if (!state.profileId || !state.profiles.some(function (p) { return p.id === state.profileId; })) {
+            state.profileId = state.profiles.some(function (p) { return p.id === active; })
+                ? active
+                : (state.profiles[0] ? state.profiles[0].id : "");
+        }
+        cloudRenderProfileSelect();
+    }
+    function cloudRenderProfileSelect() {
+        const sel = $("cloud-ai-model");
+        if (!sel) return;
+        if (!state.profiles.length) {
+            sel.innerHTML = '<option value="">' + esc(t("Default model", "Default model")) + '</option>';
+            sel.disabled = true;
+            return;
+        }
+        sel.disabled = false;
+        sel.innerHTML = state.profiles.map(function (p) {
+            const label = (p.name || p.id) + (p.model_name ? " · " + p.model_name : (p.provider ? " · " + p.provider : ""));
+            return '<option value="' + esc(p.id) + '"' + (p.id === state.profileId ? " selected" : "") + '>' + esc(label) + '</option>';
+        }).join("");
+    }
+    function cloudSelectModel() {
+        const sel = $("cloud-ai-model");
+        if (sel) state.profileId = sel.value || "";
+    }
+
     async function cloudInitPage() {
+        state.pageVisible = true;
         cloudSelectCloud(state.cloud);
         try {
             const cfg = await api().get_config();
@@ -95,6 +146,9 @@
                 if (ten && !ten.value) ten.value = cfg.cloud_last_tenant || "organizations";
                 const cid = $("cloud-client-id");
                 if (cid && !cid.value) cid.value = cfg.cloud_last_client_id || (state.cloud === "global" ? GLOBAL_CLIENT_ID : "");
+                const rls = $("cloud-rls-roles");
+                if (rls && !rls.value) rls.value = cfg.cloud_rls_roles || "";
+                cloudLoadProfiles(cfg);
             }
         } catch (_) {}
         try {
@@ -104,12 +158,23 @@
                 state.cloud = st.cloud || "global";
                 state.username = st.username || "";
                 cloudSelectCloud(state.cloud);
+                // 已打开报表时切回本页：保留报表视图、对话与上下文，只恢复嵌入与同步
+                if (state.loggedIn && state.currentReport) {
+                    await cloudResumeReport();
+                    return;
+                }
                 showView("browse");
                 cloudLoadWorkspaces();
                 return;
             }
         } catch (_) {}
         showView("login");
+    }
+
+    // 离开云端页：暂停同步/刷新定时器，但不销毁嵌入实例（切回时可直接恢复）
+    function cloudOnLeave() {
+        state.pageVisible = false;
+        cloudStopTimers();
     }
 
     async function cloudDoLogin() {
@@ -133,6 +198,7 @@
             });
             state.loggedIn = true;
             state.username = (res && res.username) || username;
+            await cloudSaveRlsRoles();
             const pw = $("cloud-password");
             if (pw) pw.value = "";
             const sec = $("cloud-client-secret");
@@ -152,6 +218,8 @@
         try { await api().cloudLogout(); } catch (_) {}
         state.loggedIn = false;
         state.currentReport = null;
+        state.currentReportArgs = null;
+        state.reportLoaded = false;
         state.chat = [];
         showView("login");
     }
@@ -241,7 +309,10 @@
         cloudStopTimers();
         cloudResetEmbed();
         state.currentReport = null;
+        state.currentReportArgs = null;
+        state.reportLoaded = false;
         state.chat = [];
+        cloudHideReportError();
         showView("browse");
         cloudLoadWorkspaces();
     }
@@ -264,69 +335,381 @@
         await cloudOpenReport(state.selectedWorkspaceId, r.id, r.name);
     }
 
+    // 全新打开报表：清空对话/上下文后获取令牌并嵌入
     async function cloudOpenReport(workspaceId, reportId, reportName) {
-        cloudStopTimers();
-        cloudResetEmbed();
-        const loading = $("cloud-report-loading");
-        if (loading) loading.classList.remove("d-none");
-        showView("report");
-        const nameEl = $("cloud-report-name");
-        const wsEl = $("cloud-report-ws");
-        if (nameEl) nameEl.textContent = reportName || reportId;
-        if (wsEl) wsEl.textContent = state.selectedWorkspaceName;
         state.chat = [];
         state.context = "";
         cloudRenderChat();
         cloudSetAiOpen(true);
+        await cloudFetchAndEmbed({ workspaceId: workspaceId, reportId: reportId, reportName: reportName }, { keepChat: false });
+    }
+
+    // 重试当前报表（保留对话）
+    function cloudRetryReport() {
+        const a = state.currentReportArgs || (state.currentReport ? {
+            workspaceId: state.currentReport.workspaceId,
+            reportId: state.currentReport.reportId,
+            reportName: state.currentReport.reportName,
+        } : null);
+        if (!a || !a.reportId) return;
+        cloudFetchAndEmbed(a, { keepChat: true });
+    }
+
+    // 获取令牌 + 报表信息并嵌入。keepChat=true 时保留已有对话与上下文（续期 / 重试 / 切回恢复）。
+    async function cloudFetchAndEmbed(args, opts) {
+        opts = opts || {};
+        const workspaceId = args.workspaceId;
+        const reportId = args.reportId;
+        const reportName = args.reportName;
+        cloudStopTimers();
+        cloudResetEmbed();
+        state.currentReportArgs = { workspaceId: workspaceId, reportId: reportId, reportName: reportName };
+        state.reportLoaded = false;
+        cloudHideReportError();
+        const nameEl = $("cloud-report-name");
+        const wsEl = $("cloud-report-ws");
+        if (nameEl) nameEl.textContent = reportName || reportId;
+        if (wsEl) wsEl.textContent = (state.currentReport && state.currentReport.workspaceName) || state.selectedWorkspaceName || "";
+        showView("report");
+        cloudShowLoading("正在获取令牌", "Fetching token...");
+        const stepTimer = setTimeout(function () {
+            cloudSetLoadingText("正在获取报表信息", "Fetching report info...");
+        }, 900);
         try {
-            const info = await api().cloudOpenReport({ workspaceId: workspaceId, reportId: reportId });
+            const info = await api().cloudOpenReport({
+                workspaceId: workspaceId,
+                reportId: reportId,
+                rlsRoles: cloudRlsRoles(),
+            });
+            clearTimeout(stepTimer);
             state.currentReport = info;
             if (nameEl) nameEl.textContent = info.reportName || reportName || reportId;
-            if (wsEl) wsEl.textContent = info.workspaceName || state.selectedWorkspaceName;
+            if (wsEl) wsEl.textContent = info.workspaceName || state.selectedWorkspaceName || "";
+            cloudSetLoadingText("正在获取报表信息", "Fetching report info...");
             cloudEmbedReport(info);
-            // 令牌到期前 2 分钟自动重新获取并嵌入
-            const ms = Math.max(60000, ((info.expiresAt || 0) - Math.floor(Date.now() / 1000) - 120) * 1000);
-            state.refreshTimer = setTimeout(function () {
-                if (state.currentReport && state.currentReport.reportId === reportId) {
-                    cloudOpenReport(workspaceId, reportId, reportName);
-                }
-            }, ms);
+            cloudScheduleRefresh(info);
         } catch (e) {
-            cloudAppendMessage("assistant", errText(e), true);
-        } finally {
-            if (loading) loading.classList.add("d-none");
+            clearTimeout(stepTimer);
+            const msg = errText(e);
+            cloudHideLoading();
+            cloudShowReportError(msg, cloudBuildDiagnostics({ reportId: reportId, workspaceId: workspaceId }));
+            cloudAppendMessage("assistant", msg, true);
         }
+    }
+
+    // 切回云端页且已有打开的报表：保留报表视图与对话，恢复嵌入与 5 秒同步；
+    // 令牌 2 分钟内过期或嵌入实例已不存在时重新调用 cloud_open_report。
+    async function cloudResumeReport() {
+        const info = state.currentReport;
+        if (!info) return;
+        state.pageVisible = true;
+        showView("report");
+        const nameEl = $("cloud-report-name");
+        const wsEl = $("cloud-report-ws");
+        if (nameEl) nameEl.textContent = info.reportName || info.reportId;
+        if (wsEl) wsEl.textContent = info.workspaceName || "";
+        cloudSetAiOpen(state.aiOpen);
+        updateContextChip();
+        cloudRenderChat();
+        const now = Math.floor(Date.now() / 1000);
+        const nearExpiry = !info.expiresAt || (info.expiresAt - now) < 120;
+        if (nearExpiry || !state.embed) {
+            const args = state.currentReportArgs || {
+                workspaceId: info.workspaceId,
+                reportId: info.reportId,
+                reportName: info.reportName,
+            };
+            await cloudFetchAndEmbed(args, { keepChat: true });
+            return;
+        }
+        // 已加载过的嵌入实例：重新调整尺寸并恢复同步定时器
+        cloudHideReportError();
+        if (state.reportLoaded) {
+            cloudHideLoading();
+            cloudResizeEmbed();
+            cloudSyncContext();
+            cloudStartSyncTimer();
+        } else {
+            cloudResizeEmbed();
+            cloudStartLoadTimer();
+        }
+        cloudScheduleRefresh(info);
+        setTimeout(cloudResizeEmbed, 150);
+    }
+
+    function cloudResizeEmbed() {
+        try {
+            if (state.embed && typeof state.embed.resize === "function") state.embed.resize();
+        } catch (_) {}
+        try {
+            if (typeof window.dispatchEvent === "function" && typeof Event === "function") {
+                window.dispatchEvent(new Event("resize"));
+            }
+        } catch (_) {}
+    }
+
+    // 令牌到期前 2 分钟自动重新获取并嵌入（保留对话与上下文）
+    function cloudScheduleRefresh(info) {
+        if (state.refreshTimer) { clearTimeout(state.refreshTimer); state.refreshTimer = null; }
+        if (!info) return;
+        const ms = Math.max(60000, ((info.expiresAt || 0) - Math.floor(Date.now() / 1000) - 120) * 1000);
+        const args = state.currentReportArgs || {
+            workspaceId: info.workspaceId,
+            reportId: info.reportId,
+            reportName: info.reportName,
+        };
+        state.refreshTimer = setTimeout(function () {
+            if (state.currentReport && state.currentReport.reportId === info.reportId) {
+                cloudFetchAndEmbed(args, { keepChat: true });
+            }
+        }, ms);
+    }
+
+    // ---- 报表区加载状态 / 错误提示 ----
+    function cloudShowLoading(zh, en) {
+        cloudSetLoadingText(zh, en);
+        const el = $("cloud-report-loading");
+        if (el) el.classList.remove("d-none");
+    }
+    function cloudSetLoadingText(zh, en) {
+        const txt = $("cloud-report-loading-text");
+        if (txt) txt.textContent = t(en, en);
+    }
+    function cloudHideLoading() {
+        const el = $("cloud-report-loading");
+        if (el) el.classList.add("d-none");
+    }
+    function cloudShowReportError(msg, diag) {
+        const box = $("cloud-report-error");
+        const m = $("cloud-report-error-msg");
+        const d = $("cloud-report-error-diag");
+        if (m) m.textContent = msg || "";
+        if (d) {
+            d.textContent = diag || "";
+            d.classList.toggle("d-none", !diag);
+        }
+        if (box) box.classList.remove("d-none");
+    }
+    function cloudHideReportError() {
+        const box = $("cloud-report-error");
+        if (box) box.classList.add("d-none");
+    }
+
+    function cloudEmbedHost(url) {
+        const s = String(url || "");
+        const m = /^[a-z]+:\/\/([^/?#]+)/i.exec(s);
+        return m ? m[1] : "";
+    }
+
+    // Power BI SDK 定位：powerbi-client 的 UMD 把导出（models 等）挂在 window["powerbi-client"]，
+    // 同时把 Service 实例挂到 window.powerbi（embed / reset 在此）。两处都兼容，缺一不可。
+    function cloudPbiSdk() {
+        const w = window;
+        const client = w["powerbi-client"] || null;
+        let svc = null;
+        if (w.powerbi && typeof w.powerbi.embed === "function") svc = w.powerbi;
+        else if (client && client.service && typeof client.service.embed === "function") svc = client.service;
+        const models = (client && client.models) || (w.powerbi && w.powerbi.models) || null;
+        return { svc: svc, models: models };
+    }
+    // TokenType: Aad=0, Embed=1；Permissions.Read=0（SDK 枚举值；SDK 缺 models 时用数值常量）
+    function cloudTokenTypeValue(models, name) {
+        const en = models && models.TokenType;
+        if (en && en[name] !== undefined) return en[name];
+        return name === "Embed" ? 1 : 0;
+    }
+    function cloudPermissionsRead(models) {
+        const en = models && models.Permissions;
+        if (en && en.Read !== undefined) return en.Read;
+        return 0;
+    }
+
+    // 令牌摘要（不输出令牌内容，只看形态与长度，便于判断是否拿到嵌入令牌）
+    function cloudTokenSummary(tok) {
+        const s = String(tok || "");
+        if (!s) return t("(empty)", "(empty)");
+        const kind = s.split(".").length === 3 ? "JWT" : t("opaque token", "opaque token");
+        return kind + " " + t("length", "length") + " " + s.length;
+    }
+
+    // 记录页面内发生的 CSP 拦截（例如 frame-src / script-src 被拦），供诊断面板显示
+    let cloudCspViolation = "";
+    try {
+        if (typeof document !== "undefined" && document.addEventListener) {
+            document.addEventListener("securitypolicyviolation", function (ev) {
+                if (!ev) return;
+                cloudCspViolation = (ev.violatedDirective || ev.effectiveDirective || "") + " " + (ev.blockedURI || "");
+            });
+        }
+    } catch (_) {}
+
+    // 页面内可读到的 CSP（Tauri 通常以响应头注入，页面内读不到时给出说明）
+    function cloudCspText() {
+        if (cloudCspViolation) return t("violation: ", "violation: ") + cloudCspViolation;
+        try {
+            const m = (typeof document !== "undefined" && document.querySelector)
+                ? document.querySelector('meta[http-equiv="Content-Security-Policy"]') : null;
+            if (m) {
+                const c = m.getAttribute("content") || "";
+                const parts = c.split(";").map(function (x) { return x.trim(); })
+                    .filter(function (x) { return /^(default-src|script-src|frame-src|child-src|connect-src|style-src)\b/.test(x); });
+                if (parts.length) return parts.join("; ");
+            }
+        } catch (_) {}
+        return t("injected by app (not readable in page)", "injected by app (not readable in page)");
+    }
+
+    // 嵌入后 DOM 里的 iframe（由 SDK 创建或回退分支创建）及其主机
+    function cloudIframeInfo() {
+        try {
+            const el = $("cloud-report-embed");
+            const fr = el && el.querySelector ? el.querySelector("iframe") : null;
+            if (!fr) return t("(none)", "(none)");
+            const src = (fr.getAttribute ? (fr.getAttribute("src") || "") : "");
+            const host = cloudEmbedHost(src) || "-";
+            const sb = fr.getAttribute ? fr.getAttribute("sandbox") : "";
+            return host + " " + t("(present)", "(present)") + (sb ? " sandbox=" + sb : "");
+        } catch (_) {
+            return "-";
+        }
+    }
+
+    // 加载失败/超时时展示的诊断信息：embedUrl、令牌类型、SDK 加载情况、iframe、CSP、报表与工作区 ID
+    function cloudBuildDiagnostics(info) {
+        const i = info || state.currentReport || {};
+        const sdk = cloudPbiSdk();
+        const scriptEl = (typeof document !== "undefined" && document.querySelector)
+            ? document.querySelector('script[src*="powerbi.min.js"]') : null;
+        const isEmbedToken = String(i.tokenType || "").toLowerCase() === "embed";
+        const sdkTokenType = isEmbedToken ? "Embed" : "Aad";
+        return [
+            "embedUrl: " + (i.embedUrl || "-"),
+            "host: " + (cloudEmbedHost(i.embedUrl) || "-"),
+            "tokenType: " + (i.tokenType || "-") + " (sdk " + sdkTokenType + ")",
+            "accessToken: " + cloudTokenSummary(i.accessToken),
+            "powerbi: window.powerbi=" + (sdk.svc ? "ok" : "missing") +
+                ", window[\"powerbi-client\"].models=" + (sdk.models ? "ok" : "missing") +
+                ", script powerbi.min.js=" + (scriptEl ? "ok" : "missing"),
+            "embedMode: " + (sdk.svc ? "powerbi.embed" : "iframe-fallback"),
+            "iframe: " + cloudIframeInfo(),
+            "csp: " + cloudCspText(),
+            "reportId: " + (i.reportId || "-"),
+            "workspaceId: " + (i.workspaceId || "-"),
+            t("Check network connectivity (21Vianet needs app.powerbi.cn / api.powerbi.cn) or RLS roles",
+                "Check network connectivity (21Vianet needs app.powerbi.cn / api.powerbi.cn) or RLS roles"),
+        ].join("\n");
+    }
+
+    function cloudHandleEmbedError(ev) {
+        const d = (ev && ev.detail) || {};
+        let msg = d.message || d.detailedMessage || (typeof d === "string" ? d : "") || "";
+        if (d.detailedMessage && d.message && d.detailedMessage !== d.message) {
+            msg = d.message + "\n" + d.detailedMessage;
+        }
+        if (!msg) msg = t("Power BI embed error", "Power BI embed error");
+        cloudClearLoadTimer();
+        cloudHideLoading();
+        cloudShowReportError(msg, cloudBuildDiagnostics());
+        cloudAppendMessage("assistant", msg, true);
+    }
+
+    function cloudClearLoadTimer() {
+        if (state.loadTimer) { clearTimeout(state.loadTimer); state.loadTimer = null; }
+    }
+    // 25 秒内未收到 loaded 事件：在报表区显示超时诊断
+    function cloudStartLoadTimer() {
+        cloudClearLoadTimer();
+        state.loadTimer = setTimeout(function () {
+            state.loadTimer = null;
+            if (state.reportLoaded) return;
+            const diag = cloudBuildDiagnostics();
+            const msg = t("Report load timed out (no loaded event within 25s)", "Report load timed out (no loaded event within 25s)");
+            cloudHideLoading();
+            cloudShowReportError(msg, diag);
+            cloudAppendMessage("assistant", msg + "\n" + diag, true);
+        }, 25000);
+    }
+
+    function cloudEmbedOn(rep, name, fn) {
+        try {
+            if (rep && typeof rep.on === "function") rep.on(name, fn);
+        } catch (_) {}
+    }
+
+    // 兜底捕获加载期间未处理的 Promise 拒绝（Power BI SDK 内部错误）
+    let cloudGlobalErrBound = false;
+    function cloudBindGlobalErrors() {
+        if (cloudGlobalErrBound || typeof window.addEventListener !== "function") return;
+        cloudGlobalErrBound = true;
+        window.addEventListener("unhandledrejection", function (ev) {
+            if (!state.embed || state.reportLoaded) return;
+            const r = ev && ev.reason;
+            const msg = (r && (r.message || r.detailedMessage)) || (typeof r === "string" ? r : "");
+            if (!msg) return;
+            cloudHandleEmbedError({ detail: { message: msg } });
+        });
     }
 
     function cloudEmbedReport(info) {
         const el = $("cloud-report-embed");
         if (!el) return;
+        el.innerHTML = "";
+        cloudClearLoadTimer();
+        cloudHideReportError();
+        state.reportLoaded = false;
+        cloudShowLoading("Loading report...", "Loading report...");
         try {
-            if (window.powerbi && window.powerbi.models && typeof window.powerbi.embed === "function") {
-                const models = window.powerbi.models;
+            const sdk = cloudPbiSdk();
+            if (sdk.svc) {
+                const models = sdk.models;
+                const isEmbedToken = String(info.tokenType || "").toLowerCase() === "embed";
                 const config = {
                     type: "report",
                     id: info.reportId,
                     embedUrl: info.embedUrl,
                     accessToken: info.accessToken,
-                    tokenType: models.TokenType.Aad,
-                    permissions: models.Permissions.Read,
+                    tokenType: cloudTokenTypeValue(models, isEmbedToken ? "Embed" : "Aad"),
+                    permissions: cloudPermissionsRead(models),
                     settings: {
                         panes: { filters: { visible: true }, pageNavigation: { visible: true } },
                     },
                 };
-                state.embed = window.powerbi.embed(el, config);
-                state.embed.on("loaded", function () {
+                state.embed = sdk.svc.embed(el, config);
+                cloudBindGlobalErrors();
+                cloudEmbedOn(state.embed, "loaded", function () {
+                    state.reportLoaded = true;
+                    cloudClearLoadTimer();
+                    cloudHideLoading();
+                    cloudHideReportError();
                     cloudSyncContext();
-                    cloudStopSyncTimer();
-                    state.syncTimer = setInterval(cloudSyncContext, 5000);
+                    // 页面已离开时不重启同步定时器（切回时由 cloudResumeReport 恢复）
+                    if (state.pageVisible) cloudStartSyncTimer();
                 });
-                state.embed.on("pageChanged", function () { cloudSyncContext(); });
+                cloudEmbedOn(state.embed, "error", cloudHandleEmbedError);
+                cloudEmbedOn(state.embed, "unhandled", cloudHandleEmbedError);
+                cloudEmbedOn(state.embed, "pageChanged", function () { cloudSyncContext(); });
+                cloudStartLoadTimer();
             } else {
+                // SDK 未加载：回退 iframe（无令牌，通常无法显示），立即给出诊断而不是一直转圈
                 el.innerHTML = '<iframe src="' + esc(info.embedUrl) + '" style="width:100%;height:100%;border:0;" title="Power BI Report"></iframe>';
+                const fr = el.querySelector ? el.querySelector("iframe") : null;
+                if (fr && typeof fr.addEventListener === "function") {
+                    fr.addEventListener("load", function () {
+                        state.reportLoaded = true;
+                        cloudClearLoadTimer();
+                        cloudHideLoading();
+                        cloudHideReportError();
+                    });
+                }
+                const sdkMsg = t("Power BI SDK not loaded (powerbi.min.js), using iframe fallback", "Power BI SDK not loaded (powerbi.min.js), using iframe fallback");
+                cloudShowReportError(sdkMsg, cloudBuildDiagnostics(info));
+                cloudAppendMessage("assistant", sdkMsg, true);
+                cloudStartLoadTimer();
             }
         } catch (e) {
-            el.innerHTML = '<div class="cloud-empty">' + esc(errText(e)) + '</div>';
+            cloudClearLoadTimer();
+            cloudHideLoading();
+            cloudShowReportError(errText(e), cloudBuildDiagnostics(info));
         }
     }
 
@@ -385,19 +768,27 @@
     function cloudStopSyncTimer() {
         if (state.syncTimer) { clearInterval(state.syncTimer); state.syncTimer = null; }
     }
+    function cloudStartSyncTimer() {
+        cloudStopSyncTimer();
+        state.syncTimer = setInterval(cloudSyncContext, 5000);
+    }
     function cloudStopTimers() {
         cloudStopSyncTimer();
         if (state.refreshTimer) { clearTimeout(state.refreshTimer); state.refreshTimer = null; }
+        cloudClearLoadTimer();
     }
 
-    // ---- 右侧 AI 副驾驶 ----
+    // ---- 右侧 AI 副驾驶（外观与「智能对话」页一致） ----
     function cloudToggleAi() { cloudSetAiOpen(!state.aiOpen); }
     function cloudSetAiOpen(open) {
         state.aiOpen = !!open;
         const panel = $("cloud-ai-panel");
         if (panel) panel.classList.toggle("collapsed", !state.aiOpen);
         const btn = $("cloud-ai-toggle");
-        if (btn) btn.classList.toggle("active", state.aiOpen);
+        if (btn) {
+            btn.classList.toggle("active", state.aiOpen);
+            btn.setAttribute("aria-pressed", state.aiOpen ? "true" : "false");
+        }
     }
     function cloudClearChat() {
         state.chat = [];
@@ -408,10 +799,24 @@
         const empty = $("cloud-ai-empty");
         if (empty) empty.classList.toggle("d-none", state.chat.length > 0);
         if (!box) return;
+        box.style.display = state.chat.length ? "" : "none";
         box.innerHTML = state.chat.map(function (m) {
-            return '<div class="cloud-ai-msg ' + m.role + (m.error ? ' error' : '') + '">' + esc(m.content) + '</div>';
+            if (m.role === "user") {
+                return '<div class="cloud-ai-row user"><div class="cloud-ai-bubble">' + esc(m.content) + '</div></div>';
+            }
+            return '<div class="cloud-ai-row assistant">' +
+                '<div class="cloud-ai-avatar"><i class="bi bi-robot"></i></div>' +
+                '<div class="cloud-ai-body' + (m.error ? ' error' : '') + '">' + esc(m.content) + '</div>' +
+                '</div>';
         }).join("");
         box.scrollTop = box.scrollHeight;
+    }
+    function cloudAiAutoGrow(ta) {
+        if (!ta) return;
+        try {
+            ta.style.height = "auto";
+            ta.style.height = Math.min(120, Math.max(40, ta.scrollHeight)) + "px";
+        } catch (_) {}
     }
     function cloudAppendMessage(role, content, isError) {
         state.chat.push({ role: role, content: content, error: !!isError });
@@ -429,7 +834,7 @@
         const ta = $("cloud-ai-text");
         const text = (ta && ta.value.trim()) || "";
         if (!text) return;
-        if (ta) ta.value = "";
+        if (ta) { ta.value = ""; ta.style.height = ""; }
         state.busy = true;
         const send = $("cloud-ai-send");
         if (send) send.disabled = true;
@@ -441,7 +846,7 @@
                 return m.role !== "assistant" || (i !== placeholderIdx && !m.error);
             }).filter(function (m) { return m.role === "user" || m.role === "assistant"; })
               .map(function (m) { return { role: m.role, content: m.content }; });
-            const res = await api().cloudAiChat({ messages: msgs, context: state.context });
+            const res = await api().cloudAiChat({ messages: msgs, context: state.context, profileId: state.profileId || "" });
             state.chat[placeholderIdx] = { role: "assistant", content: (res && res.content) || "", error: false };
         } catch (e) {
             state.chat[placeholderIdx] = { role: "assistant", content: errText(e), error: true };
@@ -471,10 +876,16 @@
     window.cloudFilterWorkspaces = cloudFilterWorkspaces;
     window.cloudSelectWorkspace = cloudSelectWorkspace;
     window.cloudOpenReportByIndex = cloudOpenReportByIndex;
+    window.cloudOpenReport = cloudOpenReport;
+    window.cloudSelectModel = cloudSelectModel;
     window.cloudBackToBrowse = cloudBackToBrowse;
+    window.cloudRetryReport = cloudRetryReport;
+    window.cloudOnLeave = cloudOnLeave;
+    window.cloudSaveRlsRoles = cloudSaveRlsRoles;
     window.cloudToggleAi = cloudToggleAi;
     window.cloudClearChat = cloudClearChat;
     window.cloudAiKeyDown = cloudAiKeyDown;
+    window.cloudAiAutoGrow = cloudAiAutoGrow;
     window.cloudAiSend = cloudAiSend;
     window.NexusCloud = { state: state, cloudSyncContext: cloudSyncContext, cloudRenderChat: cloudRenderChat };
 })();

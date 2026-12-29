@@ -315,6 +315,95 @@ pub fn build_embed_url(embed_base: &str, report_id: &str, group_id: &str) -> Str
     }
 }
 
+/// 按云端环境改写 embedUrl 主机：世纪互联统一为 app.powerbi.cn，国际版统一为 app.powerbi.com。
+/// 世纪互联 API 返回的 embedUrl 可能仍指向 app.powerbi.com，不改写会导致嵌入加载失败。
+pub fn normalize_embed_url(cloud: &str, url: &str) -> String {
+    let u = url.trim();
+    if u.is_empty() {
+        return String::new();
+    }
+    let (want_host, wrong_host) = if normalize_cloud(cloud) == CLOUD_CHINA {
+        ("app.powerbi.cn", "app.powerbi.com")
+    } else {
+        ("app.powerbi.com", "app.powerbi.cn")
+    };
+    let (scheme, rest) = if let Some(r) = u.strip_prefix("https://") {
+        ("https://", r)
+    } else if let Some(r) = u.strip_prefix("http://") {
+        ("http://", r)
+    } else {
+        return u.to_string();
+    };
+    let host_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let host = &rest[..host_end];
+    if host.eq_ignore_ascii_case(wrong_host) {
+        format!("{scheme}{want_host}{}", &rest[host_end..])
+    } else {
+        u.to_string()
+    }
+}
+
+/// 解析 RLS 角色列表：逗号分隔（兼容中文逗号 / 分号 / 换行），去空白与重复。
+pub fn parse_rls_roles(raw: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for part in raw.split([',', '，', ';', '；', '\n']) {
+        let s = part.trim();
+        if !s.is_empty() && !out.iter().any(|x| x == s) {
+            out.push(s.to_string());
+        }
+    }
+    out
+}
+
+/// GenerateToken 接口：共享工作区走 /groups/{gid}/reports/{rid}/GenerateToken，
+/// 个人工作区走 /reports/{rid}/GenerateToken（失败时调用方回退 Aad 令牌）。
+pub fn generate_token_url(api_base: &str, group_id: &str, report_id: &str) -> String {
+    let base = api_base.trim_end_matches('/');
+    let rid = report_id.trim();
+    let gid = group_id.trim();
+    if is_personal_group(gid) {
+        format!("{base}/reports/{rid}/GenerateToken")
+    } else {
+        format!("{base}/groups/{gid}/reports/{rid}/GenerateToken")
+    }
+}
+
+/// GenerateToken 请求体：带 identities（RLS 角色）时按指定用户名与角色生效。
+pub fn generate_token_body(
+    dataset_id: &str,
+    report_id: &str,
+    username: &str,
+    roles: &[String],
+) -> Value {
+    let ds = dataset_id.trim();
+    let rid = report_id.trim();
+    json!({
+        "datasets": [{"id": ds}],
+        "reports": [{"id": rid, "allowEdit": false}],
+        "identities": [{
+            "username": username.trim(),
+            "roles": roles,
+            "datasets": [ds],
+        }],
+    })
+}
+
+/// 解析 GenerateToken 响应：token + expiration（ISO-8601，解析失败时回退 1 小时）。
+pub fn parse_embed_token(body: &Value, now: i64) -> Result<(String, i64), String> {
+    let token = body
+        .get("token")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Power BI 未返回嵌入令牌（token 为空）".to_string())?;
+    let exp = body
+        .get("expiration")
+        .and_then(Value::as_str)
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s.trim()).ok())
+        .map(|d| d.timestamp())
+        .unwrap_or(now + 3600);
+    Ok((token.to_string(), exp))
+}
+
 /// 解析工作区列表：首项为「我的工作区」（id 为空），其后为各共享工作区。
 pub fn parse_workspaces(body: &Value) -> Vec<Value> {
     let mut out = vec![json!({
@@ -684,6 +773,91 @@ mod tests {
             build_embed_url("https://app.powerbi.com/reportEmbed", "r1", "Me"),
             "https://app.powerbi.com/reportEmbed?reportId=r1"
         );
+    }
+
+    #[test]
+    fn embed_url_host_rewritten_per_cloud() {
+        // 世纪互联返回 app.powerbi.com → 改写为 app.powerbi.cn，路径与查询原样保留
+        assert_eq!(
+            normalize_embed_url(
+                "china",
+                "https://app.powerbi.com/reportEmbed?reportId=r1&groupId=g1&config=eyJhIjoxfQ"
+            ),
+            "https://app.powerbi.cn/reportEmbed?reportId=r1&groupId=g1&config=eyJhIjoxfQ"
+        );
+        // 国际版反过来把 app.powerbi.cn 改回 app.powerbi.com
+        assert_eq!(
+            normalize_embed_url("global", "https://app.powerbi.cn/reportEmbed?reportId=r1"),
+            "https://app.powerbi.com/reportEmbed?reportId=r1"
+        );
+        // 主机已正确时不改动
+        assert_eq!(
+            normalize_embed_url("china", "https://app.powerbi.cn/reportEmbed?reportId=r1"),
+            "https://app.powerbi.cn/reportEmbed?reportId=r1"
+        );
+        assert_eq!(
+            normalize_embed_url("global", "https://app.powerbi.com/reportEmbed?reportId=r1"),
+            "https://app.powerbi.com/reportEmbed?reportId=r1"
+        );
+        // 其它主机（如 api.powerbi.cn / 自定义域）不改写
+        assert_eq!(
+            normalize_embed_url("china", "https://api.powerbi.cn/v1.0/myorg"),
+            "https://api.powerbi.cn/v1.0/myorg"
+        );
+        assert_eq!(normalize_embed_url("china", "  "), "");
+    }
+
+    #[test]
+    fn china_fallback_embed_url_uses_cn_host() {
+        let ep = endpoints("china");
+        assert_eq!(
+            build_embed_url(ep.embed_base, "r1", "g1"),
+            "https://app.powerbi.cn/reportEmbed?reportId=r1&groupId=g1"
+        );
+    }
+
+    #[test]
+    fn rls_roles_split_trim_and_dedupe() {
+        assert_eq!(parse_rls_roles(""), Vec::<String>::new());
+        assert_eq!(parse_rls_roles("  , ， "), Vec::<String>::new());
+        assert_eq!(
+            parse_rls_roles(" SalesRep , Manager，SalesRep; "),
+            vec!["SalesRep".to_string(), "Manager".to_string()]
+        );
+    }
+
+    #[test]
+    fn generate_token_url_and_body_follow_powerbi_shape() {
+        let ep = endpoints("china");
+        assert_eq!(
+            generate_token_url(ep.api_base, "g1", "r1"),
+            "https://api.powerbi.cn/v1.0/myorg/groups/g1/reports/r1/GenerateToken"
+        );
+        assert_eq!(
+            generate_token_url(ep.api_base, "me", "r1"),
+            "https://api.powerbi.cn/v1.0/myorg/reports/r1/GenerateToken"
+        );
+        let roles = vec!["SalesRep".to_string(), "Manager".to_string()];
+        let body = generate_token_body("d1", "r1", " u@contoso.cn ", &roles);
+        assert_eq!(body["datasets"][0]["id"], "d1");
+        assert_eq!(body["reports"][0]["id"], "r1");
+        assert_eq!(body["reports"][0]["allowEdit"], false);
+        assert_eq!(body["identities"][0]["username"], "u@contoso.cn");
+        assert_eq!(body["identities"][0]["roles"][0], "SalesRep");
+        assert_eq!(body["identities"][0]["roles"][1], "Manager");
+        assert_eq!(body["identities"][0]["datasets"][0], "d1");
+    }
+
+    #[test]
+    fn parse_embed_token_reads_token_and_expiration() {
+        let body = json!({"token": "et", "expiration": "2026-12-29T12:00:00Z"});
+        let (tok, exp) = parse_embed_token(&body, 0).unwrap();
+        assert_eq!(tok, "et");
+        // 2026-12-29T12:00:00Z = 1798545600
+        assert_eq!(exp, 1_798_545_600);
+        let (_, fallback) = parse_embed_token(&json!({"token": "t"}), 1000).unwrap();
+        assert_eq!(fallback, 4600);
+        assert!(parse_embed_token(&json!({}), 0).is_err());
     }
 
     #[test]

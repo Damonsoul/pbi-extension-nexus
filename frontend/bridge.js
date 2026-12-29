@@ -2269,6 +2269,7 @@ async function browse_folder() {
         return await ti("cloud_open_report", {
             workspace_id: a.workspaceId !== undefined ? a.workspaceId : (a.workspace_id || ""),
             report_id: a.reportId || a.report_id || "",
+            rls_roles: a.rlsRoles !== undefined ? a.rlsRoles : (a.rls_roles || ""),
         });
     }
     async function cloudAiChat(args) {
@@ -2276,6 +2277,7 @@ async function browse_folder() {
         return await ti("cloud_ai_chat", {
             messages: a.messages || [],
             context: a.context || "",
+            profile_id: a.profileId !== undefined ? a.profileId : (a.profile_id || ""),
         });
     }
 
