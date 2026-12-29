@@ -13,6 +13,11 @@
     var _latest = null;
     var _checking = false;
     var _installing = false;
+    var _launching = false;
+    // 已下载并通过校验的安装包（路径 + 对应版本）。只有用户在重启确认框里
+    // 明确点「立即重启并安装」后才会启动它；点「稍后」时保留，不退出。
+    var _readyInstallerPath = "";
+    var _readyInstallerVersion = "";
     // 版本号的唯一来源是后端 app_info（Cargo.toml 编译期注入）。页面里
     // 任何展示版本号的位置都读这里，不要写死数字。
     var _appVersion = "";
@@ -81,6 +86,9 @@
         } else if (stage === "verifying") {
             label = "Verifying installer...";
             percent = 100;
+        } else if (stage === "ready") {
+            label = "Ready to install";
+            percent = 100;
         } else if (stage === "installing") {
             label = "Launching installer...";
             percent = 100;
@@ -97,7 +105,7 @@
             bar.style.width = percent + "%";
             bar.setAttribute("aria-valuenow", String(percent));
             // 校验/安装阶段不再显示「滚动」动画，避免看起来仍在下载。
-            if (stage === "verifying" || stage === "installing" || stage === "restarting") {
+            if (stage === "verifying" || stage === "ready" || stage === "installing" || stage === "restarting") {
                 bar.classList.remove("progress-bar-animated", "progress-bar-striped");
             }
         }
@@ -166,16 +174,28 @@
         var box = el("nexus-update-modal-manual");
         if (box) box.classList.add("d-none");
     }
-    /** 安装器已启动：提示用户重启以完成替换（安装进程会占用应用目录）。 */
-    function promptRestart() {
-        var message = t("The installer has started. Nexus will close now and reopen when installation finishes.");
-        var title = t("Update ready");
-        if (typeof window.nexusConfirm === "function") {
-            window.nexusConfirm(message, title).then(function (ok) {
-                if (ok) exitForUpdate();
-            }).catch(function () { exitForUpdate(); });
-        } else if (window.confirm(message)) {
-            exitForUpdate();
+    /**
+     * 应用内重启确认框（Bootstrap modal）。安装包此时只下载并校验完毕，
+     * 安装器尚未启动：用户点「立即重启并安装」才调用 updater_launch_installer，
+     * 点「稍后」则留在应用里，已下载的安装包保留。
+     */
+    function showRestartModal() {
+        var node = el("nexusUpdateRestartModal");
+        if (!node) return;
+        if (window.bootstrap && window.bootstrap.Modal && typeof window.bootstrap.Modal.getOrCreateInstance === "function") {
+            window.bootstrap.Modal.getOrCreateInstance(node).show();
+        } else {
+            node.classList.remove("d-none");
+            node.style.display = "block";
+        }
+    }
+    function hideRestartModal() {
+        var node = el("nexusUpdateRestartModal");
+        if (!node) return;
+        if (window.bootstrap && window.bootstrap.Modal && typeof window.bootstrap.Modal.getOrCreateInstance === "function") {
+            window.bootstrap.Modal.getOrCreateInstance(node).hide();
+        } else {
+            node.style.display = "none";
         }
     }
     async function exitForUpdate() {
@@ -318,6 +338,12 @@
     function renderResult(r) {
         _latest = r;
         var available = !!(r && r.update_available);
+        // 版本变了（或已无可用更新）就丢弃之前缓存的安装包，避免装错版本。
+        if (_readyInstallerPath
+            && (!available || (_readyInstallerVersion && String(r.latest_version || "") !== _readyInstallerVersion))) {
+            _readyInstallerPath = "";
+            _readyInstallerVersion = "";
+        }
         markAvailable(available);
         if (available) {
             setStatus("Update available", r.latest_version || "");
@@ -363,6 +389,12 @@
         var a = api();
         if (!a || !a.updater_install) { setStatus("Updates are unavailable in this environment"); return; }
         if (_installing) return;
+        if (_readyInstallerPath) {
+            // 已经下载并通过校验：不再重新下载，直接重新弹出重启确认框。
+            hideModal();
+            showRestartModal();
+            return;
+        }
         _installing = true;
         var target = _latest && _latest.asset_name;
         showInstall(false);
@@ -386,9 +418,23 @@
                 }
                 return;
             }
-            setStatus("Installer launched");
-            updateProgress("installing", 0, 0);
-            promptRestart();
+            // 后端此时只完成下载/校验/缓存，安装器尚未启动；等用户明确确认。
+            var readyPath = String((r && r.path) || "").trim();
+            if (!readyPath) {
+                var noPathMsg = "Update failed: installer path is missing";
+                setStatus("Update failed", noPathMsg);
+                showInstall(true);
+                if (typeof window.nexusAlert === "function") {
+                    window.nexusAlert(noPathMsg, t("Update failed"));
+                }
+                return;
+            }
+            _readyInstallerPath = readyPath;
+            _readyInstallerVersion = String((r && r.version) || (_latest && _latest.latest_version) || "");
+            setStatus("Update ready to install");
+            updateProgress("ready", 0, 0);
+            hideModal();
+            showRestartModal();
         } catch (e) {
             var errMsg = String((e && e.message) || e);
             setStatus("Update failed", errMsg);
@@ -401,6 +447,62 @@
             _installing = false;
             if (confirmBtn) confirmBtn.disabled = false;
             if (cancelBtn) cancelBtn.disabled = false;
+        }
+    };
+
+    /** 重启确认框「稍后」：不退出、不启动安装器，保留已下载的安装包。 */
+    window.nexusUpdateRestartLater = function () {
+        hideRestartModal();
+        if (_readyInstallerPath) {
+            setStatus("Update ready to install");
+            showInstall(true);
+        }
+    };
+
+    /** 重启确认框「立即重启并安装」：用户明确同意后才启动安装器并退出。 */
+    window.nexusConfirmRestartInstall = async function () {
+        var a = api();
+        if (!a || !a.updater_launch_installer) {
+            setStatus("Updates are unavailable in this environment");
+            return;
+        }
+        if (_launching) return;
+        var path = _readyInstallerPath;
+        if (!path) {
+            hideRestartModal();
+            return;
+        }
+        _launching = true;
+        var confirmBtn = el("nexus-update-restart-confirm");
+        var laterBtn = el("nexus-update-restart-later");
+        if (confirmBtn) confirmBtn.disabled = true;
+        if (laterBtn) laterBtn.disabled = true;
+        try {
+            var r = await a.updater_launch_installer(path);
+            if (!r || r.success === false) {
+                var failMsg = (r && (r.msg || r.error)) || "Unknown error";
+                setStatus("Update failed", failMsg);
+                showInstall(true);
+                if (typeof window.nexusAlert === "function") {
+                    window.nexusAlert(failMsg, t("Update failed"));
+                }
+                return;
+            }
+            setStatus("Installer launched");
+            updateProgress("restarting", 0, 0);
+            hideRestartModal();
+            await exitForUpdate();
+        } catch (e) {
+            var errMsg = String((e && e.message) || e);
+            setStatus("Update failed", errMsg);
+            showInstall(true);
+            if (typeof window.nexusAlert === "function") {
+                window.nexusAlert(errMsg, t("Update failed"));
+            }
+        } finally {
+            _launching = false;
+            if (confirmBtn) confirmBtn.disabled = false;
+            if (laterBtn) laterBtn.disabled = false;
         }
     };
 

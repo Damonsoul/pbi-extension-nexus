@@ -257,6 +257,7 @@ pub fn run() {
             commands::pbitool_unregister,
             commands::updater_check,
             commands::updater_install,
+            commands::updater_launch_installer,
             commands::app_exit,
             commands::util_self_check,
             // 日志与诊断（错误弹窗）

@@ -2697,6 +2697,27 @@
         </div>
     </div>
 
+    <!-- Update Restart Confirm Modal：只有点「立即重启并安装」才启动安装器并退出 -->
+    <div class="modal fade" id="nexusUpdateRestartModal" tabindex="-1" aria-labelledby="nexusUpdateRestartTitle" data-bs-backdrop="static" data-bs-keyboard="false">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header bg-primary text-white">
+                    <h5 class="modal-title" id="nexusUpdateRestartTitle" data-i18n="Update ready"><i class="bi bi-arrow-repeat me-2"></i>Update ready</h5>
+                </div>
+                <div class="modal-body">
+                    <p class="mb-2" data-i18n="The update has been downloaded and verified. Restart Nexus now to install it?">The update has been downloaded and verified. Restart Nexus now to install it?</p>
+                    <p class="small text-muted mb-0" data-i18n="If you choose Later, Nexus stays open and the downloaded installer is kept for the next time.">If you choose Later, Nexus stays open and the downloaded installer is kept for the next time.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" id="nexus-update-restart-later" data-bs-dismiss="modal" onclick="nexusUpdateRestartLater()" data-i18n="Later">Later</button>
+                    <button type="button" class="btn btn-primary" id="nexus-update-restart-confirm" onclick="nexusConfirmRestartInstall()">
+                        <i class="bi bi-arrow-repeat me-1"></i><span data-i18n="Restart and install now">Restart and install now</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Copyable Error Modal -->
     <div class="modal fade" id="copyableErrorModal" tabindex="-1" data-page-node-id="stREYjix0hdmiB8vgFq7A7">
         <div class="modal-dialog modal-dialog-centered" data-page-node-id="EQy0qXoZtP1q2PooAL4loP">

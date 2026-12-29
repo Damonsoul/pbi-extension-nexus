@@ -4186,11 +4186,48 @@ pub async fn updater_install(
         .ok_or_else(|| "安装包文件名无效".to_string())?;
     let path = dir.join(safe_name);
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
-    emit_update_progress(&app, "installing", downloaded, total);
-    launch_installer_elevated(&path)?;
+    // 只下载、校验并缓存安装包，不在这里启动安装器：必须等用户在前端明确点
+    // 「立即重启并安装」后，由 updater_launch_installer 启动。
+    emit_update_progress(&app, "ready", downloaded, total);
+    Ok(serde_json::json!({
+        "success": true,
+        "path": path.to_string_lossy(),
+        "asset_name": asset_name,
+        "version": version,
+        "message": "安装包已下载并通过校验，等待用户确认后安装"
+    }))
+}
+
+/// 用户确认后启动已下载并通过校验的安装包（UAC 提权）。
+///
+/// 只允许启动缓存目录 `updates/` 下真实存在的文件，避免前端被利用来提权启动任意程序。
+#[tauri::command]
+pub fn updater_launch_installer(path: String) -> Result<serde_json::Value, String> {
+    let dir = crate::core::paths::cache_dir().join("updates");
+    let target = validate_cached_installer(&dir, std::path::Path::new(&path))?;
+    launch_installer_elevated(&target)?;
     Ok(
-        serde_json::json!({"success": true, "path": path.to_string_lossy(), "message": "安装程序已启动"}),
+        serde_json::json!({"success": true, "path": target.to_string_lossy(), "message": "安装程序已启动"}),
     )
+}
+
+/// 校验待启动的安装包：必须真实存在、是普通文件，且规范化后位于缓存 updates 目录内。
+/// 返回调用方传入的原始路径（避免 Windows `\\?\` 前缀影响 ShellExecuteW）。
+fn validate_cached_installer(
+    dir: &std::path::Path,
+    path: &std::path::Path,
+) -> Result<std::path::PathBuf, String> {
+    let dir_canon = std::fs::canonicalize(dir).map_err(|e| format!("更新缓存目录不可用：{e}"))?;
+    let file_canon = std::fs::canonicalize(path)
+        .map_err(|_| "安装包不存在或已被移除，请重新下载更新".to_string())?;
+    if !file_canon.starts_with(&dir_canon) {
+        return Err("拒绝启动更新缓存目录之外的安装包".to_string());
+    }
+    let meta = std::fs::metadata(&file_canon).map_err(|e| e.to_string())?;
+    if !meta.is_file() {
+        return Err("安装包路径不是文件".to_string());
+    }
+    Ok(path.to_path_buf())
 }
 
 /// 以管理员权限启动已校验的安装包。
@@ -4260,6 +4297,35 @@ mod tests {
         assert!(!cut.starts_with(&"数".repeat(11)));
         assert!(cut.contains("原始 20 字符"));
         assert!(cut.contains("仅保留前 10 字符"));
+    }
+
+    #[test]
+    fn validate_cached_installer_only_accepts_files_inside_updates_dir() {
+        let base =
+            std::env::temp_dir().join(format!("nexus-updater-validate-{}", std::process::id()));
+        let updates = base.join("updates");
+        std::fs::create_dir_all(&updates).unwrap();
+        let inside = updates.join("NexusSetup.exe");
+        std::fs::write(&inside, b"stub").unwrap();
+        let outside = base.join("evil.exe");
+        std::fs::write(&outside, b"stub").unwrap();
+        let subdir = updates.join("nested");
+        std::fs::create_dir_all(&subdir).unwrap();
+
+        // 缓存目录内的普通文件：放行并返回原始路径。
+        let ok = validate_cached_installer(&updates, &inside).unwrap();
+        assert_eq!(ok, inside);
+        // 目录外文件：拒绝（防任意提权启动）。
+        assert!(validate_cached_installer(&updates, &outside).is_err());
+        // 目录本身：拒绝。
+        assert!(validate_cached_installer(&updates, &subdir).is_err());
+        // 不存在的文件：拒绝。
+        assert!(validate_cached_installer(&updates, &updates.join("missing.exe")).is_err());
+        // 用 .. 穿越到目录外：拒绝。
+        let sneaky = updates.join("..").join("evil.exe");
+        assert!(validate_cached_installer(&updates, &sneaky).is_err());
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
