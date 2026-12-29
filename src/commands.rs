@@ -7,10 +7,10 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::core::{
-    agent_tools, agnes, backup, chat_core, config as cfgmod, dax_functions, daxlib_meta,
-    error_hints, field_params, history, html_charts, html_charts_full, local_lib, logging,
-    model_ops, pbi_ports, pbip, pricing, prompts, providers, remote, safe_powershell, skills,
-    sync as syncmod, time_intelligence, title_gen, token_usage, tom_write, tool_display,
+    agent_tools, agnes, backup, chat_core, cloud as cloudmod, config as cfgmod, dax_functions,
+    daxlib_meta, error_hints, field_params, history, html_charts, html_charts_full, local_lib,
+    logging, model_ops, pbi_ports, pbip, pricing, prompts, providers, remote, safe_powershell,
+    skills, sync as syncmod, time_intelligence, title_gen, token_usage, tom_write, tool_display,
     tool_registry, web_search, xmla,
 };
 use crate::state::AppState;
@@ -1394,6 +1394,359 @@ pub fn chat_stop(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
         .store(gen, std::sync::atomic::Ordering::SeqCst);
     state.tool_approval.cancel_all();
     Ok(json!({"success": true, "generation": gen}))
+}
+
+// ---------------------------------------------------------------------------
+// 云端 Power BI 报表（世纪互联 / 国际版）
+// ---------------------------------------------------------------------------
+
+fn cloud_session(state: &State<'_, Arc<AppState>>) -> Result<cloudmod::CloudSession, String> {
+    state
+        .cloud
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone()
+        .ok_or_else(|| "尚未登录云端 Power BI，请先输入账号密码登录".to_string())
+}
+
+/// 向 AAD token 端点提交表单并解析令牌。
+async fn cloud_post_token(
+    http: &reqwest::Client,
+    url: &str,
+    form: Vec<(String, String)>,
+) -> Result<(String, String, i64), String> {
+    let resp = http
+        .post(url)
+        .form(&form)
+        .send()
+        .await
+        .map_err(|e| format!("连接云端登录服务失败: {e}"))?;
+    let status = resp.status().as_u16();
+    let text = resp.text().await.unwrap_or_default();
+    if status >= 400 {
+        return Err(cloudmod::map_aad_error(&text));
+    }
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("解析登录响应失败: {e}"))?;
+    cloudmod::parse_token_response(&v, cloudmod::now_secs())
+}
+
+/// 会话临期时自动用 refresh_token 续期；失败则清除会话并要求重新登录。
+async fn cloud_ensure_token(
+    state: &State<'_, Arc<AppState>>,
+) -> Result<cloudmod::CloudSession, String> {
+    let mut sess = cloud_session(state)?;
+    if !sess.is_expired(cloudmod::now_secs()) {
+        return Ok(sess);
+    }
+    if sess.refresh_token.is_empty() {
+        *state.cloud.lock().map_err(|e| e.to_string())? = None;
+        return Err("云端登录已过期，请重新输入账号密码登录".to_string());
+    }
+    let ep = cloudmod::endpoints(&sess.cloud);
+    let form = cloudmod::refresh_form(
+        &sess.client_id,
+        &sess.refresh_token,
+        ep.scope,
+        &sess.client_secret,
+    );
+    let url = cloudmod::token_url(&ep, &sess.tenant);
+    match cloud_post_token(&state.http, &url, form).await {
+        Ok((access, refresh, expires_at)) => {
+            sess.access_token = access;
+            if !refresh.is_empty() {
+                sess.refresh_token = refresh;
+            }
+            sess.expires_at = expires_at;
+            *state.cloud.lock().map_err(|e| e.to_string())? = Some(sess.clone());
+            Ok(sess)
+        }
+        Err(e) => {
+            *state.cloud.lock().map_err(|e| e.to_string())? = None;
+            Err(format!("云端登录已过期且自动续期失败，请重新登录：{e}"))
+        }
+    }
+}
+
+/// Power BI REST GET：401 时尝试续期并重放一次。
+async fn cloud_api_get(state: &State<'_, Arc<AppState>>, url: &str) -> Result<Value, String> {
+    for attempt in 0..2 {
+        let sess = cloud_ensure_token(state).await?;
+        let resp = state
+            .http
+            .get(url)
+            .bearer_auth(&sess.access_token)
+            .send()
+            .await
+            .map_err(|e| format!("请求 Power BI 接口失败: {e}"))?;
+        let status = resp.status().as_u16();
+        let text = resp.text().await.unwrap_or_default();
+        if status == 401 && attempt == 0 {
+            // 强制走一次刷新（即使未到过期阈值），再重放
+            {
+                let mut guard = state.cloud.lock().map_err(|e| e.to_string())?;
+                if let Some(s) = guard.as_mut() {
+                    s.expires_at = 0;
+                }
+            }
+            continue;
+        }
+        if status >= 400 {
+            return Err(cloudmod::map_http_error(status, &text));
+        }
+        return serde_json::from_str(&text).map_err(|e| format!("解析 Power BI 响应失败: {e}"));
+    }
+    Err("云端认证失败，请重新登录".to_string())
+}
+
+#[tauri::command]
+pub async fn cloud_login(
+    state: State<'_, Arc<AppState>>,
+    cloud: String,
+    username: String,
+    password: String,
+    tenant: String,
+    client_id: String,
+    client_secret: String,
+) -> Result<Value, String> {
+    cloudmod::validate_login_input(&username, &password, &tenant, &client_id)?;
+    let ep = cloudmod::endpoints(&cloud);
+    let tenant = tenant.trim();
+    let url = cloudmod::token_url(&ep, tenant);
+    let form = cloudmod::token_form(&client_id, &username, &password, ep.scope, &client_secret);
+    let (access, refresh, expires_at) = cloud_post_token(&state.http, &url, form).await?;
+    let sess = cloudmod::CloudSession {
+        cloud: ep.cloud.to_string(),
+        username: username.trim().to_string(),
+        tenant: tenant.to_string(),
+        client_id: client_id.trim().to_string(),
+        client_secret: client_secret.trim().to_string(),
+        access_token: access,
+        refresh_token: refresh,
+        expires_at,
+    };
+    let result = json!({
+        "logged_in": true,
+        "cloud": sess.cloud,
+        "username": sess.username,
+        "expires_at": sess.expires_at,
+    });
+    *state.cloud.lock().map_err(|e| e.to_string())? = Some(sess);
+    // 仅持久化非敏感偏好，绝不写入密码或 client_secret
+    let mut cfg = state.snapshot_config();
+    cfg.insert("cloud_last_cloud".into(), json!(ep.cloud));
+    cfg.insert("cloud_last_username".into(), json!(username.trim()));
+    cfg.insert("cloud_last_tenant".into(), json!(tenant));
+    cfg.insert("cloud_last_client_id".into(), json!(client_id.trim()));
+    let _ = cfgmod::save_config(&cfg);
+    Ok(result)
+}
+
+#[tauri::command]
+pub fn cloud_status(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let guard = state.cloud.lock().map_err(|e| e.to_string())?;
+    match guard.as_ref() {
+        Some(s) => Ok(json!({
+            "logged_in": true,
+            "cloud": s.cloud,
+            "username": s.username,
+            "expires_at": s.expires_at,
+        })),
+        None => Ok(json!({"logged_in": false, "cloud": "", "username": "", "expires_at": 0})),
+    }
+}
+
+#[tauri::command]
+pub fn cloud_logout(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    *state.cloud.lock().map_err(|e| e.to_string())? = None;
+    Ok(json!({"logged_in": false}))
+}
+
+#[tauri::command]
+pub async fn cloud_list_workspaces(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
+    let sess = cloud_session(&state)?;
+    let ep = cloudmod::endpoints(&sess.cloud);
+    let mut url = cloudmod::build_workspaces_url(ep.api_base);
+    let mut all = Vec::new();
+    for _ in 0..20 {
+        let body = cloud_api_get(&state, &url).await?;
+        if let Some(items) = body.get("value").and_then(Value::as_array) {
+            for it in items {
+                let id = it.get("id").and_then(Value::as_str).unwrap_or("");
+                if id.is_empty() {
+                    continue;
+                }
+                all.push(json!({
+                    "id": id,
+                    "name": it.get("name").and_then(Value::as_str).unwrap_or(""),
+                    "type": it.get("type").and_then(Value::as_str).unwrap_or(""),
+                    "state": it.get("state").and_then(Value::as_str).unwrap_or(""),
+                    "isReadOnly": it.get("isReadOnly").and_then(Value::as_bool).unwrap_or(false),
+                }));
+            }
+        }
+        match body.get("@odata.nextLink").and_then(Value::as_str) {
+            Some(next) if !next.trim().is_empty() && next.starts_with("https://") => {
+                url = cloudmod::build_workspaces_url_paged(ep.api_base, Some(next));
+            }
+            _ => break,
+        }
+    }
+    Ok(json!({"workspaces": cloudmod::parse_workspaces(&json!({"value": all}))}))
+}
+
+#[tauri::command]
+pub async fn cloud_list_reports(
+    state: State<'_, Arc<AppState>>,
+    workspace_id: String,
+) -> Result<Value, String> {
+    let sess = cloud_session(&state)?;
+    let ep = cloudmod::endpoints(&sess.cloud);
+    let url = cloudmod::build_reports_url(ep.api_base, &workspace_id);
+    let body = cloud_api_get(&state, &url).await?;
+    Ok(json!({"reports": cloudmod::parse_reports(&body)}))
+}
+
+#[tauri::command]
+pub async fn cloud_open_report(
+    state: State<'_, Arc<AppState>>,
+    workspace_id: String,
+    report_id: String,
+) -> Result<Value, String> {
+    let sess = cloud_ensure_token(&state).await?;
+    let ep = cloudmod::endpoints(&sess.cloud);
+    let wid = workspace_id.trim();
+    let rid = report_id.trim();
+    if rid.is_empty() {
+        return Err("缺少报表 ID".to_string());
+    }
+    let detail_url = if wid.is_empty() || wid == "me" {
+        format!("{}/reports/{rid}", ep.api_base)
+    } else {
+        format!("{}/groups/{wid}/reports/{rid}", ep.api_base)
+    };
+    let detail = cloud_api_get(&state, &detail_url).await?;
+    let name = detail
+        .get("name")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("")
+        .to_string();
+    let embed_url = detail
+        .get("embedUrl")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| cloudmod::build_embed_url(ep.embed_base, rid, &wid));
+    let workspace_name = if wid.is_empty() || wid == "me" {
+        "我的工作区".to_string()
+    } else {
+        let group_url = format!("{}/groups/{wid}", ep.api_base);
+        cloud_api_get(&state, &group_url)
+            .await
+            .ok()
+            .and_then(|v| v.get("name").and_then(Value::as_str).map(|s| s.to_string()))
+            .unwrap_or_else(|| wid.to_string())
+    };
+    Ok(json!({
+        "embedUrl": embed_url,
+        "reportId": rid,
+        "reportName": name,
+        "workspaceId": wid,
+        "workspaceName": workspace_name,
+        "accessToken": sess.access_token,
+        "tokenType": "Aad",
+        "expiresAt": sess.expires_at,
+        "cloud": sess.cloud,
+    }))
+}
+
+#[tauri::command]
+pub async fn cloud_ai_chat(
+    state: State<'_, Arc<AppState>>,
+    messages: Vec<Value>,
+    context: String,
+) -> Result<Value, String> {
+    let cfg = state.snapshot_config();
+    let profiles = cfg
+        .get("model_profiles")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let active_id = cfg.get("active_profile_id").and_then(Value::as_str);
+    let profile = profiles
+        .iter()
+        .find(|p| p.get("id").and_then(Value::as_str) == active_id)
+        .or_else(|| profiles.first())
+        .cloned()
+        .unwrap_or_else(|| {
+            json!({
+                "api_key": cfg.get("api_key").unwrap_or(&json!("")),
+                "api_base": cfg.get("api_base").unwrap_or(&json!("")),
+                "model_name": cfg.get("model_name").unwrap_or(&json!("")),
+            })
+        });
+    let api_key = profile
+        .get("api_key")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let api_base = profile
+        .get("api_base")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    let model = profile
+        .get("model_name")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
+    if api_key.is_empty() || api_base.is_empty() || model.is_empty() {
+        return Err("请先在设置中配置模型服务商与 API Key".to_string());
+    }
+    let url = format!("{}/chat/completions", api_base.trim_end_matches('/'));
+    let mut full_messages = vec![json!({
+        "role": "system",
+        "content": cloudmod::report_copilot_system_prompt(&context),
+    })];
+    full_messages.extend(messages);
+    let body = cloudmod::build_chat_request(
+        model,
+        &full_messages,
+        profile
+            .get("temperature")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.7),
+        profile.get("extra_body"),
+    );
+    let resp = state
+        .http
+        .post(&url)
+        .header("Authorization", format!("Bearer {api_key}"))
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| format!("连接模型服务失败: {e}"))?;
+    let status = resp.status().as_u16();
+    let text = resp.text().await.unwrap_or_default();
+    if status >= 400 {
+        return Err(truncate_tool_output(
+            &format!("模型返回 {status}: {text}"),
+            300,
+        ));
+    }
+    let v: Value = serde_json::from_str(&text).map_err(|e| format!("解析模型响应失败: {e}"))?;
+    if let Some(err) = sse_inband_error(&v) {
+        return Err(format!("模型返回错误: {err}"));
+    }
+    let content = v
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("message"))
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    Ok(json!({"content": content}))
 }
 
 // ---------------------------------------------------------------------------

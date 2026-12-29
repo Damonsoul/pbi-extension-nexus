@@ -5,6 +5,7 @@ pub mod agnes;
 pub mod backup;
 pub mod chat_core;
 pub mod chat_mutations;
+pub mod cloud;
 pub mod config;
 pub mod date_table_tmdl;
 pub mod dax_desc_en;

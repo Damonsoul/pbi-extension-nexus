@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::Value;
 
+use crate::core::cloud::CloudSession;
 use crate::core::config::Config;
 
 /// 实时模型树缓存：跨命令共享，避免血缘、模型视图、AI 工具各自重复查询 DMV。
@@ -62,6 +63,8 @@ pub struct AppState {
     pub tool_approval: Arc<crate::core::safe_powershell::ToolApprovalGate>,
     /// 会话 token 用量累计（conv_id -> usage）
     pub token_usage: Mutex<HashMap<String, Value>>,
+    /// 云端 Power BI 登录会话（仅内存，不落盘）
+    pub cloud: Mutex<Option<CloudSession>>,
 }
 
 /// 给客户端 builder 挂上环境变量或 Windows 系统代理。
@@ -271,6 +274,7 @@ impl AppState {
                 std::time::Duration::from_secs(300),
             )),
             token_usage: Mutex::new(HashMap::new()),
+            cloud: Mutex::new(None),
         })
     }
 

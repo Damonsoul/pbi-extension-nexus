@@ -178,6 +178,7 @@ function showPage(pageId) {
             }, 100);
         }
     }
+    if (pageId === 'cloud' && typeof cloudInitPage === 'function') cloudInitPage();
     if (pageId === 'news' && typeof renderArticles === 'function') renderArticles();
     // 进入模型视图页时初始化Query builder（模型树拖源在模型页，必须在此页激活）
     if (pageId === 'model' && typeof initQueryBuilder === 'function') initQueryBuilder();
