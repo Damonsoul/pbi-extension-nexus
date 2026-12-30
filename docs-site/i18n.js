@@ -178,7 +178,8 @@
   // 发布说明
   pair('rel.head.t', 'Release notes', '发布说明');
   pair('rel.current', 'current main', '当前 main');
-  pair('rel.v2212.t', 'Current main: settings search, sync/backup, cloud reports and safer experimental editing', '当前 main：设置搜索、同步备份、云端报表与更安全的实验性编辑');
+  pair('rel.v2213.t', 'Unified sponsorship, sync/backup improvements and HTML editor safety', '赞助入口统一、同步备份改进与 HTML 编辑器安全提示');
+  pair('rel.v2212.t', 'Settings search, sync/backup, cloud reports and safer experimental editing', '设置搜索、同步备份、云端报表与更安全的实验性编辑');
   pair('rel.v2212.1', '<b>Settings</b>: keyword search and consistent searchable dropdowns make larger settings pages easier to navigate.', '<b>设置</b>：关键词搜索与统一的可搜索下拉选择器，让设置项更多时也能快速定位。');
   pair('rel.v2212.2', '<b>Sync and backup</b>: keep encrypted local backups and synchronize supported configuration, conversation and project copies.', '<b>同步与备份</b>：保留可选加密的本地备份，并同步支持的配置、会话与项目副本。');
   pair('rel.v2212.3', '<b>Cloud reports</b>: browse supported workspaces and reports, then open the Nexus Insight side panel beside the report.', '<b>云端报表</b>：浏览支持的工作区与报表，并在报表旁打开灵枢侧栏。');
