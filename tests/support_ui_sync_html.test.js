@@ -16,6 +16,12 @@ const STYLE = read('frontend', 'css', 'style.css');
  test('About exposes only the confirmed GitHub Sponsors destination', () => {
   assert.match(INDEX, /href="https:\/\/github\.com\/sponsors\/Damonsoul"/);
   assert.match(INDEX, /data-i18n="Support Nexus"/);
+  assert.match(INDEX, /wechat_support_qr\.png/);
+  assert.match(INDEX, /alipay_qr\.png/);
+  assert.match(INDEX, /mailto:[^"]+@[^"]+/);
+  assert.match(I18N, /'WeChat Pay':/);
+  assert.match(I18N, /'Alipay':/);
+  assert.match(I18N, /'Author email':/);
   assert.doesNotMatch(INDEX, /buymeacoffee|ko-fi/i);
 });
 
