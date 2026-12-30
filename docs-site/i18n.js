@@ -151,12 +151,13 @@
   pair('dl.repo', 'GitHub repository', 'GitHub 仓库');
   pair('dl.note', 'Registers as a Power BI Desktop external tool on install · Windows 10/11 x64', '安装后自动注册为 Power BI Desktop 外部工具 · 支持 Windows 10/11 x64');
   pair('dl.variant.note', 'The full version works offline. The lite version is smaller and fetches the .NET 8 runtime during installation.', '完整版离线可用；轻量版体积小，安装时联网自动获取 .NET 8 运行时。');
+  pair('dl.smartscreen', 'The installer is not code-signed, so Windows SmartScreen may display a warning. Choose "More info" → "Run anyway" to continue.', '安装包未做代码签名，Windows SmartScreen 可能弹出警告，请选择「更多信息」→「仍要运行」继续安装。');
 
   pair('nav.latest', 'What’s new', '最新功能');
-  pair('hero.badge', 'Rust + Tauri 2 · Local-first · v2.2.12', 'Rust + Tauri 2 · 本地优先 · v2.2.12');
+  pair('hero.badge', 'Rust + Tauri 2 · Local-first · v2.2.14', 'Rust + Tauri 2 · 本地优先 · v2.2.14');
   pair('sec.latest.tag', 'What’s new', '最新功能');
   pair('sec.latest.title', 'More control for daily Power BI work', '让日常 Power BI 工作更顺手');
-  pair('sec.latest.sub', 'The v2.2.12 main line adds focused tools for setup, recovery, cloud reports and safer editing.', 'v2.2.12 当前主线补齐设置、恢复、云端报表与更安全编辑所需的实用工具。');
+  pair('sec.latest.sub', 'The v2.2.14 main line adds focused tools for setup, recovery, cloud reports and safer editing.', 'v2.2.14 当前主线补齐设置、恢复、云端报表与更安全编辑所需的实用工具。');
   pair('f.settings.t', 'Settings search & unified UI', '设置搜索与统一 UI');
   pair('f.settings.d', 'Find settings by keyword and use consistent searchable dropdowns throughout the app.', '按关键词查找设置，应用内下拉选择器统一并支持搜索。');
   pair('f.sync.t', 'Sync and backup', '同步与备份');
@@ -188,7 +189,7 @@
   pair('rel.v2212.6', '<b>No fabricated screenshots</b>: the docs use text cards where current cloud or HTML-editor captures are not available.', '<b>文档说明</b>：云端与 HTML 编辑器暂无真实截图的位置使用文字卡片，不生成伪造图片。');
 
   // 功能文档
-  pair('doc.latest.t', 'Latest features in v2.2.12', 'v2.2.12 最新功能');
+  pair('doc.latest.t', 'Latest features in v2.2.14', 'v2.2.14 最新功能');
   pair('doc.latest.d', 'These capabilities are documented as text cards because the repository does not currently contain screenshots for the cloud report and HTML editor flows.', '云端报表与 HTML 编辑器流程当前没有对应真实截图，因此这里使用文字卡片说明，不生成占位图片。');
   pair('doc.latest.settings.t', 'Settings search and unified selectors', '设置搜索与统一选择器');
   pair('doc.latest.settings.d', 'Use the settings search box to filter sections by keyword. The app also uses a consistent searchable dropdown for longer lists.', '用设置页搜索框按关键词筛选分区；较长的选项列表使用统一的可搜索下拉选择器。');
@@ -200,8 +201,6 @@
   pair('doc.latest.pbip.d', 'PBIP project operations are guarded by the `pbip_experimental` setting and are off by default. Enable only when you understand the risk and have a recent backup.', 'PBIP 项目操作受 `pbip_experimental` 设置保护，默认关闭。只有在理解风险且已有最新备份时才建议开启。');
   pair('doc.latest.html.t', 'HTML editor preview', 'HTML 编辑器预览');
   pair('doc.latest.html.d', 'The editor exposes source and live-preview areas for HTML measures. Preview HTML is untrusted content: do not paste API keys, tokens or sensitive data, and avoid unsafe external scripts/resources.', '编辑器为 HTML 度量值提供源码区与实时预览区。预览 HTML 属于不可信内容：不要粘贴 API Key、Token 或敏感数据，也不要加载不安全的外部脚本/资源。');
-  pair('doc.latest.cloud.image', 'Suggested image: add a real cloud-report + Nexus Insight screenshot before publishing. No placeholder image is generated.', '配图位置：建议发布前补一张真实的云端报表 + 灵枢面板截图；当前仓库没有对应截图，因此不生成占位图。');
-  pair('doc.latest.html.image', 'Suggested image: add a real HTML editor source/preview screenshot before publishing. No placeholder image is generated.', '配图位置：建议发布前补一张真实的 HTML 编辑器源码/预览截图；当前仓库没有对应截图，因此不生成占位图。');
 
   // 发布说明
   pair('rel.head.t', 'Release notes', '发布说明');

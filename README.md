@@ -2,9 +2,9 @@
 
 [English](#english) · [中文](#中文)
 
-Nexus is a local-first Power BI semantic model workbench. The current `main` line is `v2.2.12`, bringing model browsing, DAX editing, AI-assisted modelling, PBIP/TMDL editing, a reusable DAX library, cloud reports and an MCP server into one Windows desktop app.
+Nexus is a local-first Power BI semantic model workbench. The current `main` line is `v2.2.14`, bringing model browsing, DAX editing, AI-assisted modelling, PBIP/TMDL editing, a reusable DAX library, cloud reports and an MCP server into one Windows desktop app.
 
-Documentation with screenshots for every feature: [damonsoul.github.io/pbi-extension-nexus](https://damonsoul.github.io/pbi-extension-nexus/)
+Documentation with screenshots for most features: [damonsoul.github.io/pbi-extension-nexus](https://damonsoul.github.io/pbi-extension-nexus/)
 
 ---
 
@@ -27,11 +27,16 @@ Documentation with screenshots for every feature: [damonsoul.github.io/pbi-exten
 - **PBIP experimental gate** — PBIP project editing is available behind an explicit setting and is off by default; enable it only after backing up your project.
 - **HTML measure editor** — edit and preview HTML measures in a sandboxed workspace. Treat previewed HTML as untrusted content and avoid loading secrets or unsafe external resources.
 
-Every feature is documented with screenshots on the [documentation site](https://damonsoul.github.io/pbi-extension-nexus/docs.html), with separate captures for the Chinese and English interfaces.
+Most features are documented with screenshots on the [documentation site](https://damonsoul.github.io/pbi-extension-nexus/docs.html), with separate captures for the Chinese and English interfaces.
 
 ### Download
 
-Get the latest Windows installer and MCP binary from [GitHub Releases](https://github.com/Damonsoul/pbi-extension-nexus/releases/latest).
+Get the latest Windows installer and MCP binary from [GitHub Releases](https://github.com/Damonsoul/pbi-extension-nexus/releases/latest):
+
+- [Full installer (nexus-installer-latest.exe)](https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-latest.exe) — bundles the .NET 8 runtime (about 73 MB), works offline.
+- [Lite installer (nexus-installer-lite-latest.exe)](https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-lite-latest.exe) — about 14 MB, downloads the .NET 8 runtime online during installation.
+
+The installer is not code-signed, so Windows SmartScreen may display a warning. Choose **More info** → **Run anyway** to continue.
 
 ### Requirements
 
@@ -91,7 +96,7 @@ Other MCP clients: run `nexus-mcp.exe` with stdio transport. Full tool list: [do
 
 ### Updates
 
-Settings → About has a **Check for updates** button. Set `updater_repo` to `owner/repo` in the app config to enable GitHub Release checks and one-click installation.
+Settings → About has a **Check for updates** button. It points to the official repository (`damonsoul/pbi-extension-nexus`) by default, so GitHub Release checks and one-click installation work out of the box; set `updater_repo` to `owner/repo` in the app config to override it with your own fork.
 
 ### License and support
 
@@ -120,11 +125,16 @@ Support the project through [Afdian](https://afdian.com/a/pbi-nexus), or the WeC
 - **PBIP 实验开关** — PBIP 项目编辑必须在设置中显式开启，默认关闭；开启前请先备份项目。
 - **HTML 度量值编辑器** — 在隔离的工作区编辑并预览 HTML 度量值；预览内容应按不可信内容处理，不要加载密钥或不安全的外部资源。
 
-[文档站点](https://damonsoul.github.io/pbi-extension-nexus/docs.html)逐项展示所有功能截图，中文界面和英文界面分别截图说明。
+[文档站点](https://damonsoul.github.io/pbi-extension-nexus/docs.html)提供大部分功能的截图说明，中文界面和英文界面分别截图。
 
 ### 下载
 
-最新版 Windows 安装包和 MCP 程序见 [GitHub Releases](https://github.com/Damonsoul/pbi-extension-nexus/releases/latest)。
+最新版 Windows 安装包和 MCP 程序见 [GitHub Releases](https://github.com/Damonsoul/pbi-extension-nexus/releases/latest)：
+
+- [完整版安装包（nexus-installer-latest.exe）](https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-latest.exe)：内置 .NET 8 运行时（约 73 MB），可离线安装。
+- [轻量版安装包（nexus-installer-lite-latest.exe）](https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-lite-latest.exe)：约 14 MB，安装时联网下载 .NET 8 运行时。
+
+安装包未做代码签名，Windows SmartScreen 可能弹出警告，请选择「更多信息」→「仍要运行」继续安装。
 
 ### 环境要求
 
@@ -184,7 +194,7 @@ claude mcp list
 
 ### 更新
 
-设置 → 关于 提供“检查更新”按钮。在应用配置里把 `updater_repo` 设为 `owner/repo` 后，可从 GitHub Release 检查并一键安装。
+设置 → 关于 提供“检查更新”按钮。默认指向官方仓库 `damonsoul/pbi-extension-nexus`，开箱即可从 GitHub Release 检查并一键安装；如需改用 fork，可在应用配置里把 `updater_repo` 设为 `owner/repo` 覆盖默认值。
 
 ### 许可与支持
 
