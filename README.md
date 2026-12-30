@@ -92,7 +92,7 @@ Settings → About has a **Check for updates** button. Set `updater_repo` to `ow
 
 Nexus is released under the [PolyForm Noncommercial License 1.0.0](LICENSE). Noncommercial use, modification and redistribution are permitted under that license; commercial use requires prior written permission from the author at chenmaowei96@gmail.com.
 
-Support the project through GitHub Sponsors once enabled, or the donation QR code in the app's About tab.
+Support the project through [Afdian](https://afdian.com/a/pbi-nexus), or the donation QR code in the app's About tab.
 
 ---
 
@@ -180,4 +180,4 @@ claude mcp list
 
 Nexus 采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 协议。允许按协议进行非商业使用、修改和分发；商业用途需事先获得作者书面许可，邮箱：chenmaowei96@gmail.com。
 
-仓库开通 GitHub Sponsors 后可通过 Sponsors 支持项目，也可使用应用“关于”页中的打赏码。
+欢迎通过 [爱发电](https://afdian.com/a/pbi-nexus) 支持项目，也可使用应用“关于”页中的打赏码。

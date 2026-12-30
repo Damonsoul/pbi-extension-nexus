@@ -13,8 +13,9 @@ const MODEL = read('frontend', 'js', 'model_funcs.js');
 const I18N = read('frontend', 'nexus-i18n.js');
 const STYLE = read('frontend', 'css', 'style.css');
 
- test('About exposes only the confirmed GitHub Sponsors destination', () => {
-  assert.match(INDEX, /href="https:\/\/github\.com\/sponsors\/Damonsoul"/);
+ test('About exposes only the confirmed Afdian destination', () => {
+  assert.match(INDEX, /href="https:\/\/afdian\.com\/a\/pbi-nexus"/);
+  assert.doesNotMatch(INDEX, /github[.]com\/sponsors/i);
   assert.match(INDEX, /data-i18n="Support Nexus"/);
   assert.match(INDEX, /wechat_support_qr\.png/);
   assert.match(INDEX, /alipay_qr\.png/);

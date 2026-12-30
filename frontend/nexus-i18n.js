@@ -2204,8 +2204,8 @@
         'HTML preview warning': 'HTML 预览提示',
         'Please back up important measures before saving. No measure snapshot is created automatically. Continue?': '保存前请先备份重要度量值。系统不会自动创建度量值快照。仍要继续吗？',
         'Preview may differ from actual Power BI rendering. Please back up important measures before saving. No measure snapshot is created automatically. Continue?': '预览可能与实际 Power BI 渲染有差异。保存前请先备份重要度量值。系统不会自动创建度量值快照。仍要继续吗？',
-        'Support Nexus': '支持 Nexus', 'Support the project with GitHub Sponsors': '通过 GitHub Sponsors 支持项目', 'Sponsor Nexus': '赞助 Nexus',
-        'If Nexus helps your work, you can support its maintenance through GitHub Sponsors.': '如果 Nexus 对你的工作有帮助，可以通过 GitHub Sponsors 支持项目维护。',
+        'Support Nexus': '支持 Nexus', 'Support the project with Afdian': '通过爱发电支持项目', 'Sponsor Nexus via Afdian': '通过爱发电赞助 Nexus',
+        'If Nexus helps your work, you can support its maintenance through Afdian.': '如果 Nexus 对你的工作有帮助，可以通过爱发电支持项目维护。',
         'WeChat Pay': '微信支付', 'Alipay': '支付宝', 'Author email': '作者邮箱',
         'Questions, feedback, or licensing inquiries are welcome by email.': '欢迎通过邮箱反馈问题、建议或授权咨询。',
     });
