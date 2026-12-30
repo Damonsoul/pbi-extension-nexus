@@ -187,3 +187,11 @@ claude mcp list
 ### 许可
 
 Nexus 采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 协议。允许按协议进行非商业使用、修改和分发；商业用途需事先获得项目维护者书面许可。
+
+## 支持 Nexus
+
+如果 Nexus 对你的 Power BI 工作有帮助，欢迎通过 [GitHub Sponsors](https://github.com/damonsoul/pbi-extension-nexus?sponsor=1) 支持维护，也可以使用微信或支付宝扫码赞助。作者邮箱：`chenmaowei96@gmail.com`。
+
+| 微信支付 / WeChat Pay | 支付宝 / Alipay |
+| --- | --- |
+| ![微信收款码](docs-site/assets/wechat-qr.png) | ![支付宝收款码](docs-site/assets/alipay-qr.png) |
