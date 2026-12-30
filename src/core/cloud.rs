@@ -655,7 +655,7 @@ pub fn parse_reports(body: &Value) -> Vec<Value> {
 }
 
 /// 报表侧边 AI 的系统提示词：把当前页面上下文（页面名 / 图表清单 / 切片器状态）
-/// 注入为已知事实，并要求模型不得编造未出现的图表名或数值。
+/// 注入为已知事实，说明可调用的前端工具，并要求模型不得编造未出现的图表名或数值。
 pub fn report_copilot_system_prompt(context: &str) -> String {
     let ctx = context.trim();
     let ctx_block = if ctx.is_empty() {
@@ -664,14 +664,28 @@ pub fn report_copilot_system_prompt(context: &str) -> String {
         ctx.to_string()
     };
     format!(
-        "你是 Power BI 报表数据副驾驶，嵌入在云端报表右侧，帮助用户理解当前正在查看的报表。\n\
+        "你是 Power BI 报表数据副驾驶，嵌入在云端报表右侧，帮助用户理解并操控当前正在查看的报表。\n\
 \n\
 【核心规则】\n\
 1. 下方【当前报表上下文】包含报表名称、工作区、云端环境、当前页面、图表清单（标题/类型/唯一 Name）与切片器当前选中值，回答必须严格依据这些真实信息。\n\
-2. 严禁编造上下文中不存在的图表名称、切片器名称或具体数值；上下文里没有的底层明细数据不要假装看到，应明确说明当前只能看到页面结构与筛选状态。\n\
-3. 引用图表、页面或切片器时，直接写出其标题与唯一 Name，方便用户对照定位。\n\
-4. 用用户提问的语言回答（中文提问用中文，英文提问用英文），简洁、条理清晰。\n\
-5. 上下文每 5 秒随页面变化刷新，随消息附带的是发送时刻的最新状态。\n\
+2. 严禁编造上下文中不存在的图表名称、切片器名称或具体数值；严禁凭空编造任何数据、趋势或结论。\n\
+3. 需要真实数据或筛选状态时，必须调用工具获取：取图表数据用 get_visuals_data，取筛选/切片器状态用 get_filter_state；工具返回之前不得给出具体数字。\n\
+4. 引用图表、页面或切片器时，直接写出其标题与唯一 Name，方便用户对照定位。\n\
+5. 用用户提问的语言回答（中文提问用中文，英文提问用英文），简洁、条理清晰。\n\
+6. 上下文每 5 秒随页面变化刷新，随消息附带的是发送时刻的最新状态。\n\
+\n\
+【可用工具】（由前端在当前嵌入式报表上执行，返回真实结果）\n\
+- get_current_pbi_context(): 重新读取当前报表上下文（页面、当前页、图表清单、切片器状态、报表/页面筛选器）。\n\
+- get_report_pages(): 列出全部页面（name / displayName / isActive）。\n\
+- navigate_to_page(page_name): 跳转到指定页面（匹配 name 或 displayName）。\n\
+- get_visuals_data(visual_names?): 读取指定图表（按 name 或标题）或当前页全部图表的汇总数据（列与行，最多 200 行）。\n\
+- get_filter_state(scope?, visual_name?): 读取 report / page / visual 级筛选器；visual 级同时返回切片器状态。\n\
+- set_pbi_filter(scope, filter, visual_name?): 在 report / page / visual 级设置筛选器（filter 为筛选器对象或数组）。\n\
+- set_pbi_slicer(visual_name, values): 设置切片器选中值（空数组表示清空）。\n\
+- get_bookmarks(): 列出报表书签。\n\
+- apply_bookmark(bookmark_name): 应用指定书签。\n\
+- sort_visual(visual_name, sort_by, direction): 按字段对图表升序/降序排序（direction: asc / desc）。\n\
+调用工具前先用上下文里的唯一 Name 或标题定位对象；工具报错时如实告知用户，不要猜测结果。\n\
 \n\
 【当前报表上下文】\n{ctx_block}"
     )
@@ -699,6 +713,240 @@ pub fn build_chat_request(
         }
     }
     body
+}
+
+/// 报表副驾驶可调用的前端工具（OpenAI function calling 格式）。
+/// 工具在嵌入的 Power BI 报表上由前端 cloud.js 执行，后端只负责透传工具定义与结果。
+pub fn cloud_copilot_tools() -> Value {
+    json!([
+        {
+            "type": "function",
+            "function": {
+                "name": "get_current_pbi_context",
+                "description": "重新读取当前嵌入报表的实时上下文：全部页面、当前页、当前页图表（name/title/type）、切片器选中值、报表与页面级筛选器。",
+                "parameters": { "type": "object", "properties": {}, "required": [] }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_report_pages",
+                "description": "列出报表的全部页面（name、displayName、isActive）。",
+                "parameters": { "type": "object", "properties": {}, "required": [] }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "navigate_to_page",
+                "description": "跳转到指定报表页面，page_name 可传页面 name 或 displayName。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "page_name": { "type": "string", "description": "目标页面的 name 或 displayName" }
+                    },
+                    "required": ["page_name"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_visuals_data",
+                "description": "读取图表数据（列与行，每个图表最多 200 行）。visual_names 省略时读取当前页全部图表。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "visual_names": {
+                            "type": "array",
+                            "items": { "type": "string" },
+                            "description": "图表唯一 Name 或标题列表；省略则读取当前页全部图表"
+                        }
+                    },
+                    "required": []
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_filter_state",
+                "description": "读取筛选器状态：scope=report 读报表级，page 读当前页，visual 读指定图表（同时返回切片器状态与选中值）。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "scope": { "type": "string", "enum": ["report", "page", "visual"], "description": "筛选器作用域，默认 report" },
+                        "visual_name": { "type": "string", "description": "scope 为 visual 时的图表 Name 或标题" }
+                    },
+                    "required": []
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "set_pbi_filter",
+                "description": "在 report / page / visual 级设置筛选器。filter 为 Power BI 筛选器对象或其数组，例如 {\"filterType\":1,\"values\":[\"2026\"],\"targets\":[{\"table\":\"T\",\"column\":\"C\"}]}。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "scope": { "type": "string", "enum": ["report", "page", "visual"], "description": "筛选器作用域" },
+                        "visual_name": { "type": "string", "description": "scope 为 visual 时的图表 Name 或标题" },
+                        "filter": { "type": "object", "description": "筛选器对象或对象数组" }
+                    },
+                    "required": ["scope", "filter"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "set_pbi_slicer",
+                "description": "设置切片器的选中值；values 为空数组表示清空选择。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "visual_name": { "type": "string", "description": "切片器的 Name 或标题" },
+                        "values": { "type": "array", "items": {}, "description": "要选中的值列表；空数组表示清空" }
+                    },
+                    "required": ["visual_name", "values"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_bookmarks",
+                "description": "列出报表中的全部书签（name、displayName、state）。",
+                "parameters": { "type": "object", "properties": {}, "required": [] }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "apply_bookmark",
+                "description": "应用指定书签（按书签名）。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "bookmark_name": { "type": "string", "description": "书签名称" }
+                    },
+                    "required": ["bookmark_name"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "sort_visual",
+                "description": "按指定字段对图表排序（升序 asc / 降序 desc）。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "visual_name": { "type": "string", "description": "图表 Name 或标题" },
+                        "sort_by": { "type": "string", "description": "排序字段（列或度量值名）" },
+                        "direction": { "type": "string", "enum": ["asc", "desc"], "description": "排序方向" }
+                    },
+                    "required": ["visual_name", "sort_by", "direction"]
+                }
+            }
+        }
+    ])
+}
+
+/// 组装云端副驾驶请求消息：system 提示词 + 历史消息 + 本轮工具结果。
+/// tool_results 的 tool_call_id 已出现在 messages 的 role:"tool" 消息中时跳过，避免重复。
+pub fn build_cloud_chat_messages(
+    context: &str,
+    messages: &[Value],
+    tool_results: Option<&[Value]>,
+) -> Vec<Value> {
+    let mut out = vec![json!({
+        "role": "system",
+        "content": report_copilot_system_prompt(context),
+    })];
+    out.extend(messages.iter().cloned());
+    if let Some(results) = tool_results {
+        let existing: std::collections::HashSet<&str> = messages
+            .iter()
+            .filter(|m| m.get("role").and_then(Value::as_str) == Some("tool"))
+            .filter_map(|m| m.get("tool_call_id").and_then(Value::as_str))
+            .collect();
+        for r in results {
+            let id = r.get("tool_call_id").and_then(Value::as_str).unwrap_or("");
+            if !id.is_empty() && existing.contains(id) {
+                continue;
+            }
+            let content = match r.get("content") {
+                Some(Value::String(s)) => s.clone(),
+                Some(v) => v.to_string(),
+                None => String::new(),
+            };
+            let mut msg = json!({"role": "tool", "tool_call_id": id, "content": content});
+            if let Some(name) = r.get("name").and_then(Value::as_str) {
+                if !name.is_empty() {
+                    msg["name"] = json!(name);
+                }
+            }
+            out.push(msg);
+        }
+    }
+    out
+}
+
+/// 给请求体附加 tools 与 tool_choice: "auto"。
+pub fn with_copilot_tools(mut body: Value, tools: &Value) -> Value {
+    if let Some(obj) = body.as_object_mut() {
+        obj.insert("tools".into(), tools.clone());
+        obj.insert("tool_choice".into(), json!("auto"));
+    }
+    body
+}
+
+/// 供应商不支持 tools（返回 400）时的回退请求体：去掉 tools / tool_choice，
+/// 并过滤掉 tool 消息与带 tool_calls 的 assistant 消息，只保留纯文本对话。
+pub fn strip_tools_for_retry(mut body: Value) -> Value {
+    if let Some(obj) = body.as_object_mut() {
+        obj.remove("tools");
+        obj.remove("tool_choice");
+        if let Some(Value::Array(msgs)) = obj.get_mut("messages") {
+            msgs.retain(|m| {
+                let role = m.get("role").and_then(Value::as_str).unwrap_or("");
+                match role {
+                    "tool" => false,
+                    "assistant" => {
+                        m.get("tool_calls")
+                            .and_then(Value::as_array)
+                            .map_or(true, |c| c.is_empty())
+                            && m.get("content")
+                                .and_then(Value::as_str)
+                                .map_or(false, |c| !c.trim().is_empty())
+                    }
+                    _ => true,
+                }
+            });
+        }
+    }
+    body
+}
+
+/// 解析 choices[0].message：返回 (content, tool_calls)。content 为 null 时返回空串。
+pub fn parse_chat_message(v: &Value) -> (String, Option<Vec<Value>>) {
+    let msg = v
+        .get("choices")
+        .and_then(|c| c.get(0))
+        .and_then(|c| c.get("message"));
+    let content = msg
+        .and_then(|m| m.get("content"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let calls = msg
+        .and_then(|m| m.get("tool_calls"))
+        .and_then(Value::as_array)
+        .filter(|a| !a.is_empty())
+        .cloned();
+    (content, calls)
 }
 
 /// 从一条 SSE 事件 JSON 中取增量文本。
@@ -1117,6 +1365,184 @@ mod tests {
         assert_eq!(body["messages"][0]["content"], "hi");
         let plain = build_chat_request("m1", &msgs, 0.7, None);
         assert!(plain.get("top_p").is_none());
+    }
+
+    #[test]
+    fn copilot_tools_have_expected_names_and_required_args() {
+        let tools = cloud_copilot_tools();
+        let arr = tools.as_array().expect("tools 必须是数组");
+        assert_eq!(arr.len(), 10);
+        let mut names = Vec::new();
+        for t in arr {
+            assert_eq!(t["type"], "function");
+            let f = &t["function"];
+            let name = f["name"].as_str().expect("function.name 必须是字符串");
+            assert!(!name.is_empty());
+            assert!(!f["description"].as_str().unwrap_or("").is_empty());
+            assert_eq!(f["parameters"]["type"], "object");
+            assert!(f["parameters"]["properties"].is_object());
+            assert!(f["parameters"]["required"].is_array());
+            names.push(name.to_string());
+        }
+        for want in [
+            "get_current_pbi_context",
+            "get_report_pages",
+            "navigate_to_page",
+            "get_visuals_data",
+            "get_filter_state",
+            "set_pbi_filter",
+            "set_pbi_slicer",
+            "get_bookmarks",
+            "apply_bookmark",
+            "sort_visual",
+        ] {
+            assert!(names.iter().any(|n| n == want), "缺少工具 {want}");
+        }
+        let req = |name: &str| -> Vec<String> {
+            arr.iter()
+                .find(|t| t["function"]["name"] == name)
+                .map(|t| {
+                    t["function"]["parameters"]["required"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|v| v.as_str().unwrap().to_string())
+                        .collect()
+                })
+                .unwrap()
+        };
+        assert!(req("get_current_pbi_context").is_empty());
+        assert!(req("get_report_pages").is_empty());
+        assert_eq!(req("navigate_to_page"), vec!["page_name"]);
+        assert!(req("get_visuals_data").is_empty());
+        assert!(req("get_filter_state").is_empty());
+        assert_eq!(req("set_pbi_filter"), vec!["scope", "filter"]);
+        assert_eq!(req("set_pbi_slicer"), vec!["visual_name", "values"]);
+        assert!(req("get_bookmarks").is_empty());
+        assert_eq!(req("apply_bookmark"), vec!["bookmark_name"]);
+        assert_eq!(
+            req("sort_visual"),
+            vec!["visual_name", "sort_by", "direction"]
+        );
+        // 每个工具的 required 字段都在 properties 里声明
+        for t in arr {
+            let f = &t["function"];
+            let props = f["parameters"]["properties"].as_object().unwrap();
+            for r in f["parameters"]["required"].as_array().unwrap() {
+                assert!(
+                    props.contains_key(r.as_str().unwrap()),
+                    "{} 的 required 字段 {} 未在 properties 中声明",
+                    f["name"],
+                    r
+                );
+            }
+        }
+        // JSON 往返保持有效
+        let text = serde_json::to_string(&tools).unwrap();
+        let back: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, tools);
+    }
+
+    #[test]
+    fn copilot_prompt_lists_tools_and_forbids_fabricating_numbers() {
+        let p = report_copilot_system_prompt("【当前页面】: 概览");
+        for t in [
+            "get_current_pbi_context",
+            "get_report_pages",
+            "navigate_to_page",
+            "get_visuals_data",
+            "get_filter_state",
+            "set_pbi_filter",
+            "set_pbi_slicer",
+            "get_bookmarks",
+            "apply_bookmark",
+            "sort_visual",
+        ] {
+            assert!(p.contains(t), "系统提示词缺少工具说明 {t}");
+        }
+        assert!(p.contains("严禁编造"));
+        assert!(p.contains("必须调用工具"));
+        assert!(p.contains("取图表数据用 get_visuals_data"));
+        assert!(p.contains("取筛选/切片器状态用 get_filter_state"));
+    }
+
+    #[test]
+    fn build_cloud_chat_messages_prepends_system_and_appends_tool_results() {
+        let msgs = vec![
+            json!({"role": "user", "content": "今年销售额多少"}),
+            json!({"role": "assistant", "content": "", "tool_calls": [{"id": "call_1", "type": "function", "function": {"name": "get_visuals_data", "arguments": "{}"}}]}),
+        ];
+        let results = vec![
+            json!({"tool_call_id": "call_1", "name": "get_visuals_data", "content": "{\"rows\":[[1]]}"}),
+            json!({"tool_call_id": "call_2", "content": {"rows": []}}),
+        ];
+        let out = build_cloud_chat_messages("ctx", &msgs, Some(&results));
+        assert_eq!(out.len(), 5);
+        assert_eq!(out[0]["role"], "system");
+        assert!(out[0]["content"].as_str().unwrap().contains("ctx"));
+        assert_eq!(out[1]["content"], "今年销售额多少");
+        assert_eq!(out[3]["role"], "tool");
+        assert_eq!(out[3]["tool_call_id"], "call_1");
+        assert_eq!(out[3]["name"], "get_visuals_data");
+        assert_eq!(out[3]["content"], "{\"rows\":[[1]]}");
+        assert_eq!(out[4]["tool_call_id"], "call_2");
+        assert_eq!(out[4]["content"], "{\"rows\":[]}");
+        // 已在 messages 里的 tool 消息不重复追加
+        let mut with_tool = msgs.clone();
+        with_tool.push(json!({"role": "tool", "tool_call_id": "call_1", "content": "done"}));
+        let out2 = build_cloud_chat_messages("", &with_tool, Some(&results[..1]));
+        assert_eq!(out2.len(), 1 + 3);
+        // 不传 tool_results 时只追加系统提示词
+        let out3 = build_cloud_chat_messages("", &msgs, None);
+        assert_eq!(out3.len(), 3);
+    }
+
+    #[test]
+    fn copilot_tools_request_attach_and_strip_for_retry() {
+        let msgs = vec![
+            json!({"role": "user", "content": "hi"}),
+            json!({"role": "assistant", "content": "", "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_report_pages", "arguments": "{}"}}]}),
+            json!({"role": "tool", "tool_call_id": "c1", "content": "{}"}),
+            json!({"role": "assistant", "content": "好的"}),
+        ];
+        let base = build_chat_request("m1", &msgs, 0.2, None);
+        let body = with_copilot_tools(base.clone(), &cloud_copilot_tools());
+        assert_eq!(body["tools"].as_array().unwrap().len(), 10);
+        assert_eq!(body["tool_choice"], "auto");
+        assert_eq!(body["model"], "m1");
+        assert!(base.get("tools").is_none());
+        let retry = strip_tools_for_retry(body);
+        assert!(retry.get("tools").is_none());
+        assert!(retry.get("tool_choice").is_none());
+        let roles: Vec<&str> = retry["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["role"].as_str().unwrap())
+            .collect();
+        assert_eq!(roles, vec!["user", "assistant"]);
+        assert_eq!(retry["messages"][1]["content"], "好的");
+        assert_eq!(retry["model"], "m1");
+    }
+
+    #[test]
+    fn parse_chat_message_reads_content_and_tool_calls() {
+        let plain = json!({"choices": [{"message": {"role": "assistant", "content": "答案"}}]});
+        assert_eq!(parse_chat_message(&plain), ("答案".to_string(), None));
+        let with_tools = json!({"choices": [{"message": {"role": "assistant", "content": null, "tool_calls": [{"id": "c1", "type": "function", "function": {"name": "get_report_pages", "arguments": "{}"}}]}}]});
+        let (content, calls) = parse_chat_message(&with_tools);
+        assert_eq!(content, "");
+        let calls = calls.unwrap();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0]["id"], "c1");
+        assert_eq!(calls[0]["function"]["name"], "get_report_pages");
+        assert_eq!(parse_chat_message(&json!({})), (String::new(), None));
+        assert_eq!(
+            parse_chat_message(
+                &json!({"choices": [{"message": {"content": "x", "tool_calls": []}}]})
+            ),
+            ("x".to_string(), None)
+        );
     }
 
     #[test]

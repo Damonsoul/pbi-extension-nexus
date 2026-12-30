@@ -798,3 +798,308 @@ function makeEls() {
         'cloud-client-secret-link': link(),
     };
 }
+
+// ---- 报表副驾驶工具链：工具执行器（stub 嵌入报表）+ 工具循环握手 ----
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+function makeStubReport() {
+    const calls = [];
+    const slicer = {
+        name: 'slicer1', title: '年份', type: 'slicer',
+        getSlicerState: async () => ({
+            targets: [{ table: 'Sales', column: 'Year' }],
+            filters: [{ filterType: 1, values: ['2025'], targets: [{ table: 'Sales', column: 'Year' }] }],
+        }),
+        setSlicerState: async (st) => { calls.push({ op: 'setSlicerState', st }); },
+        getFilters: async () => [],
+    };
+    const bar = {
+        name: 'bar1', title: '销售额', type: 'barChart',
+        exportData: async (t) => {
+            calls.push({ op: 'exportData', t });
+            const rows = [];
+            for (let i = 0; i < 260; i++) rows.push(['M' + i, i]);
+            return { columns: [{ name: 'Month' }, { name: 'Sales' }], rows };
+        },
+        getFilters: async () => [{ filterType: 1, values: ['华东'], targets: [{ table: 'Sales', column: 'Region' }] }],
+        setFilters: async (f) => { calls.push({ op: 'setVisualFilters', f }); },
+        sortBy: async (req) => { calls.push({ op: 'sortBy', req }); },
+    };
+    const card = { name: 'card1', title: '总销售额', type: 'card', getFilters: async () => [] };
+    const page1 = {
+        name: 'page1', displayName: '概览', isActive: true,
+        getVisuals: async () => [slicer, bar, card],
+        getFilters: async () => [{ filterType: 1, values: ['2026'], targets: [{ table: 'Sales', column: 'Year' }] }],
+        setFilters: async (f) => { calls.push({ op: 'setPageFilters', f }); },
+    };
+    const page2 = {
+        name: 'page2', displayName: '明细', isActive: false,
+        getVisuals: async () => [],
+        getFilters: async () => [],
+        setFilters: async (f) => { calls.push({ op: 'setPageFilters2', f }); },
+    };
+    const report = {
+        getPages: async () => [page1, page2],
+        setPage: async (n) => { calls.push({ op: 'setPage', n }); page1.isActive = n === 'page1'; page2.isActive = n === 'page2'; },
+        getFilters: async () => [{ filterType: 1, values: ['华东'], targets: [{ table: 'Sales', column: 'Region' }] }],
+        setFilters: async (f) => { calls.push({ op: 'setReportFilters', f }); },
+        getBookmarks: async () => [{ name: 'bm1', displayName: '年度视图', state: { pages: [] } }],
+        bookmarksManager: { apply: async (n) => { calls.push({ op: 'applyBookmark', n }); } },
+    };
+    return { report, calls, slicer, bar, card, page1, page2 };
+}
+
+function envWithTools(apiImpl) {
+    const env = makeCloudEnv(apiImpl || {});
+    const stub = makeStubReport();
+    const st = env.window.NexusCloud.state;
+    st.embed = stub.report;
+    st.currentReport = {
+        reportId: 'r1', reportName: '经营分析', workspaceName: '销售部', cloud: 'china',
+        accessToken: 'SECRET-TOKEN-XYZ',
+    };
+    return { env, stub, st, exec: (n, a) => env.window.NexusCloud.cloudExecuteTool(n, a) };
+}
+
+test('工具 get_current_pbi_context：重建实时上下文（页面/图表/切片器/筛选器），不泄露访问令牌', async () => {
+    const { st, exec } = envWithTools();
+    const ctx = await exec('get_current_pbi_context', {});
+    assert.equal(ctx.report, '经营分析');
+    assert.equal(ctx.workspace, '销售部');
+    assert.equal(ctx.cloud, 'china');
+    assert.deepEqual(plain(ctx.pages.map((p) => p.name)), ['page1', 'page2']);
+    assert.equal(ctx.pages[0].isActive, true);
+    assert.equal(ctx.activePage.name, 'page1');
+    assert.deepEqual(plain(ctx.visuals.map((v) => v.name)), ['slicer1', 'bar1', 'card1']);
+    assert.equal(ctx.slicers[0].name, 'slicer1');
+    assert.deepEqual(plain(ctx.slicers[0].values), ['2025']);
+    assert.equal(ctx.reportFilters.length, 1);
+    assert.equal(ctx.pageFilters.length, 1);
+    assert.match(ctx.text, /【当前页面】: 概览/);
+    assert.match(ctx.text, /当前选中: \["2025"\]/);
+    assert.match(ctx.text, /【报表筛选器】: Sales\[Region\] = \["华东"\]/);
+    assert.equal(st.context, ctx.text, '应刷新 state.context');
+    assert.ok(!JSON.stringify(ctx).includes('SECRET-TOKEN-XYZ'), '工具结果不得包含访问令牌');
+});
+
+test('工具 get_report_pages / navigate_to_page：按 name 或 displayName 跳页，未找到时报可用页面', async () => {
+    const { stub, exec } = envWithTools();
+    const pages = await exec('get_report_pages', {});
+    assert.deepEqual(plain(pages.pages), [
+        { name: 'page1', displayName: '概览', isActive: true },
+        { name: 'page2', displayName: '明细', isActive: false },
+    ]);
+    const r = await exec('navigate_to_page', { page_name: '明细' });
+    assert.equal(r.success, true);
+    assert.equal(r.page.name, 'page2');
+    assert.deepEqual(plain(stub.calls.find((c) => c.op === 'setPage')), { op: 'setPage', n: 'page2' });
+    // 用唯一 name 也能跳
+    await exec('navigate_to_page', { page_name: 'page1' });
+    assert.equal(stub.calls.filter((c) => c.op === 'setPage').length, 2);
+    await assert.rejects(() => exec('navigate_to_page', { page_name: '不存在' }), /未找到页面.*概览/);
+});
+
+test('工具 get_visuals_data：按标题/Name 导出图表数据，最多 200 行并标注截断', async () => {
+    const { stub, exec } = envWithTools();
+    const r = await exec('get_visuals_data', { visual_names: ['销售额'] });
+    assert.equal(r.visuals.length, 1);
+    const v = r.visuals[0];
+    assert.equal(v.name, 'bar1');
+    assert.equal(v.title, '销售额');
+    assert.deepEqual(v.columns, ['Month', 'Sales']);
+    assert.equal(v.rows.length, 200);
+    assert.equal(v.rowCount, 260);
+    assert.equal(v.truncated, true);
+    assert.equal(stub.calls.find((c) => c.op === 'exportData').t, 0, '应使用 ExportDataType.Summarized（缺省 0）');
+    // 不传 visual_names：导出当前页全部图表；不支持 exportData 的图表返回明确错误
+    const all = await exec('get_visuals_data', {});
+    const byName = {};
+    all.visuals.forEach((x) => { byName[x.name] = x; });
+    assert.deepEqual(Object.keys(byName).sort(), ['bar1', 'card1', 'slicer1']);
+    assert.equal(byName.card1.error, '该图表不支持 exportData 数据导出。');
+    assert.equal(byName.bar1.rows.length, 200);
+    // 未找到图表
+    await assert.rejects(() => exec('get_visuals_data', { visual_names: ['没有这个图'] }), /未找到图表或切片器/);
+});
+
+test('工具 get_filter_state：按 report / page / visual 作用域读取筛选器与切片器状态', async () => {
+    const { exec } = envWithTools();
+    const rep = await exec('get_filter_state', {});
+    assert.equal(rep.scope, 'report');
+    assert.equal(rep.filters[0].targets[0].column, 'Region');
+    const page = await exec('get_filter_state', { scope: 'page' });
+    assert.equal(page.scope, 'page');
+    assert.equal(page.page.displayName, '概览');
+    assert.equal(page.filters[0].targets[0].column, 'Year');
+    const vis = await exec('get_filter_state', { scope: 'visual', visual_name: 'bar1' });
+    assert.equal(vis.scope, 'visual');
+    assert.equal(vis.filters[0].targets[0].column, 'Region');
+    const sl = await exec('get_filter_state', { scope: 'visual', visual_name: '年份' });
+    assert.deepEqual(plain(sl.slicerValues), ['2025']);
+    assert.deepEqual(plain(sl.slicerState.targets), [{ table: 'Sales', column: 'Year' }]);
+});
+
+test('工具 set_pbi_filter：在 report / page / visual 级调用 setFilters', async () => {
+    const { stub, exec } = envWithTools();
+    const f = { filterType: 1, values: ['2026'], targets: [{ table: 'Sales', column: 'Year' }] };
+    const r1 = await exec('set_pbi_filter', { scope: 'report', filter: f });
+    assert.equal(r1.success, true);
+    assert.equal(r1.applied, 1);
+    assert.deepEqual(plain(stub.calls.find((c) => c.op === 'setReportFilters').f), [f]);
+    await exec('set_pbi_filter', { scope: 'page', filter: [f, f] });
+    assert.equal(stub.calls.find((c) => c.op === 'setPageFilters').f.length, 2);
+    await exec('set_pbi_filter', { scope: 'visual', visual_name: 'bar1', filter: f });
+    assert.equal(stub.calls.find((c) => c.op === 'setVisualFilters').f.length, 1);
+    await assert.rejects(() => exec('set_pbi_filter', { scope: 'report' }), /缺少 filter 参数/);
+});
+
+test('工具 set_pbi_slicer：保留 targets 模板只替换选中值，空数组清空', async () => {
+    const { stub, exec } = envWithTools();
+    const r = await exec('set_pbi_slicer', { visual_name: '年份', values: ['2026'] });
+    assert.equal(r.success, true);
+    const call = stub.calls.find((c) => c.op === 'setSlicerState');
+    assert.deepEqual(plain(call.st.targets), [{ table: 'Sales', column: 'Year' }]);
+    assert.equal(call.st.filters[0].filterType, 1);
+    assert.deepEqual(plain(call.st.filters[0].values), ['2026']);
+    await exec('set_pbi_slicer', { visual_name: 'slicer1', values: [] });
+    const call2 = stub.calls.filter((c) => c.op === 'setSlicerState')[1];
+    assert.deepEqual(plain(call2.st.filters[0].values), []);
+    assert.deepEqual(plain(call2.st.targets), [{ table: 'Sales', column: 'Year' }]);
+    await assert.rejects(() => exec('set_pbi_slicer', { visual_name: 'bar1', values: ['x'] }), /不是切片器/);
+});
+
+test('工具 get_bookmarks / apply_bookmark / sort_visual 与不支持时的描述性错误', async () => {
+    const { stub, exec } = envWithTools();
+    const bms = await exec('get_bookmarks', {});
+    assert.equal(bms.bookmarks.length, 1);
+    assert.equal(bms.bookmarks[0].name, 'bm1');
+    assert.equal(bms.bookmarks[0].displayName, '年度视图');
+    const ap = await exec('apply_bookmark', { bookmark_name: 'bm1' });
+    assert.equal(ap.success, true);
+    assert.deepEqual(plain(stub.calls.find((c) => c.op === 'applyBookmark')), { op: 'applyBookmark', n: 'bm1' });
+    await assert.rejects(() => exec('apply_bookmark', {}), /缺少 bookmark_name/);
+    const s = await exec('sort_visual', { visual_name: 'bar1', sort_by: 'Sales', direction: 'desc' });
+    assert.equal(s.direction, 'desc');
+    const sb = stub.calls.find((c) => c.op === 'sortBy');
+    assert.deepEqual(plain(sb.req), { sort: [{ field: 'Sales', direction: 2 }] });
+    await exec('sort_visual', { visual_name: '销售额', sort_by: 'Sales', direction: 'asc' });
+    const sb2 = stub.calls.filter((c) => c.op === 'sortBy')[1];
+    assert.deepEqual(plain(sb2.req), { sort: [{ field: 'Sales', direction: 1 }] });
+    // 不支持排序的图表返回描述性错误而不是崩溃
+    await assert.rejects(() => exec('sort_visual', { visual_name: 'card1', sort_by: 'Sales', direction: 'asc' }), /不支持图表排序/);
+    await assert.rejects(() => exec('no_such_tool', {}), /未知工具/);
+});
+
+test('工具在报表未加载时返回明确错误', async () => {
+    const env = makeCloudEnv({});
+    await assert.rejects(() => env.window.NexusCloud.cloudExecuteTool('get_report_pages', {}), /报表尚未加载完成/);
+});
+
+test('cloudAiSend 工具循环：执行 tool_calls、回传 role:"tool" 结果并渲染「已调用」状态', async () => {
+    const rounds = [];
+    const { env, st } = envWithTools({
+        cloudAiChat: async (a) => {
+            rounds.push(JSON.parse(JSON.stringify(a)));
+            if (rounds.length === 1) {
+                return {
+                    content: null,
+                    tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'get_report_pages', arguments: '{}' } }],
+                };
+            }
+            return { content: '共有 2 个页面：概览、明细。', tool_calls: null };
+        },
+    });
+    env.document.getElementById('cloud-ai-text').value = '有哪些页面？';
+    await env.window.cloudAiSend();
+    assert.equal(rounds.length, 2);
+    // 第一轮只有用户消息；第二轮带上 assistant tool_calls 与 role:"tool" 结果
+    assert.deepEqual(rounds[0].messages, [{ role: 'user', content: '有哪些页面？' }]);
+    const m2 = rounds[1].messages;
+    assert.equal(m2.length, 3);
+    assert.equal(m2[1].role, 'assistant');
+    assert.equal(m2[1].tool_calls[0].id, 'call_1');
+    assert.equal(m2[2].role, 'tool');
+    assert.equal(m2[2].tool_call_id, 'call_1');
+    const toolPayload = JSON.parse(m2[2].content);
+    assert.deepEqual(toolPayload.pages.map((p) => p.name), ['page1', 'page2']);
+    // 不泄露访问令牌
+    assert.ok(!JSON.stringify(rounds).includes('SECRET-TOKEN-XYZ'));
+    // 最终回复与工具状态行
+    const last = st.chat[st.chat.length - 1];
+    assert.equal(last.role, 'assistant');
+    assert.equal(last.content, '共有 2 个页面：概览、明细。');
+    assert.deepEqual(plain(last.tools), ['get_report_pages']);
+    const htmlOut = env.els['cloud-ai-messages'].innerHTML;
+    assert.match(htmlOut, /cloud-ai-tools/);
+    assert.match(htmlOut, /已调用：get_report_pages/);
+    assert.equal(st.busy, false);
+    assert.equal(env.els['cloud-ai-send'].disabled, false);
+});
+
+test('cloudAiSend 工具循环：工具抛错时把 {error} 回传模型而不是中断', async () => {
+    const rounds = [];
+    const { env, st } = envWithTools({
+        cloudAiChat: async (a) => {
+            rounds.push(JSON.parse(JSON.stringify(a)));
+            if (rounds.length === 1) {
+                return { content: null, tool_calls: [{ id: 'x1', type: 'function', function: { name: 'navigate_to_page', arguments: '{"page_name":"不存在"}' } }] };
+            }
+            return { content: '没有这个页面。' };
+        },
+    });
+    env.document.getElementById('cloud-ai-text').value = '跳到不存在的页';
+    await env.window.cloudAiSend();
+    assert.equal(rounds.length, 2);
+    const toolMsg = rounds[1].messages[2];
+    assert.equal(toolMsg.role, 'tool');
+    assert.equal(toolMsg.tool_call_id, 'x1');
+    assert.match(toolMsg.content, /未找到页面/);
+    assert.equal(st.chat[st.chat.length - 1].content, '没有这个页面。');
+});
+
+test('cloudAiSend 工具循环：最多 6 轮，超出时给出明确提示', async () => {
+    let calls = 0;
+    const { env, st } = envWithTools({
+        cloudAiChat: async () => {
+            calls++;
+            return { content: null, tool_calls: [{ id: 'c' + calls, type: 'function', function: { name: 'get_report_pages', arguments: '{}' } }] };
+        },
+    });
+    env.document.getElementById('cloud-ai-text').value = '一直调用';
+    await env.window.cloudAiSend();
+    assert.equal(calls, 6);
+    const last = st.chat[st.chat.length - 1];
+    assert.match(last.content, /工具调用已达到上限（6 轮）/);
+    assert.equal(last.error, false);
+});
+
+test('i18n 覆盖报表副驾驶工具链新增文案（中英双向）', () => {
+    for (const s of ['已调用：', '正在调用工具...', '工具调用已达到上限（6 轮），请缩小问题范围后重试。', '报表尚未加载完成，请等待报表加载后再试。', '该图表不支持 exportData 数据导出。']) {
+        assert.ok(i18n.includes(`"${s}":`), `缺少中文→英文词条: ${s}`);
+    }
+    for (const s of ['Called: ', 'Calling tools...', 'Tool calls reached the limit (6 rounds); please narrow your question and try again.', 'exportData is not supported for this visual.']) {
+        assert.ok(i18n.includes(`'${s}':`), `缺少英文→中文词条: ${s}`);
+    }
+});
+
+test('cloud.rs / commands.rs / bridge.js 提供工具定义、tool_results 参数与 400 回退', () => {
+    const rs = read('src/core/cloud.rs');
+    const cmds = read('src/commands.rs');
+    const bridge = read('frontend/bridge.js');
+    for (const name of [
+        'get_current_pbi_context', 'get_report_pages', 'navigate_to_page', 'get_visuals_data',
+        'get_filter_state', 'set_pbi_filter', 'set_pbi_slicer', 'get_bookmarks', 'apply_bookmark', 'sort_visual',
+    ]) {
+        assert.ok(rs.includes(`"name": "${name}"`), `cloud.rs 缺少工具 ${name}`);
+    }
+    assert.match(rs, /pub fn cloud_copilot_tools\(\) -> Value/);
+    assert.match(rs, /pub fn build_cloud_chat_messages/);
+    assert.match(rs, /pub fn with_copilot_tools/);
+    assert.match(rs, /pub fn strip_tools_for_retry/);
+    assert.match(rs, /pub fn parse_chat_message/);
+    assert.match(cmds, /tool_results: Option<Vec<Value>>/);
+    assert.match(cmds, /cloudmod::with_copilot_tools\(/);
+    assert.match(cmds, /cloudmod::strip_tools_for_retry\(/);
+    assert.match(cmds, /"tool_calls": tool_calls/);
+    assert.match(bridge, /tool_results: Array\.isArray\(toolResults\) \? toolResults : \[\]/);
+});

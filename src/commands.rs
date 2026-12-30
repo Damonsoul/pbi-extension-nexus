@@ -1772,6 +1772,7 @@ pub async fn cloud_ai_chat(
     messages: Vec<Value>,
     context: String,
     profile_id: Option<String>,
+    tool_results: Option<Vec<Value>>,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
     let profiles = cfg
@@ -1823,12 +1824,9 @@ pub async fn cloud_ai_chat(
         return Err("请先在设置中配置模型服务商与 API Key".to_string());
     }
     let url = format!("{}/chat/completions", api_base.trim_end_matches('/'));
-    let mut full_messages = vec![json!({
-        "role": "system",
-        "content": cloudmod::report_copilot_system_prompt(&context),
-    })];
-    full_messages.extend(messages);
-    let body = cloudmod::build_chat_request(
+    let full_messages =
+        cloudmod::build_cloud_chat_messages(&context, &messages, tool_results.as_deref());
+    let base_body = cloudmod::build_chat_request(
         model,
         &full_messages,
         profile
@@ -1837,16 +1835,16 @@ pub async fn cloud_ai_chat(
             .unwrap_or(0.7),
         profile.get("extra_body"),
     );
-    let resp = state
-        .http
-        .post(&url)
-        .header("Authorization", format!("Bearer {api_key}"))
-        .json(&body)
-        .send()
-        .await
-        .map_err(|e| format!("连接模型服务失败: {e}"))?;
-    let status = resp.status().as_u16();
-    let text = resp.text().await.unwrap_or_default();
+    let body = cloudmod::with_copilot_tools(base_body.clone(), &cloudmod::cloud_copilot_tools());
+    let (mut status, mut text) = cloud_chat_post(&state, &url, api_key, &body).await?;
+    if status == 400 {
+        // 部分供应商不支持 function calling（带 tools 直接 400）：去掉工具后重试一次，退回纯上下文模式。
+        let retry_body = cloudmod::strip_tools_for_retry(base_body);
+        let (retry_status, retry_text) =
+            cloud_chat_post(&state, &url, api_key, &retry_body).await?;
+        status = retry_status;
+        text = retry_text;
+    }
     if status >= 400 {
         return Err(truncate_tool_output(
             &format!("模型返回 {status}: {text}"),
@@ -1857,15 +1855,28 @@ pub async fn cloud_ai_chat(
     if let Some(err) = sse_inband_error(&v) {
         return Err(format!("模型返回错误: {err}"));
     }
-    let content = v
-        .get("choices")
-        .and_then(|c| c.get(0))
-        .and_then(|c| c.get("message"))
-        .and_then(|m| m.get("content"))
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    Ok(json!({"content": content}))
+    let (content, tool_calls) = cloudmod::parse_chat_message(&v);
+    Ok(json!({"content": content, "tool_calls": tool_calls}))
+}
+
+/// 向 OpenAI 兼容的 chat/completions 端点发起一次非流式请求，返回 (状态码, 响应文本)。
+async fn cloud_chat_post(
+    state: &State<'_, Arc<AppState>>,
+    url: &str,
+    api_key: &str,
+    body: &Value,
+) -> Result<(u16, String), String> {
+    let resp = state
+        .http
+        .post(url)
+        .header("Authorization", format!("Bearer {api_key}"))
+        .json(body)
+        .send()
+        .await
+        .map_err(|e| format!("连接模型服务失败: {e}"))?;
+    let status = resp.status().as_u16();
+    let text = resp.text().await.unwrap_or_default();
+    Ok((status, text))
 }
 
 // ---------------------------------------------------------------------------

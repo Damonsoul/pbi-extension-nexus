@@ -811,43 +811,105 @@
         }
     }
 
-    async function cloudSyncContext() {
-        const rep = state.embed;
-        if (!rep || typeof rep.getPages !== "function") return;
+    // ---- 报表上下文（结构化采集 + 文本格式化，供 5 秒同步与工具复用） ----
+    function cloudLang() {
         try {
-            const pages = await rep.getPages();
-            const active = (pages || []).find(function (p) { return p.isActive; });
-            if (!active) return;
-            const visuals = await active.getVisuals();
-            const visLines = [];
-            const slicerLines = [];
-            for (const v of (visuals || [])) {
-                let isSlicer = v.type === "slicer";
-                let st = null;
-                try { st = await v.getSlicerState(); } catch (_) {}
-                if (isSlicer || (st && st.targets && st.targets.length)) {
-                    let cv = [];
-                    if (st && st.filters && st.filters.length) {
-                        const f = st.filters[0];
-                        if (f.filterType === 1 && Array.isArray(f.values)) cv = f.values;
-                        else if (Array.isArray(f.conditions)) cv = f.conditions.map(function (c) { return c.value; });
-                    }
-                    slicerLines.push("- 标题: '" + (v.title || (st && st.targets && st.targets[0] && st.targets[0].column) || "无标题") +
-                        "' | 当前选中: " + JSON.stringify(cv) + " | 唯一Name: '" + v.name + "'");
-                } else if (!["card", "shape", "image"].includes(v.type)) {
-                    visLines.push("- 标题: '" + (v.title || "无标题") + "' | 类型: " + v.type + " | 唯一Name: '" + v.name + "'");
-                }
+            if (window.I18n && typeof window.I18n.getLang === "function") return window.I18n.getLang() || "zh";
+        } catch (_) {}
+        return "zh";
+    }
+    function cloudTr(zh, en) {
+        return cloudLang() === "en" ? en : zh;
+    }
+
+    // 从 slicerState 中取当前选中值（分类筛选取 values，高级筛选取 conditions.value）
+    function cloudSlicerValues(st) {
+        let cv = [];
+        if (st && st.filters && st.filters.length) {
+            const f = st.filters[0];
+            if (f.filterType === 1 && Array.isArray(f.values)) cv = f.values;
+            else if (Array.isArray(f.conditions)) cv = f.conditions.map(function (c) { return c && c.value; });
+        }
+        return cv;
+    }
+
+    // 筛选器摘要（用于上下文文本，避免把整段目标对象塞进提示词）
+    function cloudSummarizeFilter(f) {
+        if (!f || typeof f !== "object") return String(f);
+        const targets = Array.isArray(f.targets) ? f.targets.map(function (t) {
+            const tbl = (t && t.table) || "";
+            const col = (t && t.column) || "";
+            return tbl && col ? tbl + "[" + col + "]" : (col || tbl);
+        }).filter(Boolean) : [];
+        let body = "";
+        if (Array.isArray(f.values)) body = JSON.stringify(f.values);
+        else if (Array.isArray(f.conditions)) body = JSON.stringify(f.conditions.map(function (c) { return c && c.value; }));
+        return (targets.join(", ") || "?") + " = " + body;
+    }
+    async function cloudGetFiltersSafe(obj) {
+        if (!obj || typeof obj.getFilters !== "function") return [];
+        try { return (await obj.getFilters()) || []; } catch (_) { return []; }
+    }
+
+    // 采集当前报表的实时上下文；嵌入未就绪或无活动页时返回 null
+    async function cloudCollectContext() {
+        const rep = state.embed;
+        if (!rep || typeof rep.getPages !== "function") return null;
+        const pages = (await rep.getPages()) || [];
+        const active = pages.find(function (p) { return p && p.isActive; });
+        if (!active) return null;
+        const visuals = (await active.getVisuals()) || [];
+        const visLines = [];
+        const slicerLines = [];
+        const visualList = [];
+        const slicerList = [];
+        for (const v of visuals) {
+            let isSlicer = v.type === "slicer";
+            let st = null;
+            try { st = await v.getSlicerState(); } catch (_) {}
+            if (isSlicer || (st && st.targets && st.targets.length)) {
+                const cv = cloudSlicerValues(st);
+                const title = v.title || (st && st.targets && st.targets[0] && st.targets[0].column) || "无标题";
+                slicerLines.push("- 标题: '" + title + "' | 当前选中: " + JSON.stringify(cv) + " | 唯一Name: '" + v.name + "'");
+                slicerList.push({ name: v.name, title: v.title || "", values: cv });
+            } else if (!["card", "shape", "image"].includes(v.type)) {
+                visLines.push("- 标题: '" + (v.title || "无标题") + "' | 类型: " + v.type + " | 唯一Name: '" + v.name + "'");
             }
-            const info = state.currentReport || {};
-            state.context = [
-                "【当前报表】: " + (info.reportName || ""),
-                "【工作区】: " + (info.workspaceName || ""),
-                "【云端环境】: " + (info.cloud || ""),
-                "【所有页面】: " + (pages || []).map(function (p) { return p.displayName || p.name; }).join("、"),
-                "【当前页面】: " + (active.displayName || active.name),
-                "【可用图表列表】:\n" + visLines.join("\n"),
-                "【可用切片器列表】:\n" + slicerLines.join("\n"),
-            ].join("\n");
+            visualList.push({ name: v.name, title: v.title || "", type: v.type || "", page: active.displayName || active.name });
+        }
+        const info = state.currentReport || {};
+        const reportFilters = await cloudGetFiltersSafe(rep);
+        const pageFilters = await cloudGetFiltersSafe(active);
+        const ctx = {
+            report: info.reportName || "",
+            workspace: info.workspaceName || "",
+            cloud: info.cloud || "",
+            pages: pages.map(function (p) { return { name: p.name, displayName: p.displayName || p.name, isActive: !!p.isActive }; }),
+            activePage: { name: active.name, displayName: active.displayName || active.name },
+            visuals: visualList,
+            slicers: slicerList,
+            reportFilters: reportFilters,
+            pageFilters: pageFilters,
+        };
+        ctx.text = [
+            "【当前报表】: " + ctx.report,
+            "【工作区】: " + ctx.workspace,
+            "【云端环境】: " + ctx.cloud,
+            "【所有页面】: " + pages.map(function (p) { return p.displayName || p.name; }).join("、"),
+            "【当前页面】: " + (active.displayName || active.name),
+            "【可用图表列表】:\n" + visLines.join("\n"),
+            "【可用切片器列表】:\n" + slicerLines.join("\n"),
+            "【报表筛选器】: " + (reportFilters.length ? reportFilters.map(cloudSummarizeFilter).join("; ") : "无"),
+            "【页面筛选器】: " + (pageFilters.length ? pageFilters.map(cloudSummarizeFilter).join("; ") : "无"),
+        ].join("\n");
+        return ctx;
+    }
+
+    async function cloudSyncContext() {
+        try {
+            const ctx = await cloudCollectContext();
+            if (!ctx) return;
+            state.context = ctx.text;
             updateContextChip();
         } catch (_) {}
     }
@@ -892,6 +954,14 @@
         state.chat = [];
         cloudRenderChat();
     }
+    // 工具调用状态行（紧凑小标签，显示在助手回复上方）
+    function cloudToolsLine(m) {
+        if (!m || !Array.isArray(m.tools) || !m.tools.length) return "";
+        const names = [];
+        m.tools.forEach(function (n) { if (n && names.indexOf(n) < 0) names.push(n); });
+        if (!names.length) return "";
+        return '<div class="cloud-ai-tools">' + esc(cloudTr("已调用：", "Called: ")) + esc(names.join(cloudTr("、", ", "))) + '</div>';
+    }
     function cloudRenderChat() {
         const box = $("cloud-ai-messages");
         const empty = $("cloud-ai-empty");
@@ -904,7 +974,7 @@
             }
             return '<div class="cloud-ai-row assistant">' +
                 '<div class="cloud-ai-avatar"><i class="bi bi-robot"></i></div>' +
-                '<div class="cloud-ai-body' + (m.error ? ' error' : '') + '">' + esc(m.content) + '</div>' +
+                '<div class="cloud-ai-body' + (m.error ? ' error' : '') + '">' + cloudToolsLine(m) + esc(m.content) + '</div>' +
                 '</div>';
         }).join("");
         box.scrollTop = box.scrollHeight;
@@ -927,6 +997,331 @@
         }
     }
 
+    // ---- 报表副驾驶工具（在嵌入的 Power BI 报表上执行；后端只透传 tool_calls / 工具结果） ----
+    const CLOUD_AI_MAX_ROUNDS = 6;
+    const CLOUD_VISUAL_ROW_LIMIT = 200;
+
+    function cloudNorm(s) {
+        return String(s == null ? "" : s).trim().toLowerCase();
+    }
+    function cloudRequireReport() {
+        const rep = state.embed;
+        if (!rep || typeof rep.getPages !== "function") {
+            throw new Error(cloudTr("报表尚未加载完成，请等待报表加载后再试。", "The report is not ready yet. Wait for it to finish loading and try again."));
+        }
+        return rep;
+    }
+    async function cloudActivePage(rep) {
+        const pages = (await rep.getPages()) || [];
+        const active = pages.find(function (p) { return p && p.isActive; }) || pages[0];
+        if (!active) throw new Error(cloudTr("当前报表没有可用页面。", "The report has no pages."));
+        return active;
+    }
+    // 按唯一 Name 或标题查找图表（优先当前页，再查其他页）
+    async function cloudFindVisual(rep, query) {
+        const q = cloudNorm(query);
+        if (!q) return null;
+        const pages = (await rep.getPages()) || [];
+        const ordered = pages.filter(function (p) { return p && p.isActive; })
+            .concat(pages.filter(function (p) { return p && !p.isActive; }));
+        for (const p of ordered) {
+            let visuals = [];
+            try { visuals = (await p.getVisuals()) || []; } catch (_) {}
+            for (const v of visuals) {
+                if (cloudNorm(v.name) === q || cloudNorm(v.title) === q) return { page: p, visual: v };
+            }
+        }
+        return null;
+    }
+    async function cloudRequireVisual(rep, name) {
+        const hit = await cloudFindVisual(rep, name);
+        if (!hit) {
+            throw new Error(cloudTr("未找到图表或切片器「" + (name || "") + "」，请先用 get_current_pbi_context 查看可用名称。",
+                "Visual or slicer not found: \"" + (name || "") + "\". Use get_current_pbi_context to list available names."));
+        }
+        return hit;
+    }
+
+    async function cloudToolGetCurrentPbiContext() {
+        cloudRequireReport();
+        const ctx = await cloudCollectContext();
+        if (!ctx) throw new Error(cloudTr("当前报表没有活动页面。", "The report has no active page."));
+        state.context = ctx.text;
+        updateContextChip();
+        return ctx;
+    }
+
+    async function cloudToolGetReportPages() {
+        const rep = cloudRequireReport();
+        const pages = (await rep.getPages()) || [];
+        return {
+            pages: pages.map(function (p) {
+                return { name: p.name, displayName: p.displayName || p.name, isActive: !!p.isActive };
+            }),
+        };
+    }
+
+    async function cloudToolNavigateToPage(args) {
+        const rep = cloudRequireReport();
+        const a = args || {};
+        const wanted = a.page_name || a.pageName || a.page || a.name || "";
+        const pages = (await rep.getPages()) || [];
+        const q = cloudNorm(wanted);
+        const target = pages.find(function (p) { return cloudNorm(p.name) === q || cloudNorm(p.displayName) === q; });
+        if (!target) {
+            throw new Error(cloudTr("未找到页面「" + wanted + "」。可用页面：" + pages.map(function (p) { return p.displayName || p.name; }).join("、"),
+                "Page not found: \"" + wanted + "\". Available pages: " + pages.map(function (p) { return p.displayName || p.name; }).join(", ")));
+        }
+        if (typeof rep.setPage !== "function") {
+            throw new Error(cloudTr("当前 SDK 不支持 setPage 页面跳转。", "setPage is not supported by the current SDK."));
+        }
+        await rep.setPage(target.name);
+        try { await cloudSyncContext(); } catch (_) {}
+        return { success: true, page: { name: target.name, displayName: target.displayName || target.name } };
+    }
+
+    async function cloudToolGetVisualsData(args) {
+        const rep = cloudRequireReport();
+        const a = args || {};
+        const models = cloudPbiSdk().models;
+        const exportType = (models && models.ExportDataType && models.ExportDataType.Summarized !== undefined)
+            ? models.ExportDataType.Summarized : 0;
+        let names = a.visual_names || a.visualNames || [];
+        if (typeof names === "string") names = [names];
+        const targets = [];
+        if (Array.isArray(names) && names.length) {
+            for (const n of names) targets.push(await cloudRequireVisual(rep, n));
+        } else {
+            const active = await cloudActivePage(rep);
+            const visuals = (await active.getVisuals()) || [];
+            visuals.forEach(function (v) { targets.push({ page: active, visual: v }); });
+        }
+        const results = [];
+        for (const t of targets) {
+            const v = t.visual;
+            const item = {
+                name: v.name,
+                title: v.title || "",
+                type: v.type || "",
+                page: t.page ? (t.page.displayName || t.page.name) : "",
+            };
+            if (typeof v.exportData !== "function") {
+                item.error = cloudTr("该图表不支持 exportData 数据导出。", "exportData is not supported for this visual.");
+                results.push(item);
+                continue;
+            }
+            try {
+                const data = await v.exportData(exportType);
+                const rows = (data && Array.isArray(data.rows)) ? data.rows : [];
+                item.columns = ((data && data.columns) || []).map(function (c) { return (c && (c.name || c.displayName)) || ""; });
+                item.rows = rows.slice(0, CLOUD_VISUAL_ROW_LIMIT);
+                item.rowCount = rows.length;
+                if (rows.length > CLOUD_VISUAL_ROW_LIMIT) item.truncated = true;
+            } catch (e) {
+                item.error = errText(e);
+            }
+            results.push(item);
+        }
+        return { visuals: results };
+    }
+
+    async function cloudToolGetFilterState(args) {
+        const rep = cloudRequireReport();
+        const a = args || {};
+        const scope = String(a.scope || "report").toLowerCase();
+        if (scope === "page") {
+            const page = await cloudActivePage(rep);
+            const filters = typeof page.getFilters === "function" ? ((await page.getFilters()) || []) : [];
+            return { scope: "page", page: { name: page.name, displayName: page.displayName || page.name }, filters: filters };
+        }
+        if (scope === "visual") {
+            const name = a.visual_name || a.visualName || "";
+            const hit = await cloudRequireVisual(rep, name);
+            const v = hit.visual;
+            const out = { scope: "visual", visual: { name: v.name, title: v.title || "" }, filters: [] };
+            if (typeof v.getFilters === "function") {
+                try { out.filters = (await v.getFilters()) || []; } catch (_) {}
+            }
+            if (typeof v.getSlicerState === "function") {
+                try {
+                    const st = await v.getSlicerState();
+                    if (st && st.targets && st.targets.length) {
+                        out.slicerState = st;
+                        out.slicerValues = cloudSlicerValues(st);
+                    }
+                } catch (_) {}
+            }
+            return out;
+        }
+        const filters = typeof rep.getFilters === "function" ? ((await rep.getFilters()) || []) : [];
+        return { scope: "report", filters: filters };
+    }
+
+    async function cloudToolSetPbiFilter(args) {
+        const rep = cloudRequireReport();
+        const a = args || {};
+        const scope = String(a.scope || "report").toLowerCase();
+        const raw = a.filter;
+        const filters = Array.isArray(raw) ? raw : (raw && typeof raw === "object" ? [raw] : []);
+        if (!filters.length) {
+            throw new Error(cloudTr("缺少 filter 参数（应为筛选器对象或对象数组）。", "Missing filter argument (expected a filter object or array of objects)."));
+        }
+        if (scope === "page") {
+            const page = await cloudActivePage(rep);
+            if (typeof page.setFilters !== "function") {
+                throw new Error(cloudTr("当前 SDK 不支持 page.setFilters。", "page.setFilters is not supported by the current SDK."));
+            }
+            await page.setFilters(filters);
+            return { success: true, scope: "page", page: page.displayName || page.name, applied: filters.length };
+        }
+        if (scope === "visual") {
+            const name = a.visual_name || a.visualName || "";
+            const hit = await cloudRequireVisual(rep, name);
+            const v = hit.visual;
+            if (typeof v.setFilters !== "function") {
+                throw new Error(cloudTr("当前 SDK 不支持 visual.setFilters。", "visual.setFilters is not supported by the current SDK."));
+            }
+            await v.setFilters(filters);
+            return { success: true, scope: "visual", visual: v.name, applied: filters.length };
+        }
+        if (typeof rep.setFilters !== "function") {
+            throw new Error(cloudTr("当前 SDK 不支持 report.setFilters。", "report.setFilters is not supported by the current SDK."));
+        }
+        await rep.setFilters(filters);
+        return { success: true, scope: "report", applied: filters.length };
+    }
+
+    async function cloudToolSetPbiSlicer(args) {
+        const rep = cloudRequireReport();
+        const a = args || {};
+        const name = a.visual_name || a.visualName || "";
+        if (!name) throw new Error(cloudTr("缺少 visual_name 参数。", "Missing visual_name argument."));
+        if (a.values === undefined || a.values === null) {
+            throw new Error(cloudTr("缺少 values 参数（应为数组，空数组表示清空）。", "Missing values argument (expected an array; empty array clears)."));
+        }
+        const values = Array.isArray(a.values) ? a.values : [a.values];
+        const hit = await cloudRequireVisual(rep, name);
+        const v = hit.visual;
+        if (typeof v.getSlicerState !== "function" || typeof v.setSlicerState !== "function") {
+            throw new Error(cloudTr("该图表不是切片器或不支持 setSlicerState。", "This visual is not a slicer or does not support setSlicerState."));
+        }
+        const st = await v.getSlicerState();
+        if (!st || !Array.isArray(st.targets) || !st.targets.length) {
+            throw new Error(cloudTr("无法读取切片器「" + name + "」的筛选目标。", "Cannot read the filter targets of slicer \"" + name + "\"."));
+        }
+        // 保留原有 slicerState 模板（targets 等），只替换选中值
+        const next = JSON.parse(JSON.stringify(st));
+        if (!Array.isArray(next.filters) || !next.filters.length) {
+            next.filters = [{ filterType: 1, values: values.slice(), targets: JSON.parse(JSON.stringify(st.targets)) }];
+        } else {
+            const f = next.filters[0];
+            if (f.filterType === 0 && Array.isArray(f.conditions)) {
+                // 高级筛选（条件式）：按值重写为 Is 条件
+                f.conditions = values.map(function (val) { return { operator: "Is", value: val }; });
+            } else {
+                if (f.filterType === undefined) f.filterType = 1;
+                f.values = values.slice();
+                if (Array.isArray(f.conditions)) delete f.conditions;
+            }
+        }
+        await v.setSlicerState(next);
+        try { await cloudSyncContext(); } catch (_) {}
+        return { success: true, visual: v.name, values: values };
+    }
+
+    async function cloudToolGetBookmarks() {
+        const rep = cloudRequireReport();
+        if (typeof rep.getBookmarks !== "function") {
+            throw new Error(cloudTr("当前 SDK 不支持 getBookmarks。", "getBookmarks is not supported by the current SDK."));
+        }
+        const list = (await rep.getBookmarks()) || [];
+        return {
+            bookmarks: list.map(function (b) {
+                return { name: b.name, displayName: b.displayName || b.name, state: b.state };
+            }),
+        };
+    }
+
+    async function cloudToolApplyBookmark(args) {
+        const rep = cloudRequireReport();
+        const a = args || {};
+        const name = a.bookmark_name || a.bookmarkName || a.name || "";
+        if (!name) throw new Error(cloudTr("缺少 bookmark_name 参数。", "Missing bookmark_name argument."));
+        const bm = rep.bookmarksManager;
+        if (!bm || typeof bm.apply !== "function") {
+            throw new Error(cloudTr("当前 SDK 不支持 bookmarksManager.apply 应用书签。", "bookmarksManager.apply is not supported by the current SDK."));
+        }
+        await bm.apply(name);
+        try { await cloudSyncContext(); } catch (_) {}
+        return { success: true, bookmark: name };
+    }
+
+    async function cloudToolSortVisual(args) {
+        const rep = cloudRequireReport();
+        const a = args || {};
+        const name = a.visual_name || a.visualName || "";
+        const sortBy = a.sort_by || a.sortBy || "";
+        if (!name || !sortBy) {
+            throw new Error(cloudTr("缺少 visual_name 或 sort_by 参数。", "Missing visual_name or sort_by argument."));
+        }
+        const hit = await cloudRequireVisual(rep, name);
+        const v = hit.visual;
+        const dirRaw = String(a.direction || "desc").toLowerCase();
+        const descending = dirRaw === "desc" || dirRaw === "descending";
+        const field = (sortBy && typeof sortBy === "object") ? (sortBy.field || sortBy.column || "") : String(sortBy);
+        if (!field) throw new Error(cloudTr("sort_by 不能为空。", "sort_by must not be empty."));
+        const models = cloudPbiSdk().models;
+        const dirName = descending ? "Descending" : "Ascending";
+        const dirEnum = (models && models.SortDirection && models.SortDirection[dirName] !== undefined)
+            ? models.SortDirection[dirName] : (descending ? 2 : 1);
+        if (typeof v.sortBy === "function") {
+            // powerbi-client 2.22.3 的 VisualDescriptor.sortBy(request)；兼容两种请求体形态
+            try {
+                await v.sortBy({ sort: [{ field: field, direction: dirEnum }] });
+            } catch (_) {
+                await v.sortBy({ sortBy: { field: field, direction: dirEnum } });
+            }
+            return { success: true, visual: v.name, sort_by: field, direction: descending ? "desc" : "asc" };
+        }
+        if (typeof v.setSorting === "function") {
+            await v.setSorting({ sortBy: { field: field }, direction: dirEnum });
+            return { success: true, visual: v.name, sort_by: field, direction: descending ? "desc" : "asc" };
+        }
+        throw new Error(cloudTr("当前 SDK 不支持图表排序（缺少 sortBy / setSorting）。", "Visual sorting is not supported by the current SDK (no sortBy / setSorting)."));
+    }
+
+    const CLOUD_TOOL_HANDLERS = {
+        get_current_pbi_context: cloudToolGetCurrentPbiContext,
+        get_report_pages: cloudToolGetReportPages,
+        navigate_to_page: cloudToolNavigateToPage,
+        get_visuals_data: cloudToolGetVisualsData,
+        get_filter_state: cloudToolGetFilterState,
+        set_pbi_filter: cloudToolSetPbiFilter,
+        set_pbi_slicer: cloudToolSetPbiSlicer,
+        get_bookmarks: cloudToolGetBookmarks,
+        apply_bookmark: cloudToolApplyBookmark,
+        sort_visual: cloudToolSortVisual,
+    };
+
+    // 执行单个工具调用；args 可为对象或 JSON 字符串。返回纯 JSON 可序列化的结果。
+    async function cloudExecuteTool(name, args) {
+        const fn = CLOUD_TOOL_HANDLERS[name];
+        if (!fn) throw new Error(cloudTr("未知工具：" + name, "Unknown tool: " + name));
+        let a = args;
+        if (typeof a === "string") {
+            try { a = JSON.parse(a); } catch (_) { a = {}; }
+        }
+        return await fn(a && typeof a === "object" ? a : {});
+    }
+
+    // 把一条工具结果裁剪为可回传模型的字符串（避免超大结果撑爆上下文）
+    function cloudToolResultText(out) {
+        let s = "";
+        try { s = JSON.stringify(out); } catch (_) { s = JSON.stringify({ error: String(out) }); }
+        if (s.length > 24000) s = s.slice(0, 24000) + "...(truncated)";
+        return s;
+    }
+
     async function cloudAiSend() {
         if (state.busy) return;
         const ta = $("cloud-ai-text");
@@ -939,15 +1334,60 @@
         cloudAppendMessage("user", text, false);
         cloudAppendMessage("assistant", t("思考中...", "Thinking..."), false);
         const placeholderIdx = state.chat.length - 1;
+        const calledTools = [];
         try {
             const msgs = state.chat.filter(function (m, i) {
                 return m.role !== "assistant" || (i !== placeholderIdx && !m.error);
             }).filter(function (m) { return m.role === "user" || m.role === "assistant"; })
               .map(function (m) { return { role: m.role, content: m.content }; });
-            const res = await api().cloudAiChat({ messages: msgs, context: state.context, profileId: state.profileId || "" });
-            state.chat[placeholderIdx] = { role: "assistant", content: (res && res.content) || "", error: false };
+            let finalText = "";
+            for (let round = 0; round < CLOUD_AI_MAX_ROUNDS; round++) {
+                const res = await api().cloudAiChat({ messages: msgs, context: state.context, profileId: state.profileId || "" });
+                const calls = (res && Array.isArray(res.tool_calls)) ? res.tool_calls : [];
+                if (!calls.length) { finalText = (res && res.content) || ""; break; }
+                // 记录 assistant 的 tool_calls 消息，再追加每个工具的真实结果
+                msgs.push({ role: "assistant", content: (res && res.content) || "", tool_calls: calls });
+                for (const tc of calls) {
+                    const fn = (tc && tc.function) || {};
+                    const name = fn.name || "";
+                    let args = {};
+                    try { args = fn.arguments ? (typeof fn.arguments === "string" ? JSON.parse(fn.arguments) : fn.arguments) : {}; } catch (_) { args = {}; }
+                    let out;
+                    try {
+                        out = await cloudExecuteTool(name, args);
+                    } catch (e) {
+                        out = { error: errText(e) };
+                    }
+                    if (name) calledTools.push(name);
+                    state.chat[placeholderIdx] = {
+                        role: "assistant",
+                        content: cloudTr("正在调用工具...", "Calling tools..."),
+                        error: false,
+                        tools: calledTools.slice(),
+                    };
+                    cloudRenderChat();
+                    msgs.push({ role: "tool", tool_call_id: (tc && tc.id) || "", name: name, content: cloudToolResultText(out) });
+                }
+                finalText = (res && res.content) || "";
+                if (round === CLOUD_AI_MAX_ROUNDS - 1) {
+                    finalText = finalText || cloudTr(
+                        "工具调用已达到上限（6 轮），请缩小问题范围后重试。",
+                        "Tool calls reached the limit (6 rounds); please narrow your question and try again.");
+                }
+            }
+            state.chat[placeholderIdx] = {
+                role: "assistant",
+                content: finalText,
+                error: false,
+                tools: calledTools.length ? calledTools.slice() : undefined,
+            };
         } catch (e) {
-            state.chat[placeholderIdx] = { role: "assistant", content: errText(e), error: true };
+            state.chat[placeholderIdx] = {
+                role: "assistant",
+                content: errText(e),
+                error: true,
+                tools: calledTools.length ? calledTools.slice() : undefined,
+            };
         } finally {
             state.busy = false;
             if (send) send.disabled = false;
@@ -987,5 +1427,12 @@
     window.cloudAiKeyDown = cloudAiKeyDown;
     window.cloudAiAutoGrow = cloudAiAutoGrow;
     window.cloudAiSend = cloudAiSend;
-    window.NexusCloud = { state: state, cloudSyncContext: cloudSyncContext, cloudRenderChat: cloudRenderChat };
+    window.cloudExecuteTool = cloudExecuteTool;
+    window.NexusCloud = {
+        state: state,
+        cloudSyncContext: cloudSyncContext,
+        cloudRenderChat: cloudRenderChat,
+        cloudExecuteTool: cloudExecuteTool,
+        cloudCollectContext: cloudCollectContext,
+    };
 })();

@@ -171,6 +171,11 @@
     color: var(--nx-text, #212529);
 }
 .cloud-ai-body.error { color: var(--bs-danger, #dc3545); font-size: .84rem; }
+.cloud-ai-tools {
+    display: inline-block; margin: 0 0 6px; padding: 1px 8px; border-radius: 999px;
+    font-size: .7rem; line-height: 1.6; white-space: normal;
+    color: #3B82F6; background: rgba(59,130,246,.08); border: 1px solid rgba(59,130,246,.25);
+}
 .cloud-ai-empty { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 16px; gap: 10px; }
 .cloud-ai-empty.d-none { display: none !important; }
 .cloud-ai-empty-title { font-size: .82rem; color: var(--nx-text-muted, #6c757d); }

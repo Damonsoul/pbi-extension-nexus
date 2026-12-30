@@ -2277,10 +2277,12 @@ async function browse_folder() {
     }
     async function cloudAiChat(args) {
         const a = args || {};
+        const toolResults = a.toolResults !== undefined ? a.toolResults : a.tool_results;
         return await ti("cloud_ai_chat", {
             messages: a.messages || [],
             context: a.context || "",
             profile_id: a.profileId !== undefined ? a.profileId : (a.profile_id || ""),
+            tool_results: Array.isArray(toolResults) ? toolResults : [],
         });
     }
 
