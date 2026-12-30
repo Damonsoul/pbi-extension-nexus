@@ -401,3 +401,46 @@ test('i18n: 新增词条存在（中英）', () => {
     assert.ok(I18N_JS.includes(key), `缺少词条: ${key}`);
   }
 });
+
+test('index.html 真实结构: 五个页签都是行式卡片布局', () => {
+  const dom = new JSDOM(INDEX_HTML, { runScripts: 'outside-only', url: 'http://localhost/' });
+  const w = dom.window;
+  w.eval(UI_JS);
+  w.eval(SELECT_JS);
+  w.NexusSettingsUI.init();
+  w.NexusSelect.enhanceAll();
+  const d = w.document;
+
+  for (const id of ['tab-model', 'tab-general', 'tab-sync', 'tab-integration', 'tab-about']) {
+    const pane = d.getElementById(id);
+    assert.ok(pane, `缺少页签 ${id}`);
+    const sections = [...pane.querySelectorAll('.settings-section')];
+    assert.ok(sections.length > 0, `${id} 没有 settings-section`);
+    for (const s of sections) {
+      assert.ok(s.classList.contains('nx-settings-card'), `${id} 有未卡片化的 settings-section`);
+      assert.ok(s.querySelector('.nx-row'), `${id} 的卡片里没有 .nx-row`);
+    }
+    assert.strictEqual(pane.querySelectorAll('.card, .card-body').length, 0, `${id} 仍残留旧 card 结构`);
+    const switches = [...pane.querySelectorAll('.form-check.form-switch .form-check-input')];
+    for (const c of switches) assert.ok(c.__nxToggle, `${id} 的开关 ${c.id} 未增强`);
+    for (const sel of pane.querySelectorAll('select')) {
+      if (sel.hasAttribute('data-nx-segmented')) {
+        assert.strictEqual(w.NexusSelect.get(sel), null, `${id} 的分段 select 不应被下拉增强`);
+      } else {
+        assert.ok(w.NexusSelect.get(sel), `${id} 的 select ${sel.id} 未增强为可搜索下拉`);
+      }
+    }
+  }
+
+  // 关键控件 id 仍在（逻辑绑定点）
+  const ids = ['profile-select', 'cfg-provider', 'cfg-model', 'wrap-apibase', 'cfg-web-search-bing',
+    'cfg-agnes-image-understand', 'external-tool-msg', 'nexus-mcp-token', 'nexus-mcp-desktop',
+    'sb-passphrase', 'sb-include-secrets', 'sb-auto-enabled', 'sb-sync-kind', 'sb-row-target',
+    'sb-row-username', 'sb-row-token', 'sb-row-branch', 'sb-row-path', 'sb-sync-auto-enabled',
+    'sb-sync-status', 'sb-versions-body', 'nexus-update-btn', 'nexus-update-install'];
+  for (const id of ids) assert.ok(d.getElementById(id), `缺少控件 #${id}`);
+  // sb-row-* 行本身带 nx-row 类（sync_backup.js 用 d-none 切换显隐）
+  for (const id of ['sb-row-target', 'sb-row-username', 'sb-row-token', 'sb-row-branch', 'sb-row-path']) {
+    assert.ok(d.getElementById(id).classList.contains('nx-row'), `#${id} 应是 .nx-row`);
+  }
+});

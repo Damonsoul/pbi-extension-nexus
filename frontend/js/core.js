@@ -669,7 +669,7 @@ function toggleApiBase() {
     const meta = getProviderMeta(document.getElementById('cfg-provider').value);
     const wrap = document.getElementById('wrap-apibase');
     if (meta.needs_base) {
-        wrap.style.display = 'block';
+        wrap.style.display = 'flex';
     } else {
         wrap.style.display = 'none';
     }

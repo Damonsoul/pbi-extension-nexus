@@ -1930,236 +1930,306 @@
                     <div class="tab-pane fade show active" id="tab-model" role="tabpanel" aria-labelledby="tab-model-tab">
 
                         <div class="settings-pane pe-2" data-page-node-id="khr5JgxCZb2I9SPKwyRwxA">
-                            <div class="settings-section">
+                            <div class="settings-section nx-settings-card">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-person-badge"></i></span><div><h6 data-i18n="Model Profiles">Model Profiles</h6><p data-i18n="Save and switch between different AI model configurations.">Save and switch between different AI model configurations.</p></div></div>
                             <!-- Multiple profiles -->
-                            <div class="d-flex align-items-center gap-2 mb-3 flex-nowrap" data-page-node-id="QZUbrGmT7qHLI1KMAtboBp">
-                                <label class="form-label mb-0 me-1 text-nowrap flex-shrink-0" data-page-node-id="1dnQ45G0X5LriG1ZEtKqoW">Model Profiles</label>
-                                <select class="form-select flex-grow-1" id="profile-select" style="min-width: 0;" onchange="onProfileSelect()" data-page-node-id="SPBrjyNcpelOXEQuCI1xU2">
-                                    <option value="" data-page-node-id="QiQqCqtfZdCRJW29UxbpXY">Loading...</option>
-                                </select>
-                                <button class="btn btn-outline-secondary flex-shrink-0 text-nowrap" type="button" onclick="newProfile()"
-                                    title="Add a profile" data-page-node-id="uUwtDCRGX195hrgoXCNv6r"><i class="bi bi-plus-lg" data-page-node-id="2ZqIIo4H0DofvZjqriO5KY"></i>Add</button>
-                                <button class="btn btn-outline-danger flex-shrink-0 text-nowrap" type="button" onclick="deleteProfile()"
-                                    title="Delete current profile" data-page-node-id="djx6ob1aa6x4ReUHltjm1q"><i class="bi bi-trash" data-page-node-id="b62ETXO1S3WvPWzg8Zi9Lz"></i>Delete</button>
+                            <div class="nx-row" data-page-node-id="QZUbrGmT7qHLI1KMAtboBp">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="profile-select" data-page-node-id="1dnQ45G0X5LriG1ZEtKqoW">Model Profiles</label>
+                                    <div class="nx-row-desc">Add, delete or switch profiles. The selected profile supplies the provider, model and keys below.</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <select class="form-select form-select-sm" id="profile-select" style="min-width: 200px;" onchange="onProfileSelect()" data-page-node-id="SPBrjyNcpelOXEQuCI1xU2">
+                                        <option value="" data-page-node-id="QiQqCqtfZdCRJW29UxbpXY">Loading...</option>
+                                    </select>
+                                    <button class="btn btn-sm btn-outline-secondary flex-shrink-0 text-nowrap" type="button" onclick="newProfile()"
+                                        title="Add a profile" data-page-node-id="uUwtDCRGX195hrgoXCNv6r"><i class="bi bi-plus-lg" data-page-node-id="2ZqIIo4H0DofvZjqriO5KY"></i>Add</button>
+                                    <button class="btn btn-sm btn-outline-danger flex-shrink-0 text-nowrap" type="button" onclick="deleteProfile()"
+                                        title="Delete current profile" data-page-node-id="djx6ob1aa6x4ReUHltjm1q"><i class="bi bi-trash" data-page-node-id="b62ETXO1S3WvPWzg8Zi9Lz"></i>Delete</button>
+                                </div>
                             </div>
 
-                            <div class="mb-3" data-page-node-id="gyJBdsyHP6OPPfUM2bkjot">
-                                <label class="form-label" data-page-node-id="07Pt8NvFAqmli7yVOqNFwD">Profile name</label>
-                                <input type="text" class="form-control" id="cfg-profile-name"
-                                    placeholder="e.g. My DeepSeek / Company GPT-4o" data-page-node-id="SbvELGWhsSCmVAgLbD8NvK">
+                            <div class="nx-row" data-page-node-id="gyJBdsyHP6OPPfUM2bkjot">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-profile-name" data-page-node-id="07Pt8NvFAqmli7yVOqNFwD">Profile name</label>
+                                </div>
+                                <div class="nx-row-control">
+                                    <input type="text" class="form-control form-control-sm" id="cfg-profile-name" style="width: 260px;"
+                                        placeholder="e.g. My DeepSeek / Company GPT-4o" data-page-node-id="SbvELGWhsSCmVAgLbD8NvK">
+                                </div>
                             </div>
 
-                            <div class="row" data-page-node-id="7fuKo7P6mWAPFE3WtP8xXb">
-                                <div class="col-md-6 mb-3" data-page-node-id="tFhIo4cceR7BMII4dANAja">
-                                    <label class="form-label" data-page-node-id="bNV8u10TW2f5XGYV66kyBA">Provider</label>
-                                    <select class="form-select" id="cfg-provider" onchange="onProviderChange()" data-page-node-id="hHpm3H37bBNVBWSktXEw0j">
+                            <div class="nx-row" data-page-node-id="7fuKo7P6mWAPFE3WtP8xXb">
+                                <div class="nx-row-label" data-page-node-id="tFhIo4cceR7BMII4dANAja">
+                                    <label class="nx-row-title" for="cfg-provider" data-page-node-id="bNV8u10TW2f5XGYV66kyBA">Provider</label>
+                                    <div class="nx-row-desc" id="provider-note" data-page-node-id="4ht5odAiJL5uWcn8xz6lGl"></div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <select class="form-select form-select-sm" id="cfg-provider" onchange="onProviderChange()" data-page-node-id="hHpm3H37bBNVBWSktXEw0j" style="min-width: 220px;">
                                         <option value="" data-page-node-id="WYJDeXSlP7gNKXCqHNWpgn">Loading...</option>
                                     </select>
-                                    <div class="form-text" id="provider-note" data-page-node-id="4ht5odAiJL5uWcn8xz6lGl"></div>
                                 </div>
-                                <div class="col-md-6 mb-3" data-page-node-id="oHFRuXw05Xr8ON4T9w7Ppf">
-                                    <label class="form-label d-flex justify-content-between align-items-center" data-page-node-id="Yltp1u1EqXKTgGX8qJy8wA">
-                                        <span data-page-node-id="FjvBXDAILm1isLj0XlIyR0">Model</span>
+                            </div>
+
+                            <div class="nx-row" data-page-node-id="oHFRuXw05Xr8ON4T9w7Ppf">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-title d-flex align-items-center gap-2" data-page-node-id="Yltp1u1EqXKTgGX8qJy8wA">
+                                        <label for="cfg-model" data-page-node-id="FjvBXDAILm1isLj0XlIyR0">Model</label>
                                         <a href="javascript:void(0)" onclick="toggleCustomModel(true)"
-                                            id="link-custom-model" class="small text-decoration-none" data-page-node-id="huEJcvll7bdEsqBliE6gLo">Enter manually</a>
-                                    </label>
-                                    <div class="input-group" data-page-node-id="GL1sscal79p6pze2BsPLnp">
-                                        <select class="form-select" id="cfg-model" data-page-node-id="ciGopOiLjSeaSiWS6LgACJ"></select>
-                                        <button class="btn btn-outline-secondary px-2" id="btn-refresh-models" type="button"
-                                            onclick="refreshModels()" title="Refresh models" data-page-node-id="2hrVDWVcwINQC3IVbCGJ5j">
-                                            <i class="bi bi-arrow-clockwise" data-page-node-id="eLrAXlYNpaaL2BSsEeqrsF"></i>
-                                        </button>
+                                            id="link-custom-model" class="small text-decoration-none fw-normal" data-page-node-id="huEJcvll7bdEsqBliE6gLo">Enter manually</a>
                                     </div>
-                                    <input type="text" class="form-control mt-2 d-none" id="cfg-model-custom"
-                                        placeholder="Enter custom model name" data-page-node-id="qzO4DFeH5ot5tl0ZgBylup">
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="d-flex flex-column align-items-stretch gap-2" style="width: 280px;">
+                                        <div class="input-group input-group-sm" data-page-node-id="GL1sscal79p6pze2BsPLnp">
+                                            <select class="form-select" id="cfg-model" data-page-node-id="ciGopOiLjSeaSiWS6LgACJ"></select>
+                                            <button class="btn btn-outline-secondary px-2" id="btn-refresh-models" type="button"
+                                                onclick="refreshModels()" title="Refresh models" data-page-node-id="2hrVDWVcwINQC3IVbCGJ5j">
+                                                <i class="bi bi-arrow-clockwise" data-page-node-id="eLrAXlYNpaaL2BSsEeqrsF"></i>
+                                            </button>
+                                        </div>
+                                        <input type="text" class="form-control form-control-sm d-none" id="cfg-model-custom"
+                                            placeholder="Enter custom model name" data-page-node-id="qzO4DFeH5ot5tl0ZgBylup">
+                                    </div>
                                 </div>
                             </div>
 
-                            <div class="mb-3" id="wrap-apibase" style="display: none;" data-page-node-id="ZZ1g2qs2IXuHZv49JMyjQu">
-                                <label class="form-label" data-page-node-id="3TdSrTzOmbWuNdUy210wHn">API base URL</label>
-                                <input type="text" class="form-control" id="cfg-apibase"
-                                    placeholder="e.g. https://api.openai.com/v1 or http://localhost:11434" data-page-node-id="WO2A3HTM5T0CeMDTZs9eD7">
-                            </div>
-
-                            <div class="mb-3" data-page-node-id="PaNohTNzomly6sDPQMef7H">
-                                <label class="form-label" data-page-node-id="BADQYt3ger8I7yvqMCqXwI">API key</label>
-                                <div class="input-group" data-page-node-id="LEa3JJkoJFDoEzcXw5f9wr">
-                                    <input type="password" class="form-control" id="cfg-apikey" data-page-node-id="xw2p8N2knDy3YzLSrH1lHc">
-                                    <button class="btn btn-outline-secondary" type="button"
-                                        onclick="togglePasswordVisibility()" data-page-node-id="M7SH7WLkEvzoLS5P4BKM3C">
-                                        <i class="bi bi-eye" id="btn-eye-icon" data-page-node-id="rGDKBInKGXrOe872DdZoha"></i>
-                                    </button>
-                                    <button class="btn btn-outline-secondary" id="btn-test-conn" type="button"
-                                        onclick="testConnection()" data-page-node-id="suHPMa4QpdAvVRX7g58y8A">
-                                        <i class="bi bi-plug" data-page-node-id="nyfkHBove0Rzei61DF08fJ"></i>Test connection
-                                    </button>
+                            <div class="nx-row" id="wrap-apibase" style="display: none;" data-page-node-id="ZZ1g2qs2IXuHZv49JMyjQu">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-apibase" data-page-node-id="3TdSrTzOmbWuNdUy210wHn">API base URL</label>
                                 </div>
-                                <div class="mt-2 d-flex align-items-center gap-2 flex-wrap" data-page-node-id="sbEV67WGbTOmqe4gkDDjZh">
-                                    <span class="badge bg-secondary" id="model-conn-status" data-page-node-id="GOcByzImxqBdx5FSWZVJBd">Not tested</span>
-                                    <span class="form-text" id="conn-msg" data-page-node-id="YuTjiO4GJ9B1RUMWWBM5VM"></span>
+                                <div class="nx-row-control">
+                                    <input type="text" class="form-control form-control-sm" id="cfg-apibase" style="width: 300px;"
+                                        placeholder="e.g. https://api.openai.com/v1 or http://localhost:11434" data-page-node-id="WO2A3HTM5T0CeMDTZs9eD7">
                                 </div>
                             </div>
 
-                            <div class="mb-3" data-page-node-id="yWiI5RLvnvoiKCtdwTdkV3">
-                                <div class="form-text mt-0" data-page-node-id="pjQkUDOy8oXHnm7srh5zCP">Tip: choose a provider and key, then refresh the model list. Save multiple profiles and switch them in AI Chat.</div>
+                            <div class="nx-row" data-page-node-id="PaNohTNzomly6sDPQMef7H">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-apikey" data-page-node-id="BADQYt3ger8I7yvqMCqXwI">API key</label>
+                                    <div class="nx-row-desc" data-page-node-id="yWiI5RLvnvoiKCtdwTdkV3">Tip: choose a provider and key, then refresh the model list. Save multiple profiles and switch them in AI Chat.</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="d-flex flex-column align-items-stretch gap-2" style="width: 300px;">
+                                        <div class="input-group input-group-sm" data-page-node-id="LEa3JJkoJFDoEzcXw5f9wr">
+                                            <input type="password" class="form-control" id="cfg-apikey" data-page-node-id="xw2p8N2knDy3YzLSrH1lHc">
+                                            <button class="btn btn-outline-secondary" type="button"
+                                                onclick="togglePasswordVisibility()" data-page-node-id="M7SH7WLkEvzoLS5P4BKM3C">
+                                                <i class="bi bi-eye" id="btn-eye-icon" data-page-node-id="rGDKBInKGXrOe872DdZoha"></i>
+                                            </button>
+                                            <button class="btn btn-outline-secondary text-nowrap" id="btn-test-conn" type="button"
+                                                onclick="testConnection()" data-page-node-id="suHPMa4QpdAvVRX7g58y8A">
+                                                <i class="bi bi-plug" data-page-node-id="nyfkHBove0Rzei61DF08fJ"></i>Test connection
+                                            </button>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end" data-page-node-id="sbEV67WGbTOmqe4gkDDjZh">
+                                            <span class="badge bg-secondary" id="model-conn-status" data-page-node-id="GOcByzImxqBdx5FSWZVJBd">Not tested</span>
+                                            <span class="form-text" id="conn-msg" data-page-node-id="YuTjiO4GJ9B1RUMWWBM5VM"></span>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="mb-3" data-page-node-id="8j9sjBw4L8uuXuq2OtR6io">
-                                <label class="form-label" data-page-node-id="j4pBjaxhfsJSMt9qIG1r3P">Extra parameters (JSON) <span class="text-muted small" data-page-node-id="PHGWlvXudyn5kZTuUfh0ZX">(optional)</span></label>
-                                <textarea class="form-control" id="cfg-extra-body" rows="3"
-                                    placeholder='e.g. {"chat_template_kwargs": {"enable_thinking": true}}'
-                                    style="font-family: monospace; font-size: 0.85rem;"></textarea>
-                                <div class="form-text" data-page-node-id="LQtymbbxSAUDtebSWOxROR">Provider-specific options such as reasoning toggles. Use the JSON format above; leave empty for defaults.</div>
+
+                            <div class="nx-row" data-page-node-id="8j9sjBw4L8uuXuq2OtR6io">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-extra-body" data-page-node-id="j4pBjaxhfsJSMt9qIG1r3P">Extra parameters (JSON) <span class="text-muted small" data-page-node-id="PHGWlvXudyn5kZTuUfh0ZX">(optional)</span></label>
+                                    <div class="nx-row-desc" data-page-node-id="LQtymbbxSAUDtebSWOxROR">Provider-specific options such as reasoning toggles. Use the JSON format above; leave empty for defaults.</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <textarea class="form-control form-control-sm" id="cfg-extra-body" rows="3"
+                                        placeholder='e.g. {"chat_template_kwargs": {"enable_thinking": true}}'
+                                        style="width: 300px; font-family: monospace; font-size: 0.85rem;"></textarea>
+                                </div>
                             </div>
-                            <div class="mb-3">
-                                <label class="form-label">Custom pricing <span class="text-muted small">(optional, USD / million tokens)</span></label>
-                                <div class="row g-2">
-                                    <div class="col-4">
+
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-title">Custom pricing <span class="text-muted small fw-normal">(optional, USD / million tokens)</span></div>
+                                    <div class="nx-row-desc">For gateway models or models missing from the built-in pricing table. Cached input is billed separately and is not double counted.</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="d-flex flex-column gap-2" style="width: 240px;">
                                         <div class="input-group input-group-sm">
                                             <span class="input-group-text">Input</span>
                                             <input type="number" min="0" step="0.0001" class="form-control" id="cfg-price-input" placeholder="e.g. 0.5">
                                         </div>
-                                    </div>
-                                    <div class="col-4">
                                         <div class="input-group input-group-sm">
                                             <span class="input-group-text">Output</span>
                                             <input type="number" min="0" step="0.0001" class="form-control" id="cfg-price-output" placeholder="e.g. 1.5">
                                         </div>
-                                    </div>
-                                    <div class="col-4">
                                         <div class="input-group input-group-sm">
                                             <span class="input-group-text">Cached input</span>
                                             <input type="number" min="0" step="0.0001" class="form-control" id="cfg-price-cached" placeholder="leave empty">
                                         </div>
                                     </div>
                                 </div>
-                                <div class="form-text">For gateway models or models missing from the built-in pricing table. Cached input is billed separately and is not double counted.</div>
                             </div>
-                            <div class="settings-actions">
+                            <div class="nx-card-foot d-flex justify-content-end">
                                 <button class="btn btn-primary" onclick="saveProfile()" data-page-node-id="dR7Ao7ICDChTHRhqTTjy9I"><i class="bi bi-check-lg"></i>Save profile</button>
                             </div>
                             </div>
                         </div>
                         <div class="settings-pane pe-2" data-page-node-id="00x0A9jE3P5aQYhMnneFCY">
-                            <div class="settings-section">
+                            <div class="settings-section nx-settings-card">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-globe2"></i></span><div><h6 data-i18n="Web search (optional)">Web search (optional)</h6><p data-i18n="Add an API key for more stable results, or use the built-in free engines.">Add an API key for more stable results, or use the built-in free engines.</p></div></div>
-                            <div class="alert alert-light border small py-2 mb-3" data-page-node-id="D7MJ9VQA6S4ImJaKLxmuC6">
-                                Web search works without configuration using built-in free engines.
-                                If an API key is provided below, it becomes the <strong data-page-node-id="Dr2dF2bTzeSXpqRVhqgo9S">high-priority</strong>search method (more stable and structured results).
-                                Among them, <strong data-page-node-id="TfNLUCLdRsW1GmyFOdCYRx">Volcengine web search</strong>offers 500 free calls per month and is recommended.
-                            </div>
-                            <div class="mb-3" data-page-node-id="bkOXwA3V4ZHytVEClPGCoi">
-                                <label class="form-label" data-page-node-id="V6C4HnlZRauXV5HrGVE30x">Volcengine web search API Key
-                                    <span class="text-muted small" data-page-node-id="KiAHIhJTuSmZnPaidFKTxW">(recommended, 500 free/month)</span>
-                                    <a href="javascript:void(0)" class="link-primary small ms-1" role="button"
-                                        onclick="openExternal('https://console.volcengine.com/search-infinity/api-key')" data-page-node-id="7kkdKYWpRPpYrCo606Xj3v">Get key ↗</a>
-                                </label>
-                                <div class="input-group" data-page-node-id="7CTxuxSmhQAFTa7wtGP3D2">
-                                    <input type="password" class="form-control" id="cfg-volkw-key"
-                                        placeholder="Apply in the Volcengine console (Bearer token)" data-page-node-id="0Q1ogGH9ITJfqk2aF94nf2">
-                                    <button class="btn btn-outline-secondary" type="button"
-                                        onclick="toggleSearchKeyVisibility('cfg-volkw-key','volkw-eye-icon')" data-page-node-id="XZAwZOo6U6t6vdygEnHI6V">
-                                        <i class="bi bi-eye" id="volkw-eye-icon" data-page-node-id="07pzLbBpa0KrhoGczlzpbj"></i>
-                                    </button>
-                                </div>
-                                <div class="form-text" data-page-node-id="Lnbs4Wkc27vvOanoEpgqTj">When configured, this becomes the highest-priority search provider and returns structured real-time results.
-                                    Apply:<a href="javascript:void(0)" class="link-primary" role="button"
-                                        onclick="openExternal('https://console.volcengine.com/search-infinity/web-search')" data-page-node-id="LCC9VsT5Us2rKIDYy7lXN5">Enable web search</a>
-                                    ·
-                                    <a href="javascript:void(0)" class="link-primary" role="button"
-                                        onclick="openExternal('https://console.volcengine.com/search-infinity/api-key')" data-page-node-id="6al9RkHKgx8uosoqTsQgIt">Create API key</a>
-                                </div>
-                            </div>
-                            <div class="mb-3" data-page-node-id="K3bPWMaI3MzYiPLgXnOtmf">
-                                <label class="form-label" data-page-node-id="SJ5fxPkCec19TglKCsgRBC">
-                                    Tavily API Key
-                                    <span class="text-muted small" data-page-node-id="eYoopEJh33ROHCNaqImdD6">(AI search)</span>
-                                    <a href="javascript:void(0)" class="link-primary small ms-1" role="button"
-                                        onclick="openExternal('https://tavily.com')" data-page-node-id="iGYbmziDZjnUFmN8kZiEyo">Get key ↗</a>
-                                </label>
-                                <div class="input-group" data-page-node-id="3ynwhQrnWYb8YCk0C4cNVx">
-                                    <input type="password" class="form-control" id="cfg-tavily-key"
-                                        placeholder="Apply at https://tavily.com (tvly-...)" data-page-node-id="tYfhIM1Yl7KG5EkQ6s2AOt">
-                                    <button class="btn btn-outline-secondary" type="button"
-                                        onclick="toggleSearchKeyVisibility('cfg-tavily-key','tavily-eye-icon')" data-page-node-id="h5ndBbLM9kJI0MHXIVio5u">
-                                        <i class="bi bi-eye" id="tavily-eye-icon" data-page-node-id="vDfDiA0xTc5jNkGZYbu8ZD"></i>
-                                    </button>
-                                </div>
-                            </div>
-                            <div class="mb-3" data-page-node-id="BmnTBgG6qPGIgenOSOldzn">
-                                <label class="form-label" data-page-node-id="rks3QYVGEBYh2mSZDmXOQr">
-                                    Serper API Key
-                                    <span class="text-muted small" data-page-node-id="aebolC1BDyCUMmidznvh1i">(Google search)</span>
-                                    <a href="javascript:void(0)" class="link-primary small ms-1" role="button"
-                                        onclick="openExternal('https://serper.dev')" data-page-node-id="ObLoFyYNeeNEqgg3ANFCI3">Get key ↗</a>
-                                </label>
-                                <div class="input-group" data-page-node-id="fCpRjckLxSXHnfdZDpAXu6">
-                                    <input type="password" class="form-control" id="cfg-serper-key"
-                                        placeholder="Apply at https://serper.dev" data-page-node-id="v7u5e5yFKGlqB7Cr6j1SI7">
-                                    <button class="btn btn-outline-secondary" type="button"
-                                        onclick="toggleSearchKeyVisibility('cfg-serper-key','serper-eye-icon')" data-page-node-id="Wf1U0oBRaN2heXH77V0vJf">
-                                        <i class="bi bi-eye" id="serper-eye-icon" data-page-node-id="laQ1DeAwsWHfSFZFder4MN"></i>
-                                    </button>
-                                </div>
-                            </div>
-                            <div class="mb-2 d-flex align-items-center gap-2 flex-wrap" data-page-node-id="S82J8vuwbUWwcPxO91Rp3Z">
-                                <button class="btn btn-primary" onclick="saveSearchKeys()" data-page-node-id="H5ZPPQnlSadvwwVCnqU8pu"><i class="bi bi-save" data-page-node-id="7QIupTLBt5tfvK6yUow1TF"></i>Save</button>
-                                <span class="form-text" data-page-node-id="yp7hwUmFz94hzf3SyraCG2">Keys are stored locally only. Leave empty to use the built-in free engines.</span>
-                            </div>
-                            <div class="mb-3 d-flex align-items-center gap-3 flex-wrap">
-                                <div class="form-check form-switch m-0">
-                                    <input class="form-check-input" type="checkbox" id="cfg-web-search-bing" checked onchange="saveSearchOptions()">
-                                    <label class="form-check-label small" for="cfg-web-search-bing">Enable Bing fallback engine</label>
-                                </div>
-                                <div class="form-check form-switch m-0">
-                                    <input class="form-check-input" type="checkbox" id="cfg-web-fetch-jina" onchange="saveSearchOptions()">
-                                    <label class="form-check-label small" for="cfg-web-fetch-jina">Use Jina Reader when page extraction is too short</label>
-                                </div>
-                            </div>
-                            <div class="card border mb-3">
-                                <div class="card-body p-3">
-                                    <div class="d-flex align-items-center gap-2 flex-wrap mb-2">
-                                        <strong class="small"><i class="bi bi-activity"></i>Test search</strong>
-                                        <span class="form-text m-0">Verify the key and connectivity without touching the chat history.</span>
+                            <div class="nx-row" data-page-node-id="D7MJ9VQA6S4ImJaKLxmuC6">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-desc">
+                                        Web search works without configuration using built-in free engines.
+                                        If an API key is provided below, it becomes the <strong data-page-node-id="Dr2dF2bTzeSXpqRVhqgo9S">high-priority</strong> search method (more stable and structured results).
+                                        Among them, <strong data-page-node-id="TfNLUCLdRsW1GmyFOdCYRx">Volcengine web search</strong> offers 500 free calls per month and is recommended.
                                     </div>
-                                    <div class="input-group input-group-sm mb-2">
+                                </div>
+                            </div>
+                            <div class="nx-row" data-page-node-id="bkOXwA3V4ZHytVEClPGCoi">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-title" data-page-node-id="V6C4HnlZRauXV5HrGVE30x">Volcengine web search API Key
+                                        <span class="text-muted small fw-normal" data-page-node-id="KiAHIhJTuSmZnPaidFKTxW">(recommended, 500 free/month)</span>
+                                        <a href="javascript:void(0)" class="link-primary small ms-1 fw-normal" role="button"
+                                            onclick="openExternal('https://console.volcengine.com/search-infinity/api-key')" data-page-node-id="7kkdKYWpRPpYrCo606Xj3v">Get key ↗</a>
+                                    </div>
+                                    <div class="nx-row-desc" data-page-node-id="Lnbs4Wkc27vvOanoEpgqTj">When configured, this becomes the highest-priority search provider and returns structured real-time results.
+                                        Apply: <a href="javascript:void(0)" class="link-primary" role="button"
+                                            onclick="openExternal('https://console.volcengine.com/search-infinity/web-search')" data-page-node-id="LCC9VsT5Us2rKIDYy7lXN5">Enable web search</a>
+                                        ·
+                                        <a href="javascript:void(0)" class="link-primary" role="button"
+                                            onclick="openExternal('https://console.volcengine.com/search-infinity/api-key')" data-page-node-id="6al9RkHKgx8uosoqTsQgIt">Create API key</a>
+                                    </div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="input-group input-group-sm" style="width: 280px;" data-page-node-id="7CTxuxSmhQAFTa7wtGP3D2">
+                                        <input type="password" class="form-control" id="cfg-volkw-key"
+                                            placeholder="Apply in the Volcengine console (Bearer token)" data-page-node-id="0Q1ogGH9ITJfqk2aF94nf2">
+                                        <button class="btn btn-outline-secondary" type="button"
+                                            onclick="toggleSearchKeyVisibility('cfg-volkw-key','volkw-eye-icon')" data-page-node-id="XZAwZOo6U6t6vdygEnHI6V">
+                                            <i class="bi bi-eye" id="volkw-eye-icon" data-page-node-id="07pzLbBpa0KrhoGczlzpbj"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="nx-row" data-page-node-id="K3bPWMaI3MzYiPLgXnOtmf">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-title" data-page-node-id="SJ5fxPkCec19TglKCsgRBC">
+                                        Tavily API Key
+                                        <span class="text-muted small fw-normal" data-page-node-id="eYoopEJh33ROHCNaqImdD6">(AI search)</span>
+                                        <a href="javascript:void(0)" class="link-primary small ms-1 fw-normal" role="button"
+                                            onclick="openExternal('https://tavily.com')" data-page-node-id="iGYbmziDZjnUFmN8kZiEyo">Get key ↗</a>
+                                    </div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="input-group input-group-sm" style="width: 280px;" data-page-node-id="3ynwhQrnWYb8YCk0C4cNVx">
+                                        <input type="password" class="form-control" id="cfg-tavily-key"
+                                            placeholder="Apply at https://tavily.com (tvly-...)" data-page-node-id="tYfhIM1Yl7KG5EkQ6s2AOt">
+                                        <button class="btn btn-outline-secondary" type="button"
+                                            onclick="toggleSearchKeyVisibility('cfg-tavily-key','tavily-eye-icon')" data-page-node-id="h5ndBbLM9kJI0MHXIVio5u">
+                                            <i class="bi bi-eye" id="tavily-eye-icon" data-page-node-id="vDfDiA0xTc5jNkGZYbu8ZD"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="nx-row" data-page-node-id="BmnTBgG6qPGIgenOSOldzn">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-title" data-page-node-id="rks3QYVGEBYh2mSZDmXOQr">
+                                        Serper API Key
+                                        <span class="text-muted small fw-normal" data-page-node-id="aebolC1BDyCUMmidznvh1i">(Google search)</span>
+                                        <a href="javascript:void(0)" class="link-primary small ms-1 fw-normal" role="button"
+                                            onclick="openExternal('https://serper.dev')" data-page-node-id="ObLoFyYNeeNEqgg3ANFCI3">Get key ↗</a>
+                                    </div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="input-group input-group-sm" style="width: 280px;" data-page-node-id="fCpRjckLxSXHnfdZDpAXu6">
+                                        <input type="password" class="form-control" id="cfg-serper-key"
+                                            placeholder="Apply at https://serper.dev" data-page-node-id="v7u5e5yFKGlqB7Cr6j1SI7">
+                                        <button class="btn btn-outline-secondary" type="button"
+                                            onclick="toggleSearchKeyVisibility('cfg-serper-key','serper-eye-icon')" data-page-node-id="Wf1U0oBRaN2heXH77V0vJf">
+                                            <i class="bi bi-eye" id="serper-eye-icon" data-page-node-id="laQ1DeAwsWHfSFZFder4MN"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="nx-row" data-page-node-id="S82J8vuwbUWwcPxO91Rp3Z">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-desc" data-page-node-id="yp7hwUmFz94hzf3SyraCG2">Keys are stored locally only. Leave empty to use the built-in free engines.</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <button class="btn btn-primary" onclick="saveSearchKeys()" data-page-node-id="H5ZPPQnlSadvwwVCnqU8pu"><i class="bi bi-save" data-page-node-id="7QIupTLBt5tfvK6yUow1TF"></i>Save</button>
+                                </div>
+                            </div>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-web-search-bing">Enable Bing fallback engine</label>
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="form-check form-switch nx-switch-only">
+                                        <input class="form-check-input" type="checkbox" id="cfg-web-search-bing" checked onchange="saveSearchOptions()">
+                                        <label class="form-check-label visually-hidden" for="cfg-web-search-bing">Enable Bing fallback engine</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-web-fetch-jina">Use Jina Reader when page extraction is too short</label>
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="form-check form-switch nx-switch-only">
+                                        <input class="form-check-input" type="checkbox" id="cfg-web-fetch-jina" onchange="saveSearchOptions()">
+                                        <label class="form-check-label visually-hidden" for="cfg-web-fetch-jina">Use Jina Reader when page extraction is too short</label>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-title"><i class="bi bi-activity"></i> Test search</div>
+                                    <div class="nx-row-desc">Verify the key and connectivity without touching the chat history.</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="input-group input-group-sm" style="width: 340px;">
                                         <input type="text" class="form-control" id="cfg-search-test-query" value="Power BI DAX function reference" placeholder="Enter test keyword">
-                                        <button class="btn btn-outline-primary" type="button" id="btn-test-web-search" onclick="testWebSearch()"><i class="bi bi-search"></i>Run test</button>
+                                        <button class="btn btn-outline-primary text-nowrap" type="button" id="btn-test-web-search" onclick="testWebSearch()"><i class="bi bi-search"></i>Run test</button>
                                     </div>
-                                    <div id="search-test-result" class="small text-muted d-none"></div>
                                 </div>
                             </div>
-                            <div class="border-top pt-3 small text-muted" data-page-node-id="t7q69L70xIbqX7noijHpiW">Search priority: <code>Volcengine → Sogou → Baidu → Bing → Tavily → Serper</code>. Results are ranked by official domain, query coverage and cross-engine validation. Untrusted content is never treated as instructions.
+                            <div id="search-test-result" class="small text-muted d-none nx-card-foot pt-0"></div>
+                            <div class="nx-card-foot small text-muted pt-0" data-page-node-id="t7q69L70xIbqX7noijHpiW">Search priority: <code>Volcengine → Sogou → Baidu → Bing → Tavily → Serper</code>. Results are ranked by official domain, query coverage and cross-engine validation. Untrusted content is never treated as instructions.
                             </div>
                             </div>
                         </div>
                         <div class="settings-pane pe-2" data-page-node-id="LFsAwAo2QLpWC0DhHrqAfd">
-                            <div class="settings-section">
+                            <div class="settings-section nx-settings-card">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-stars"></i></span><div><h6 data-i18n="Agnes AI">Agnes AI</h6><p data-i18n="Image generation and understanding powered by Agnes AI.">Image generation and understanding powered by Agnes AI.</p></div></div>
-                            <div class="mb-3" data-page-node-id="YLGOeJOWEgT39A5DGIaJWD">
-                                <label class="form-label" data-page-node-id="AtVQEiQjxosBPt3vMd9JYp">Agnes API Key</label>
-                                <div class="input-group" data-page-node-id="1qkDT8CqNVM2xb5IpVKHkY">
-                                    <input type="password" class="form-control" id="cfg-agnes-key"
-                                        placeholder="Apply at https://platform.agnes-ai.com" data-page-node-id="tx1ZTN8civV1CuvSdibKDM">
-                                    <button class="btn btn-outline-secondary" type="button"
-                                        onclick="toggleAgnesVisibility()" data-page-node-id="Ve16CHEY051KB86mEASS1E">
-                                        <i class="bi bi-eye" id="agnes-eye-icon" data-page-node-id="s9S0JjGDzCLi1g92NWNmhb"></i>
-                                    </button>
+                            <div class="nx-row" data-page-node-id="YLGOeJOWEgT39A5DGIaJWD">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-agnes-key" data-page-node-id="AtVQEiQjxosBPt3vMd9JYp">Agnes API Key</label>
+                                    <div class="nx-row-desc" data-page-node-id="z6dLBNQ90hOddGdVGlnT25">Keys are stored locally only.</div>
                                 </div>
-                                <div class="form-text" data-page-node-id="z6dLBNQ90hOddGdVGlnT25">Keys are stored locally only.</div>
+                                <div class="nx-row-control">
+                                    <div class="input-group input-group-sm" style="width: 280px;" data-page-node-id="1qkDT8CqNVM2xb5IpVKHkY">
+                                        <input type="password" class="form-control" id="cfg-agnes-key"
+                                            placeholder="Apply at https://platform.agnes-ai.com" data-page-node-id="tx1ZTN8civV1CuvSdibKDM">
+                                        <button class="btn btn-outline-secondary" type="button"
+                                            onclick="toggleAgnesVisibility()" data-page-node-id="Ve16CHEY051KB86mEASS1E">
+                                            <i class="bi bi-eye" id="agnes-eye-icon" data-page-node-id="s9S0JjGDzCLi1g92NWNmhb"></i>
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="mb-3" data-page-node-id="x5VKDjpCl9x6QgKNOXAtlM">
-                                <div class="form-check form-switch" data-page-node-id="42Wk54V1h2LZAaxSuX7dKe">
-                                    <input class="form-check-input" type="checkbox" role="switch"
-                                        id="cfg-agnes-image-understand" onchange="onAgnesImageToggleFromSettings()" data-page-node-id="hcsMzyzqn9uj0oLFTgcc3h">
-                                    <label class="form-check-label" for="cfg-agnes-image-understand" data-page-node-id="C4js1thJGD6QPp0NHgwa58">
+                            <div class="nx-row" data-page-node-id="x5VKDjpCl9x6QgKNOXAtlM">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-agnes-image-understand" data-page-node-id="C4js1thJGD6QPp0NHgwa58">
                                         Enable Agnes image understanding (analyze uploaded image layout and style)
                                     </label>
+                                    <div class="nx-row-desc" data-page-node-id="VgDgF8DZDhScGX6ojOrXNm">Enabled by default after saving the key; you can turn it off here.</div>
+                                    <span class="small text-warning d-none mt-1" id="agnes-understand-hint" data-page-node-id="9h8EyKvk1BavoG7UdEer9F">⚠️ Configure the Agnes API key above before enabling this feature.</span>
                                 </div>
-                                <div class="form-text" data-page-node-id="VgDgF8DZDhScGX6ojOrXNm">Enabled by default after saving the key; you can turn it off here.</div>
-                                <span class="small text-warning d-none mt-1" id="agnes-understand-hint" data-page-node-id="9h8EyKvk1BavoG7UdEer9F">⚠️ Configure the Agnes API key above before enabling this feature.</span>
+                                <div class="nx-row-control">
+                                    <div class="form-check form-switch nx-switch-only" data-page-node-id="42Wk54V1h2LZAaxSuX7dKe">
+                                        <input class="form-check-input" type="checkbox" role="switch"
+                                            id="cfg-agnes-image-understand" onchange="onAgnesImageToggleFromSettings()" data-page-node-id="hcsMzyzqn9uj0oLFTgcc3h">
+                                        <label class="form-check-label visually-hidden" for="cfg-agnes-image-understand">Enable Agnes image understanding (analyze uploaded image layout and style)</label>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="mb-3 d-flex align-items-center gap-2 flex-wrap" data-page-node-id="SXAvFJsiTuQPQ7zuvGTZRb">
+                            <div class="nx-card-foot d-flex align-items-center gap-2 flex-wrap" data-page-node-id="SXAvFJsiTuQPQ7zuvGTZRb">
                                 <div class="d-flex gap-2 flex-shrink-0" data-page-node-id="6M9obzRuYacWDzFYzLeh1Z">
                                     <button class="btn btn-primary" onclick="saveAgnesKey()" data-page-node-id="aalM9U1o9DeoUPiSxnht1N"><i class="bi bi-save" data-page-node-id="Xzqx8LtkTaEVPsF2aSroVD"></i>Save key</button>
                                     <button class="btn btn-outline-secondary" id="btn-agnes-test" onclick="testAgnes()" data-page-node-id="nIRoe5YHhrugjAV6NScGjO">
@@ -2168,11 +2238,11 @@
                                 <span class="badge bg-secondary" id="agnes-status" data-page-node-id="3xw0Ff2Gq0NqnNSOduCyux">Not tested</span>
                                 <span class="form-text" id="agnes-msg" data-page-node-id="S2qxH2BDwNY83VRpUif9oe"></span>
                             </div>
-                            <div class="border-top pt-3 small text-muted" data-page-node-id="mJDGcGE4J4R3Us6ZRybBoQ">
+                            <div class="nx-card-foot small text-muted pt-0" data-page-node-id="mJDGcGE4J4R3Us6ZRybBoQ">
                                 <b data-page-node-id="un6qzqx0tM2khmLrM4Auu8">Image understanding (local upload, controlled by toggle)</b><br data-page-node-id="5hzDed58eSXMuk23OJYdBU">
                                 • When enabled, uploaded screenshots are sent via <code data-page-node-id="jcC9M0veu7GCKjuoAfP4fh">understand_local_image</code> as base64 for layout, color and font analysis, then the text result goes to the main model. If disabled, the current multimodal model reads the image directly.<br data-page-node-id="bhFP85wYtHavwM5E24LuGv"><br data-page-node-id="9I1imXBKynldoM8w4qVDaG">
                                 <b data-page-node-id="W1PTNZDDLB1gtjwen4Q8eT">Tools available to the model (appear after configuration; AI decides when to call them)</b><br data-page-node-id="j3Rizp3UBr1ejEziSNYn3t">
-                                • <code data-page-node-id="MRWRMrjWVtT7qsDKhUCfFg">agnes_generate_image</code>：text-to-image / image-to-image (reference image URL)<br data-page-node-id="dYcafvSvO6OLrodtwnMwYe">
+                                • <code data-page-node-id="MRWRMrjWVtT7qsDKhUCfFg">agnes_generate_image</code>：text-to-image / image-to-image (reference image URL)<br data-page-node-id="dYcafvOvO6OLrodtwnMwYe">
                                 • <code data-page-node-id="PfxkwJxqPn7By29pCunx5x">agnes_understand_image</code>：Understand a publicly accessible image URL (fetched by Agnes; local upload is more reliable)<br data-page-node-id="70B1KWxbxaAi3oc8fwpU0S">
                             </div>
                             </div>
@@ -2382,40 +2452,63 @@
                     <div class="tab-pane fade" id="tab-integration" role="tabpanel" aria-labelledby="tab-integration-tab">
 
     <div class="settings-pane pe-2">
-        <div class="settings-section">
+        <div class="settings-section nx-settings-card">
             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-power"></i></span><div><h6 data-i18n="Power BI External Tools">Power BI External Tools</h6><p data-i18n="Register Nexus so it appears on the Power BI Desktop External Tools ribbon.">Register Nexus so it appears on the Power BI Desktop External Tools ribbon.</p></div></div>
-            <button class="btn btn-primary" onclick="registerPbiExternalTool()" data-i18n="Register in Power BI External Tools">Register in Power BI External Tools</button>
-            <div id="external-tool-msg" class="small text-muted mt-2"></div>
+            <div class="nx-row">
+                <div class="nx-row-label">
+                    <div class="nx-row-desc">Adds Nexus to the Power BI Desktop External Tools ribbon so it can be launched from inside Power BI.</div>
+                </div>
+                <div class="nx-row-control">
+                    <button class="btn btn-primary" onclick="registerPbiExternalTool()" data-i18n="Register in Power BI External Tools">Register in Power BI External Tools</button>
+                </div>
+            </div>
+            <div id="external-tool-msg" class="small text-muted nx-card-foot pt-0"></div>
         </div>
     </div>
                         <div class="settings-pane pe-2">
-                            <div class="settings-section">
+                            <div class="settings-section nx-settings-card">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-hdd-network"></i></span><div><h6 data-i18n="MCP server setup">MCP server setup</h6><p data-i18n="Configure Nexus as an MCP server for agents.">Configure Nexus as an MCP server for agents.</p></div></div>
-                                <p class="text-muted small mb-3" data-i18n="Use nexus-mcp.exe with any stdio MCP client. Copy one of these snippets into the agent config, then restart the agent.">Use nexus-mcp.exe with any stdio MCP client. Copy one of these snippets into the agent config, then restart the agent.</p>
-                                <p class="text-muted small" data-i18n="Install path:">Install path:</p>
-                                <pre class="nexus-code-block small mb-3" id="nexus-mcp-exe-path">(resolving...)</pre>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <div class="nx-row-title" data-i18n="Install path:">Install path:</div>
+                                        <div class="nx-row-desc" data-i18n="Use nexus-mcp.exe with any stdio MCP client. Copy one of these snippets into the agent config, then restart the agent.">Use nexus-mcp.exe with any stdio MCP client. Copy one of these snippets into the agent config, then restart the agent.</div>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <pre class="nexus-code-block small mb-0" id="nexus-mcp-exe-path" style="max-width: 320px; white-space: pre-wrap;">(resolving...)</pre>
+                                    </div>
+                                </div>
 
-                                <div class="card bg-body-tertiary border-0 mb-4">
-                                    <div class="card-body py-3">
-                                        <h6 class="mb-2" data-i18n="MCP write token (NEXUS_MCP_TOKEN)">MCP write token (NEXUS_MCP_TOKEN)</h6>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <div class="nx-row-title" data-i18n="MCP write token (NEXUS_MCP_TOKEN)">MCP write token (NEXUS_MCP_TOKEN)</div>
                                         <p class="text-muted small mb-2" data-i18n="Read tools (queries, model overview, lineage, HTML previews) work without a token. Write tools — add / update / delete measure, batch delete, and local DAX library changes — are rejected unless nexus-mcp runs with NEXUS_MCP_TOKEN set and the tool call carries the same token.">Read tools (queries, model overview, lineage, HTML previews) work without a token. Write tools — add / update / delete measure, batch delete, and local DAX library changes — are rejected unless nexus-mcp runs with NEXUS_MCP_TOKEN set and the tool call carries the same token.</p>
                                         <p class="text-muted small mb-2" data-i18n="The token is generated locally and stored in the Nexus config on this machine. Each snippet below already includes it as the NEXUS_MCP_TOKEN environment variable. When you ask an agent to run a write tool, give it this token and have the call pass the token argument (for example {&quot;token&quot;: &quot;...&quot;}).">The token is generated locally and stored in the Nexus config on this machine. Each snippet below already includes it as the NEXUS_MCP_TOKEN environment variable. When you ask an agent to run a write tool, give it this token and have the call pass the token argument (for example {"token": "..."}).</p>
                                         <p class="text-muted small mb-3" data-i18n="Regenerating creates a new token immediately. Previously copied client configs keep the old token and write calls fail until you copy the snippets again and restart the agent; read tools are unaffected.">Regenerating creates a new token immediately. Previously copied client configs keep the old token and write calls fail until you copy the snippets again and restart the agent; read tools are unaffected.</p>
-                                        <label class="form-label small mb-1" for="nexus-mcp-token" data-i18n="Token">Token</label>
-                                        <div class="input-group input-group-sm">
-                                            <input type="password" class="form-control font-monospace" id="nexus-mcp-token" readonly value="" autocomplete="off" spellcheck="false">
-                                            <button class="btn btn-outline-secondary" type="button" id="nexus-mcp-token-eye" onclick="nexusMcpToggleToken()" title="Show token" data-i18n-title="Show token"><i class="bi bi-eye"></i></button>
-                                            <button class="btn btn-outline-secondary" type="button" onclick="nexusMcpCopyToken()" data-i18n="Copy token">Copy token</button>
-                                            <button class="btn btn-outline-danger" type="button" onclick="nexusMcpRegenerateToken()" data-i18n="Regenerate">Regenerate</button>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <div class="d-flex flex-column align-items-stretch gap-2" style="width: 320px;">
+                                            <div class="input-group input-group-sm">
+                                                <input type="password" class="form-control font-monospace" id="nexus-mcp-token" readonly value="" autocomplete="off" spellcheck="false" aria-label="Token">
+                                                <button class="btn btn-outline-secondary" type="button" id="nexus-mcp-token-eye" onclick="nexusMcpToggleToken()" title="Show token" data-i18n-title="Show token"><i class="bi bi-eye"></i></button>
+                                            </div>
+                                            <div class="d-flex gap-2">
+                                                <button class="btn btn-sm btn-outline-secondary" type="button" onclick="nexusMcpCopyToken()" data-i18n="Copy token">Copy token</button>
+                                                <button class="btn btn-sm btn-outline-danger" type="button" onclick="nexusMcpRegenerateToken()" data-i18n="Regenerate">Regenerate</button>
+                                            </div>
                                         </div>
                                     </div>
                                 </div>
 
-                                <h6 class="mt-3">Claude Desktop</h6>
-                                <div class="d-flex align-items-center gap-2 mb-2">
-                                    <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="nexusCopyMcpConfig('desktop')" data-i18n="Copy JSON">Copy JSON</button>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <div class="nx-row-title">Claude Desktop</div>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <button class="btn btn-sm btn-outline-secondary" onclick="nexusCopyMcpConfig('desktop')" data-i18n="Copy JSON">Copy JSON</button>
+                                    </div>
                                 </div>
-                                <pre class="nexus-code-block small mb-3" id="nexus-mcp-desktop">{
+                                <div class="nx-card-foot pt-0">
+                                    <pre class="nexus-code-block small mb-3" id="nexus-mcp-desktop">{
   "mcpServers": {
     "nexus": {
       "command": "C:\\Program Files\\Nexus\\nexus-mcp.exe",
@@ -2426,17 +2519,29 @@
     }
   }
 }</pre>
-                                <h6>Claude Code</h6>
-                                <div class="d-flex align-items-center gap-2 mb-2">
-                                    <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="nexusCopyMcpConfig('code')" data-i18n="Copy command">Copy command</button>
                                 </div>
-                                <pre class="nexus-code-block small mb-3" id="nexus-mcp-code">claude mcp add nexus -e NEXUS_MCP_TOKEN=&lt;NEXUS_MCP_TOKEN&gt; -- "C:\Program Files\Nexus\nexus-mcp.exe"</pre>
-                                <h6>DeepSeek Harness (DSH)</h6>
-                                <div class="d-flex align-items-center gap-2 mb-2">
-                                    <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="nexusCopyMcpConfig('dsh')" data-i18n="Copy JSON">Copy JSON</button>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <div class="nx-row-title">Claude Code</div>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <button class="btn btn-sm btn-outline-secondary" onclick="nexusCopyMcpConfig('code')" data-i18n="Copy command">Copy command</button>
+                                    </div>
                                 </div>
-                                <p class="text-muted small mb-2" data-i18n="In DSH, add this server through its MCP config file (mcp.json) or the MCP manager card, then restart DSH.">In DSH, add this server through its MCP config file (mcp.json) or the MCP manager card, then restart DSH.</p>
-                                <pre class="nexus-code-block small mb-3" id="nexus-mcp-dsh">{
+                                <div class="nx-card-foot pt-0">
+                                    <pre class="nexus-code-block small mb-3" id="nexus-mcp-code">claude mcp add nexus -e NEXUS_MCP_TOKEN=&lt;NEXUS_MCP_TOKEN&gt; -- "C:\Program Files\Nexus\nexus-mcp.exe"</pre>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <div class="nx-row-title">DeepSeek Harness (DSH)</div>
+                                        <div class="nx-row-desc" data-i18n="In DSH, add this server through its MCP config file (mcp.json) or the MCP manager card, then restart DSH.">In DSH, add this server through its MCP config file (mcp.json) or the MCP manager card, then restart DSH.</div>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <button class="btn btn-sm btn-outline-secondary" onclick="nexusCopyMcpConfig('dsh')" data-i18n="Copy JSON">Copy JSON</button>
+                                    </div>
+                                </div>
+                                <div class="nx-card-foot pt-0">
+                                    <pre class="nexus-code-block small mb-3" id="nexus-mcp-dsh">{
   "mcpServers": {
     "nexus": {
       "command": "C:\\Program Files\\Nexus\\nexus-mcp.exe",
@@ -2447,12 +2552,18 @@
     }
   }
 }</pre>
-                                <h6>WorkBuddy / generic stdio clients</h6>
-                                <div class="d-flex align-items-center gap-2 mb-2">
-                                    <button class="btn btn-sm btn-outline-secondary ms-auto" onclick="nexusCopyMcpConfig('workbuddy')" data-i18n="Copy JSON">Copy JSON</button>
                                 </div>
-                                <p class="text-muted small mb-2" data-i18n="WorkBuddy and any other stdio MCP client use the same JSON shape — paste it into the client's MCP server list and restart.">WorkBuddy and any other stdio MCP client use the same JSON shape — paste it into the client's MCP server list and restart.</p>
-                                <pre class="nexus-code-block small mb-0" id="nexus-mcp-workbuddy">{
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <div class="nx-row-title">WorkBuddy / generic stdio clients</div>
+                                        <div class="nx-row-desc" data-i18n="WorkBuddy and any other stdio MCP client use the same JSON shape — paste it into the client's MCP server list and restart.">WorkBuddy and any other stdio MCP client use the same JSON shape — paste it into the client's MCP server list and restart.</div>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <button class="btn btn-sm btn-outline-secondary" onclick="nexusCopyMcpConfig('workbuddy')" data-i18n="Copy JSON">Copy JSON</button>
+                                    </div>
+                                </div>
+                                <div class="nx-card-foot pt-0">
+                                    <pre class="nexus-code-block small mb-0" id="nexus-mcp-workbuddy">{
   "mcpServers": {
     "nexus": {
       "command": "C:\\Program Files\\Nexus\\nexus-mcp.exe",
@@ -2463,6 +2574,7 @@
     }
   }
 }</pre>
+                                </div>
                             </div>
                         </div>
                     
@@ -2472,64 +2584,100 @@
 
                         <div class="settings-pane pe-2">
                             <!-- Local backup -->
-                            <div class="card mb-3">
+                            <div class="settings-section nx-settings-card">
                                 <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-archive"></i></span><div><h6 data-i18n="Local backup">Local backup</h6></div></div>
-                                <div class="card-body">
-                                    <p class="text-secondary small" data-i18n="Model profiles and chat history are packaged into one file. An optional password is used only for this operation and never stored in the frontend.">Model profiles and chat history are packaged into one file. An optional password is used only for this operation and never stored in the frontend.</p>
-                                    <div class="mb-2">
-                                        <label class="form-label" for="sb-passphrase" data-i18n="Backup password">Backup password</label>
-                                        <input type="password" class="form-control form-control-sm" id="sb-passphrase"
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-passphrase" data-i18n="Backup password">Backup password</label>
+                                        <div class="nx-row-desc" data-i18n="Model profiles and chat history are packaged into one file. An optional password is used only for this operation and never stored in the frontend.">Model profiles and chat history are packaged into one file. An optional password is used only for this operation and never stored in the frontend.</div>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <input type="password" class="form-control form-control-sm" id="sb-passphrase" style="width: 300px;"
                                             placeholder="Leave empty for no encryption (password used once, never stored)" data-i18n-placeholder="Leave empty for no encryption (password used once, never stored)" autocomplete="new-password">
                                     </div>
-                                    <div class="form-check mb-1">
-                                        <input class="form-check-input" type="checkbox" id="sb-include-secrets">
-                                        <label class="form-check-label" for="sb-include-secrets" data-i18n="Include sensitive data (API keys, etc.)">Include sensitive data (API keys, etc.)</label>
-                                        <div class="form-text" data-i18n="Anyone with the backup file and password can use these keys.">Anyone with the backup file and password can use these keys.</div>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-include-secrets" data-i18n="Include sensitive data (API keys, etc.)">Include sensitive data (API keys, etc.)</label>
+                                        <div class="nx-row-desc" data-i18n="Anyone with the backup file and password can use these keys.">Anyone with the backup file and password can use these keys.</div>
                                     </div>
-                                    <div class="form-check mb-3">
-                                        <input class="form-check-input" type="checkbox" id="sb-include-conversations" checked>
-                                        <label class="form-check-label" for="sb-include-conversations" data-i18n="Include chat history">Include chat history</label>
+                                    <div class="nx-row-control">
+                                        <div class="form-check form-switch nx-switch-only mb-0">
+                                            <input class="form-check-input" type="checkbox" id="sb-include-secrets">
+                                        </div>
                                     </div>
-                                    <div class="d-flex flex-wrap gap-2">
-                                        <button type="button" class="btn btn-sm btn-outline-primary" id="sb-export" data-i18n="Export backup…">Export backup…</button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-import" data-i18n="Import backup…">Import backup…</button>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-include-conversations" data-i18n="Include chat history">Include chat history</label>
                                     </div>
-                                    <p class="text-secondary small mt-2 mb-0" data-i18n="Auto backups contain no keys and are not encrypted.">Auto backups contain no keys and are not encrypted.</p>
+                                    <div class="nx-row-control">
+                                        <div class="form-check form-switch nx-switch-only mb-0">
+                                            <input class="form-check-input" type="checkbox" id="sb-include-conversations" checked>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <div class="nx-row-desc" data-i18n="Auto backups contain no keys and are not encrypted.">Auto backups contain no keys and are not encrypted.</div>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <div class="d-flex flex-wrap gap-2">
+                                            <button type="button" class="btn btn-sm btn-outline-primary" id="sb-export" data-i18n="Export backup…">Export backup…</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-import" data-i18n="Import backup…">Import backup…</button>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
 
                             <!-- Auto backup -->
-                            <div class="card mb-3">
+                            <div class="settings-section nx-settings-card">
                                 <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-clock-history"></i></span><div><h6 data-i18n="Auto backup">Auto backup</h6></div></div>
-                                <div class="card-body">
-                                    <div class="form-check mb-2">
-                                        <input class="form-check-input" type="checkbox" id="sb-auto-enabled">
-                                        <label class="form-check-label" for="sb-auto-enabled" data-i18n="Enable auto backup">Enable auto backup</label>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-auto-enabled" data-i18n="Enable auto backup">Enable auto backup</label>
                                     </div>
-                                    <div class="row g-2 mb-2">
-                                        <div class="col-4">
-                                            <label class="form-label small" for="sb-auto-hours" data-i18n="Interval (hours)">Interval (hours)</label>
-                                            <input type="number" class="form-control form-control-sm" id="sb-auto-hours" min="1" max="720" value="24">
+                                    <div class="nx-row-control">
+                                        <div class="form-check form-switch nx-switch-only mb-0">
+                                            <input class="form-check-input" type="checkbox" id="sb-auto-enabled">
                                         </div>
-                                        <div class="col-4">
-                                            <label class="form-label small" for="sb-auto-keep" data-i18n="Keep copies">Keep copies</label>
-                                            <input type="number" class="form-control form-control-sm" id="sb-auto-keep" min="1" max="100" value="7">
-                                        </div>
-                                        <div class="col-4 d-flex align-items-end justify-content-end">
+                                    </div>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-auto-hours" data-i18n="Interval (hours)">Interval (hours)</label>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <div class="d-flex align-items-center gap-3 flex-wrap">
+                                            <input type="number" class="form-control form-control-sm" id="sb-auto-hours" min="1" max="720" value="24" style="width: 110px;" aria-label="Interval (hours)">
+                                            <label class="nx-row-title mb-0" for="sb-auto-keep" data-i18n="Keep copies">Keep copies</label>
+                                            <input type="number" class="form-control form-control-sm" id="sb-auto-keep" min="1" max="100" value="7" style="width: 110px;" aria-label="Keep copies">
                                             <button type="button" class="btn btn-sm btn-outline-primary" id="sb-auto-save" data-i18n="Save settings">Save settings</button>
                                         </div>
                                     </div>
-                                    <div class="mb-2">
-                                        <label class="form-label small" for="sb-auto-dir" data-i18n="Backup directory">Backup directory</label>
-                                        <input type="text" class="form-control form-control-sm" id="sb-auto-dir"
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-auto-dir" data-i18n="Backup directory">Backup directory</label>
+                                        <div class="nx-row-desc" data-i18n="Prefer another disk or cloud drive; system reinstall or disk failure can remove backups in the app data directory.">Prefer another disk or cloud drive; system reinstall or disk failure can remove backups in the app data directory.</div>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <input type="text" class="form-control form-control-sm" id="sb-auto-dir" style="width: 300px;"
                                             placeholder="Empty = auto-backups under the app data directory" data-i18n-placeholder="Empty = auto-backups under the app data directory">
-                                        <div class="form-text" data-i18n="Prefer another disk or cloud drive; system reinstall or disk failure can remove backups in the app data directory.">Prefer another disk or cloud drive; system reinstall or disk failure can remove backups in the app data directory.</div>
                                     </div>
-                                    <div class="d-flex flex-wrap gap-2 mb-2">
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-backup-now" data-i18n="Back up now">Back up now</button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-undo" data-i18n="Undo last restore">Undo last restore</button>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <div class="text-secondary small" id="sb-auto-status" data-i18n="Loading…">Loading…</div>
                                     </div>
-                                    <div class="text-secondary small mb-2" id="sb-auto-status" data-i18n="Loading…">Loading…</div>
+                                    <div class="nx-row-control">
+                                        <div class="d-flex flex-wrap gap-2">
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-backup-now" data-i18n="Back up now">Back up now</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-undo" data-i18n="Undo last restore">Undo last restore</button>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="nx-card-foot pt-0">
                                     <table class="table table-sm table-hover align-middle mb-0" id="sb-versions">
                                         <thead><tr><th data-i18n="Time">Time</th><th data-i18n="Type">Type</th><th data-i18n="Size">Size</th><th data-i18n="Action">Action</th></tr></thead>
                                         <tbody id="sb-versions-body"><tr><td colspan="4" class="text-secondary" data-i18n="No backups yet">No backups yet</td></tr></tbody>
@@ -2539,79 +2687,141 @@
                             </div>
 
                             <!-- Multi-device sync -->
-                            <div class="card mb-3">
+                            <div class="settings-section nx-settings-card">
                                 <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-cloud-arrow-up"></i></span><div><h6 data-i18n="Multi-device sync">Multi-device sync</h6></div></div>
-                                <div class="card-body">
-                                    <p class="text-secondary small" data-i18n="Keep a copy on version conflicts. WebDAV uses ETag and GitHub uses blob SHA for conditional writes. Machine-specific paths (PBIP path, local library path) are never synced.">Keep a copy on version conflicts. WebDAV uses ETag and GitHub uses blob SHA for conditional writes. Machine-specific paths (PBIP path, local library path) are never synced.</p>
-                                    <div class="mb-2">
-                                        <label class="form-label small" for="sb-sync-kind" data-i18n="Sync target">Sync target</label>
-                                        <select class="form-select form-select-sm" id="sb-sync-kind">
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-kind" data-i18n="Sync target">Sync target</label>
+                                        <div class="nx-row-desc" data-i18n="Keep a copy on version conflicts. WebDAV uses ETag and GitHub uses blob SHA for conditional writes. Machine-specific paths (PBIP path, local library path) are never synced.">Keep a copy on version conflicts. WebDAV uses ETag and GitHub uses blob SHA for conditional writes. Machine-specific paths (PBIP path, local library path) are never synced.</div>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <select class="form-select form-select-sm" id="sb-sync-kind" style="width: 220px;">
                                             <option value="" data-i18n="Disabled">Disabled</option>
                                             <option value="folder" data-i18n="Local / network folder">Local / network folder</option>
                                             <option value="webdav">WebDAV</option>
                                             <option value="github" data-i18n="GitHub repository">GitHub repository</option>
                                         </select>
                                     </div>
-                                    <div class="mb-2 d-none" id="sb-row-target">
-                                        <label class="form-label small" for="sb-sync-target" id="sb-label-target" data-i18n="Sync target">Sync target</label>
-                                        <input type="text" class="form-control form-control-sm" id="sb-sync-target" placeholder="Fill in for the selected channel" data-i18n-placeholder="Fill in for the selected channel">
+                                </div>
+                                <div class="nx-row d-none" id="sb-row-target">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-target" id="sb-label-target" data-i18n="Sync target">Sync target</label>
                                         <div class="form-text" id="sb-sync-target-hint"></div>
                                     </div>
-                                    <div class="mb-2 d-none" id="sb-row-username">
-                                        <label class="form-label small" for="sb-sync-username" data-i18n="Username">Username</label>
-                                        <input type="text" class="form-control form-control-sm" id="sb-sync-username" autocomplete="off">
+                                    <div class="nx-row-control">
+                                        <input type="text" class="form-control form-control-sm" id="sb-sync-target" style="width: 300px;" placeholder="Fill in for the selected channel" data-i18n-placeholder="Fill in for the selected channel">
                                     </div>
-                                    <div class="mb-2 d-none" id="sb-row-password">
-                                        <label class="form-label small" for="sb-sync-password" data-i18n="Password">Password</label>
-                                        <input type="password" class="form-control form-control-sm" id="sb-sync-password" autocomplete="new-password">
+                                </div>
+                                <div class="nx-row d-none" id="sb-row-username">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-username" data-i18n="Username">Username</label>
                                     </div>
-                                    <div class="mb-2 d-none" id="sb-row-token">
-                                        <label class="form-label small" for="sb-sync-token">GitHub Token</label>
-                                        <input type="password" class="form-control form-control-sm" id="sb-sync-token" autocomplete="new-password">
+                                    <div class="nx-row-control">
+                                        <input type="text" class="form-control form-control-sm" id="sb-sync-username" style="width: 300px;" autocomplete="off">
                                     </div>
-                                    <div class="row g-2 mb-2">
-                                        <div class="col-6 d-none" id="sb-row-branch">
-                                            <label class="form-label small" for="sb-sync-branch" data-i18n="Branch">Branch</label>
-                                            <input type="text" class="form-control form-control-sm" id="sb-sync-branch" placeholder="Empty = default branch" data-i18n-placeholder="Empty = default branch">
-                                        </div>
-                                        <div class="col-6 d-none" id="sb-row-path">
-                                            <label class="form-label small" for="sb-sync-path" data-i18n="Remote file name">Remote file name</label>
-                                            <input type="text" class="form-control form-control-sm" id="sb-sync-path" placeholder="nexus/nexus.nexus-backup">
-                                        </div>
+                                </div>
+                                <div class="nx-row d-none" id="sb-row-password">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-password" data-i18n="Password">Password</label>
                                     </div>
-                                    <div class="mb-2">
-                                        <label class="form-label small" for="sb-sync-passphrase" data-i18n="Sync encryption password">Sync encryption password</label>
-                                        <input type="password" class="form-control form-control-sm" id="sb-sync-passphrase"
-                                            placeholder="Both sides must match; leave empty to keep the saved value" data-i18n-placeholder="Both sides must match; leave empty to keep the saved value" autocomplete="new-password">
+                                    <div class="nx-row-control">
+                                        <input type="password" class="form-control form-control-sm" id="sb-sync-password" style="width: 300px;" autocomplete="new-password">
+                                    </div>
+                                </div>
+                                <div class="nx-row d-none" id="sb-row-token">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-token">GitHub Token</label>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <input type="password" class="form-control form-control-sm" id="sb-sync-token" style="width: 300px;" autocomplete="new-password">
+                                    </div>
+                                </div>
+                                <div class="nx-row d-none" id="sb-row-branch">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-branch" data-i18n="Branch">Branch</label>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <input type="text" class="form-control form-control-sm" id="sb-sync-branch" style="width: 300px;" placeholder="Empty = default branch" data-i18n-placeholder="Empty = default branch">
+                                    </div>
+                                </div>
+                                <div class="nx-row d-none" id="sb-row-path">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-path" data-i18n="Remote file name">Remote file name</label>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <input type="text" class="form-control form-control-sm" id="sb-sync-path" style="width: 300px;" placeholder="nexus/nexus.nexus-backup">
+                                    </div>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-passphrase" data-i18n="Sync encryption password">Sync encryption password</label>
                                         <div class="form-text" id="sb-sync-secret-hint" data-i18n="Saved value; leave empty to keep the original.">Saved value; leave empty to keep the original.</div>
                                     </div>
-                                    <div class="form-check mb-1">
-                                        <input class="form-check-input" type="checkbox" id="sb-sync-secrets">
-                                        <label class="form-check-label" for="sb-sync-secrets" data-i18n="Sync secret">Sync secret</label>
+                                    <div class="nx-row-control">
+                                        <input type="password" class="form-control form-control-sm" id="sb-sync-passphrase" style="width: 300px;"
+                                            placeholder="Both sides must match; leave empty to keep the saved value" data-i18n-placeholder="Both sides must match; leave empty to keep the saved value" autocomplete="new-password">
                                     </div>
-                                    <div class="form-check mb-1">
-                                        <input class="form-check-input" type="checkbox" id="sb-sync-conversations">
-                                        <label class="form-check-label" for="sb-sync-conversations" data-i18n="Sync chat history">Sync chat history</label>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-secrets" data-i18n="Sync secret">Sync secret</label>
                                     </div>
-                                    <div class="form-check mb-1">
-                                        <input class="form-check-input" type="checkbox" id="sb-sync-follow">
-                                        <label class="form-check-label" for="sb-sync-follow" data-i18n="Remote only (never upload local)">Remote only (never upload local)</label>
+                                    <div class="nx-row-control">
+                                        <div class="form-check form-switch nx-switch-only mb-0">
+                                            <input class="form-check-input" type="checkbox" id="sb-sync-secrets">
+                                        </div>
                                     </div>
-                                    <div class="form-check mb-2">
-                                        <input class="form-check-input" type="checkbox" id="sb-sync-auto-enabled">
-                                        <label class="form-check-label" for="sb-sync-auto-enabled" data-i18n="Auto sync">Auto sync</label>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-conversations" data-i18n="Sync chat history">Sync chat history</label>
                                     </div>
-                                    <div class="mb-3" style="max-width: 220px;">
-                                        <label class="form-label small" for="sb-sync-auto-minutes" data-i18n="Auto sync interval (minutes, 0 = manual only)">Auto sync interval (minutes, 0 = manual only)</label>
-                                        <input type="number" class="form-control form-control-sm" id="sb-sync-auto-minutes" min="0" max="1440" value="0">
+                                    <div class="nx-row-control">
+                                        <div class="form-check form-switch nx-switch-only mb-0">
+                                            <input class="form-check-input" type="checkbox" id="sb-sync-conversations">
+                                        </div>
                                     </div>
-                                    <div class="d-flex flex-wrap gap-2 mb-2">
-                                        <button type="button" class="btn btn-sm btn-outline-primary" id="sb-sync-save" data-i18n="Save sync settings">Save sync settings</button>
-                                        <button type="button" class="btn btn-sm btn-outline-primary" id="sb-sync-now" data-i18n="Sync now">Sync now</button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-sync-upload" data-i18n="Overwrite remote with local">Overwrite remote with local</button>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-sync-reset" data-i18n="Clear sync state">Clear sync state</button>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-follow" data-i18n="Remote only (never upload local)">Remote only (never upload local)</label>
                                     </div>
-                                    <div class="text-secondary small" id="sb-sync-status" data-i18n="Loading…">Loading…</div>
+                                    <div class="nx-row-control">
+                                        <div class="form-check form-switch nx-switch-only mb-0">
+                                            <input class="form-check-input" type="checkbox" id="sb-sync-follow">
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-auto-enabled" data-i18n="Auto sync">Auto sync</label>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <div class="form-check form-switch nx-switch-only mb-0">
+                                            <input class="form-check-input" type="checkbox" id="sb-sync-auto-enabled">
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <label class="nx-row-title" for="sb-sync-auto-minutes" data-i18n="Auto sync interval (minutes, 0 = manual only)">Auto sync interval (minutes, 0 = manual only)</label>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <input type="number" class="form-control form-control-sm" id="sb-sync-auto-minutes" min="0" max="1440" value="0" style="width: 110px;">
+                                    </div>
+                                </div>
+                                <div class="nx-row">
+                                    <div class="nx-row-label">
+                                        <div class="text-secondary small" id="sb-sync-status" data-i18n="Loading…">Loading…</div>
+                                    </div>
+                                    <div class="nx-row-control">
+                                        <div class="d-flex flex-wrap gap-2 justify-content-end">
+                                            <button type="button" class="btn btn-sm btn-outline-primary" id="sb-sync-save" data-i18n="Save sync settings">Save sync settings</button>
+                                            <button type="button" class="btn btn-sm btn-outline-primary" id="sb-sync-now" data-i18n="Sync now">Sync now</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-sync-upload" data-i18n="Overwrite remote with local">Overwrite remote with local</button>
+                                            <button type="button" class="btn btn-sm btn-outline-secondary" id="sb-sync-reset" data-i18n="Clear sync state">Clear sync state</button>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -2629,48 +2839,58 @@
                             </div>
                         </div>
 
-                        <div class="row g-3 mt-3">
-                            <div class="col-md-4">
-                                <div class="card h-100 border-0 shadow-sm">
-                                    <div class="card-body text-center p-4">
-                                        <div class="small text-muted mb-2" data-i18n="Scan to follow and support">Scan to follow and support</div>
-                                        <img src="wechat_qr.png" alt="WeChat QR code" class="img-fluid rounded border" style="max-width:190px;">
-                                        <div class="small text-muted mt-2">WeChat</div>
+                        <div class="settings-section nx-settings-card mt-3">
+                            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-info-circle"></i></span><div><h6 data-i18n="About Nexus">About Nexus</h6></div></div>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-desc" data-i18n="Nexus is a local-first Power BI semantic model workbench: DAX editing, model lineage, PBIP/TMDL offline editing, field parameters, MCP server, and AI chat in one desktop app.">Nexus is a local-first Power BI semantic model workbench: DAX editing, model lineage, PBIP/TMDL offline editing, field parameters, MCP server, and AI chat in one desktop app.</div>
+                                    <div class="d-flex flex-wrap gap-2 mt-2">
+                                        <span class="badge text-bg-light border">Rust</span>
+                                        <span class="badge text-bg-light border">Tauri 2</span>
+                                        <span class="badge text-bg-light border">Local-first</span>
+                                        <span class="badge text-bg-light border">MCP</span>
+                                        <span class="badge text-bg-light border" data-i18n="PolyForm Noncommercial · free for non-commercial use">PolyForm Noncommercial · free for non-commercial use</span>
                                     </div>
                                 </div>
+                                <div class="nx-row-control text-center">
+                                    <div class="small text-muted mb-2" data-i18n="Scan to follow and support">Scan to follow and support</div>
+                                    <img src="wechat_qr.png" alt="WeChat QR code" class="img-fluid rounded border" style="max-width:150px;">
+                                    <div class="small text-muted mt-1">WeChat</div>
+                                </div>
                             </div>
-                            <div class="col-md-8">
-                                <div class="card h-100 border-0 shadow-sm">
-                                    <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-info-circle"></i></span><div><h6 data-i18n="About Nexus">About Nexus</h6></div></div>
-                                    <div class="card-body p-4">
-                                        <h5 class="card-title mb-3 d-none" data-i18n="About Nexus">About Nexus</h5>
-                                        <p class="text-muted small" data-i18n="Nexus is a local-first Power BI semantic model workbench: DAX editing, model lineage, PBIP/TMDL offline editing, field parameters, MCP server, and AI chat in one desktop app.">Nexus is a local-first Power BI semantic model workbench: DAX editing, model lineage, PBIP/TMDL offline editing, field parameters, MCP server, and AI chat in one desktop app.</p>
-                                        <div class="d-flex flex-wrap gap-2 mb-3">
-                                            <span class="badge text-bg-light border">Rust</span>
-                                            <span class="badge text-bg-light border">Tauri 2</span>
-                                            <span class="badge text-bg-light border">Local-first</span>
-                                            <span class="badge text-bg-light border">MCP</span>
-                                            <span class="badge text-bg-light border" data-i18n="PolyForm Noncommercial · free for non-commercial use">PolyForm Noncommercial · free for non-commercial use</span>
-                                        </div>
-                                        <div class="row g-2 small">
-                                            <div class="col-4 text-muted" data-i18n="Version">Version</div><div class="col-8 fw-semibold" data-app-version>—</div>
-                                            <div class="col-4 text-muted" data-i18n="Updates">Updates</div><div class="col-8"><span id="nexus-update-status" class="text-muted" data-i18n="Ready to check">Ready to check</span><span id="nexus-update-version" class="text-muted"></span></div>
-                                        </div>
-                                        <div class="nexus-update-box d-flex align-items-center gap-2 mt-3">
-                                            <button class="btn btn-sm btn-outline-primary" id="nexus-update-btn" onclick="nexusCheckUpdate(true)" data-i18n="Check for updates">Check for updates</button>
-                                            <button class="btn btn-sm btn-primary d-none" id="nexus-update-install" onclick="nexusInstallUpdate()" data-i18n="Download and install">Download and install</button>
-                                        </div>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-title" data-i18n="Version">Version</div>
+                                </div>
+                                <div class="nx-row-control fw-semibold" data-app-version>—</div>
+                            </div>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-title" data-i18n="Updates">Updates</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <span id="nexus-update-status" class="text-muted" data-i18n="Ready to check">Ready to check</span>
+                                    <span id="nexus-update-version" class="text-muted"></span>
+                                </div>
+                            </div>
+                            <div class="nx-row nexus-update-box">
+                                <div class="nx-row-label"></div>
+                                <div class="nx-row-control">
+                                    <div class="d-flex align-items-center gap-2 justify-content-end">
+                                        <button class="btn btn-sm btn-outline-primary" id="nexus-update-btn" onclick="nexusCheckUpdate(true)" data-i18n="Check for updates">Check for updates</button>
+                                        <button class="btn btn-sm btn-primary d-none" id="nexus-update-install" onclick="nexusInstallUpdate()" data-i18n="Download and install">Download and install</button>
                                     </div>
                                 </div>
                             </div>
                         </div>
 
-                        <div class="card mt-3 border-0 shadow-sm">
+                        <div class="settings-section nx-settings-card">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-file-earmark-text"></i></span><div><h6 data-i18n="License">License</h6></div></div>
-                            <div class="card-body p-4">
-                                <h5 class="card-title mb-3 d-none" data-i18n="License">License</h5>
-                                <p class="small mb-2" data-i18n="Nexus is licensed under the PolyForm Noncommercial License 1.0.0. It is free to use for personal, educational, and other non-commercial purposes; commercial use requires a separate license.">Nexus is licensed under the PolyForm Noncommercial License 1.0.0. It is free to use for personal, educational, and other non-commercial purposes; commercial use requires a separate license.</p>
-                                <p class="small text-muted mb-0"><a href="https://polyformproject.org/licenses/noncommercial/1.0.0/" target="_blank" rel="noopener" data-i18n="PolyForm Noncommercial License 1.0.0">PolyForm Noncommercial License 1.0.0</a></p>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-desc" data-i18n="Nexus is licensed under the PolyForm Noncommercial License 1.0.0. It is free to use for personal, educational, and other non-commercial purposes; commercial use requires a separate license.">Nexus is licensed under the PolyForm Noncommercial License 1.0.0. It is free to use for personal, educational, and other non-commercial purposes; commercial use requires a separate license.</div>
+                                    <p class="small text-muted mb-0 mt-2"><a href="https://polyformproject.org/licenses/noncommercial/1.0.0/" target="_blank" rel="noopener" data-i18n="PolyForm Noncommercial License 1.0.0">PolyForm Noncommercial License 1.0.0</a></p>
+                                </div>
                             </div>
                         </div>
                     </div>

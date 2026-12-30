@@ -238,7 +238,7 @@ test('index.html 不再硬编码版本号，占位节点存在', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'index.html'), 'utf8');
   assert.match(html, /data-app-version/, '关于页应有 data-app-version 占位节点');
   // 关于页版本行不允许出现写死的版本数字（占位符由 JS 填充）。
-  const row = html.match(/<div class="col-4 text-muted" data-i18n="Version">[\s\S]{0,200}/);
+  const row = html.match(/<div class="nx-row-title" data-i18n="Version">[\s\S]{0,300}?data-app-version/);
   assert.ok(row, '版本行应存在');
   assert.doesNotMatch(row[0], /2\.\d+\.\d+/, '版本行不得写死版本号');
   assert.doesNotMatch(html, /data-version="\d/, 'html 根节点不得写死 data-version');
