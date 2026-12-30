@@ -61,6 +61,7 @@
     <link href="css/theme-dark-chat.css?v=1.0" rel="stylesheet">
     <!-- 使用帮助页独立样式（自带深色适配与响应式） -->
     <link href="css/help.css?v=1.2" rel="stylesheet">
+    <link href="css/cloud.css?v=1.9" rel="stylesheet">
     <!-- Rust 视觉令牌层（最后加载，同特异性下获胜） -->
     <link href="nexus-rust-theme.css?v=2.0" rel="stylesheet">
     <link href="css/settings-outline.css?v=2.0" rel="stylesheet">
@@ -74,6 +75,7 @@
     <script src="updater.js"></script>
 
     <!-- JS 本地依赖 -->
+    <script src="lib/js/powerbi.min.js"></script>
     <script src="lib/js/qrcode.min.js"></script>
     <script src="lib/js/mermaid.min.js"></script>
     <script src="lib/js/marked.min.js"></script>
@@ -384,6 +386,9 @@
             <nav class="nav flex-column flex-grow-1 pt-2" data-page-node-id="7ZB33g66TthOX3ueCAYzLQ">
                 <a class="nav-link active" id="nav-model" onclick="showPage('model')" data-page-node-id="4LFOd7WnjMUyS3p5AofF9p">
                     <i class="bi bi-diagram-3-fill" data-page-node-id="EoFVuKQcofOyvBgguAtiD8"></i> <span class="sidebar-label" data-page-node-id="Qp1Od7O2t41wUHpbam5gvl" data-i18n="Model">Model</span>
+                </a>
+                <a class="nav-link" id="nav-cloud" onclick="showPage('cloud')">
+                    <i class="bi bi-cloud-arrow-up-fill"></i> <span class="sidebar-label" data-i18n="Cloud Reports">Cloud Reports</span>
                 </a>
                 <a class="nav-link position-relative" id="nav-news" onclick="showPage('news')" data-page-node-id="TsqyiFRJIXX47zQ4Jryay2">
                     <i class="bi bi-newspaper" data-page-node-id="oCpzoIOgbdV8C4vSrlzCOb"></i> <span class="sidebar-label" data-page-node-id="30XFuVcaCH6z9blY74suKQ" data-i18n="News">News</span>
@@ -1319,6 +1324,168 @@
                     </div>
                 </div>
             </template>
+
+            <!--  PAGE: 云端 Power BI 报表（世纪互联 / 国际版） -->
+            <div id="page-cloud" class="page h-100 d-none">
+                <!-- 1) 登录视图 -->
+                <div id="cloud-login-view" class="cloud-view cloud-login-wrap">
+                    <div class="cloud-login-card">
+                        <div class="cloud-login-head">
+                            <i class="bi bi-cloud-arrow-up-fill"></i>
+                            <h4 data-i18n="Sign in to Cloud Power BI">Sign in to Cloud Power BI</h4>
+                            <p class="text-muted small mb-0" data-i18n="Enter your account to browse workspaces and reports">Enter your account to browse workspaces and reports</p>
+                        </div>
+                        <div class="cloud-tabs" role="tablist">
+                            <button type="button" class="cloud-tab active" id="cloud-tab-china" data-cloud="china" onclick="cloudSelectCloud('china')" data-i18n="21Vianet (China)">21Vianet (China)</button>
+                            <button type="button" class="cloud-tab" id="cloud-tab-global" data-cloud="global" onclick="cloudSelectCloud('global')" data-i18n="Global">Global</button>
+                        </div>
+                        <div id="cloud-saved-wrap" class="cloud-saved d-none">
+                            <div class="cloud-saved-title" data-i18n="Saved accounts">Saved accounts</div>
+                            <div id="cloud-saved-list" class="cloud-saved-list" role="list"></div>
+                        </div>
+                        <div class="cloud-form">
+                            <label class="form-label small fw-semibold" for="cloud-username" data-i18n="Account (Email)">Account (Email)</label>
+                            <input id="cloud-username" type="text" class="form-control mb-3" autocomplete="username" placeholder="name@company.com">
+
+                            <label class="form-label small fw-semibold" for="cloud-password" data-i18n="Password">Password</label>
+                            <input id="cloud-password" type="password" class="form-control mb-3" autocomplete="current-password" placeholder="••••••••">
+
+                            <div class="d-flex align-items-center gap-2 mb-1">
+                                <label class="form-label small fw-semibold mb-0" for="cloud-tenant" data-i18n="Tenant ID">Tenant ID</label>
+                                <button type="button" id="cloud-tenant-link" class="cloud-portal-link btn btn-link btn-sm p-0" role="link" onclick="cloudOpenPortalLink('cloud-tenant-link')" data-i18n-title="Where to get Tenant ID" title="Where to get Tenant ID" aria-label="Where to get Tenant ID"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></button>
+                            </div>
+                            <input id="cloud-tenant" type="text" class="form-control mb-3" value="organizations">
+
+                            <div class="d-flex align-items-center gap-2 mb-1">
+                                <label class="form-label small fw-semibold mb-0" for="cloud-client-id" data-i18n="Client ID">Client ID</label>
+                                <button type="button" id="cloud-client-id-link" class="cloud-portal-link btn btn-link btn-sm p-0" role="link" onclick="cloudOpenPortalLink('cloud-client-id-link')" data-i18n-title="Where to get Client ID" title="Where to get Client ID" aria-label="Where to get Client ID"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></button>
+                            </div>
+                            <input id="cloud-client-id" type="text" class="form-control mb-1">
+                            <div id="cloud-client-hint" class="small text-muted mb-3"></div>
+
+                            <div class="cloud-advanced-toggle mb-2">
+                                <a href="javascript:void(0)" onclick="cloudToggleAdvanced()" data-i18n="Advanced settings">Advanced settings</a>
+                            </div>
+                            <div id="cloud-advanced" class="d-none cloud-advanced">
+                                <div class="d-flex align-items-center gap-2 mb-1">
+                                    <label class="form-label small mb-0" for="cloud-client-secret" data-i18n="Client Secret (optional)">Client Secret (optional)</label>
+                                    <button type="button" id="cloud-client-secret-link" class="cloud-portal-link btn btn-link btn-sm p-0" role="link" onclick="cloudOpenPortalLink('cloud-client-secret-link')" data-i18n-title="Where to get Client Secret" title="Where to get Client Secret" aria-label="Where to get Client Secret"><i class="bi bi-box-arrow-up-right" aria-hidden="true"></i></button>
+                                </div>
+                                <input id="cloud-client-secret" type="password" class="form-control form-control-sm mb-2" autocomplete="off">
+                                <label class="form-label small" for="cloud-rls-roles" data-i18n="RLS roles (comma separated, optional)">RLS roles (comma separated, optional)</label>
+                                <input id="cloud-rls-roles" type="text" class="form-control form-control-sm" autocomplete="off" onchange="cloudSaveRlsRoles()">
+                            </div>
+
+                            <div id="cloud-login-error" class="cloud-error d-none alert alert-danger py-2 small mb-3"></div>
+                            <div class="form-check cloud-remember mb-3">
+                                <input class="form-check-input" type="checkbox" id="cloud-remember" onchange="cloudOnRememberChange()">
+                                <label class="form-check-label small" for="cloud-remember" data-i18n="Remember account, password and tenant ID">Remember account, password and tenant ID</label>
+                            </div>
+                            <button id="cloud-login-btn" type="button" class="btn btn-primary w-100" onclick="cloudDoLogin()" data-i18n="Sign in">Sign in</button>
+                            <div id="cloud-login-info" class="small text-muted mt-3 d-none"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2) 工作区 / 报表浏览视图 -->
+                <div id="cloud-browse-view" class="cloud-view d-none">
+                    <div class="cloud-browse-bar">
+                        <div class="d-flex align-items-center gap-2">
+                            <i class="bi bi-cloud-check-fill cloud-ok-icon"></i>
+                            <span id="cloud-user-label" class="small fw-semibold"></span>
+                            <span id="cloud-env-badge" class="badge cloud-badge"></span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cloudRefresh()" data-i18n="Refresh">Refresh</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cloudDoLogout()" data-i18n="Sign out">Sign out</button>
+                        </div>
+                    </div>
+                    <div class="cloud-browse-body">
+                        <aside class="cloud-workspaces">
+                            <div class="cloud-panel-title" data-i18n="Workspaces">Workspaces</div>
+                            <input id="cloud-ws-search" type="search" class="form-control form-control-sm mb-2" oninput="cloudFilterWorkspaces()" placeholder="Search workspaces...">
+                            <div id="cloud-ws-list" class="cloud-list"></div>
+                        </aside>
+                        <section class="cloud-reports">
+                            <div class="cloud-panel-title d-flex justify-content-between align-items-center">
+                                <span id="cloud-reports-title" data-i18n="Reports">Reports</span>
+                                <span id="cloud-reports-count" class="small text-muted"></span>
+                            </div>
+                            <div id="cloud-reports-list" class="cloud-list"></div>
+                        </section>
+                    </div>
+                </div>
+
+                <!-- 3) 报表 + 右侧 AI 视图 -->
+                <div id="cloud-report-view" class="cloud-view d-none">
+                    <div class="cloud-report-bar">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cloudBackToBrowse()">
+                            <i class="bi bi-arrow-left me-1"></i><span data-i18n="Back">Back</span>
+                        </button>
+                        <div class="cloud-report-titles">
+                            <span id="cloud-report-name" class="fw-semibold text-truncate"></span>
+                            <span id="cloud-report-ws" class="small text-muted text-truncate"></span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" onclick="cloudDoLogout()" data-i18n="Sign out">Sign out</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary cloud-ai-toggle" id="cloud-ai-toggle" onclick="cloudToggleAi()" title="灵枢" data-i18n-title="Nexus Insight" aria-label="Nexus Insight" aria-pressed="true">
+                                <i class="bi bi-chat-square-dots"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="cloud-report-body">
+                        <div class="cloud-report-stage">
+                            <div id="cloud-report-embed" class="cloud-report-embed"></div>
+                            <div id="cloud-report-loading" class="cloud-report-loading d-none" role="status">
+                                <div class="cloud-report-loading-box">
+                                    <div class="spinner-border spinner-border-sm text-primary mb-2" aria-hidden="true"></div>
+                                    <div id="cloud-report-loading-text" class="small" data-i18n="Loading report...">Loading report...</div>
+                                </div>
+                            </div>
+                            <div id="cloud-report-error" class="cloud-report-error d-none" role="alert">
+                                <div class="cloud-report-error-box">
+                                    <div class="cloud-report-error-title">
+                                        <i class="bi bi-exclamation-triangle-fill me-1"></i><span data-i18n="Failed to load report">Failed to load report</span>
+                                    </div>
+                                    <div id="cloud-report-error-msg" class="cloud-report-error-msg"></div>
+                                    <div id="cloud-report-error-diag" class="cloud-report-error-diag d-none"></div>
+                                    <button type="button" class="btn btn-sm btn-primary" onclick="cloudRetryReport()">
+                                        <i class="bi bi-arrow-clockwise me-1"></i><span data-i18n="Retry">Retry</span>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <aside id="cloud-ai-panel" class="cloud-ai-panel">
+                            <div id="cloud-ai-resizer" class="cloud-ai-resizer" role="separator" aria-orientation="vertical" tabindex="0" title="拖动调整宽度，双击恢复默认" aria-label="调整灵枢面板宽度"></div>
+                            <div class="cloud-ai-head">
+                                <span class="cloud-ai-title"><i class="bi bi-chat-square-dots"></i><span data-i18n="Nexus Insight">Nexus Insight</span></span>
+                                <button type="button" class="cloud-ai-clear" onclick="cloudClearChat()" title="清空对话" data-i18n-title="Clear chat">
+                                    <i class="bi bi-eraser"></i><span data-i18n="Clear chat">Clear chat</span>
+                                </button>
+                            </div>
+                            <div class="cloud-ai-context-bar">
+                                <span id="cloud-ai-context" class="cloud-ai-context"></span>
+                                <select id="cloud-ai-model" class="cloud-ai-model" onchange="cloudSelectModel()" title="模型" data-i18n-title="Model"></select>
+                            </div>
+                            <div id="cloud-ai-messages" class="cloud-ai-messages"></div>
+                            <div id="cloud-ai-empty" class="cloud-ai-empty">
+                                <div class="cloud-ai-empty-title" data-i18n="Ask about the current report">Ask about the current report</div>
+                                <div class="cloud-chips">
+                                    <button type="button" class="cloud-chip" data-ask="当前页面有哪些图表？">当前页面有哪些图表？</button>
+                                    <button type="button" class="cloud-chip" data-ask="当前切片器筛选了哪些值？">当前切片器筛选了哪些值？</button>
+                                    <button type="button" class="cloud-chip" data-ask="帮我总结这页报表的内容">帮我总结这页报表的内容</button>
+                                </div>
+                            </div>
+                            <div class="cloud-ai-input">
+                                <textarea id="cloud-ai-text" rows="1" placeholder="Ask..." oninput="cloudAiAutoGrow(this)" onkeydown="cloudAiKeyDown(event)"></textarea>
+                                <button id="cloud-ai-send" type="button" class="cloud-ai-send" onclick="cloudAiSend()" title="发送" data-i18n-title="Send" aria-label="Send">
+                                    <i class="bi bi-send-fill"></i>
+                                </button>
+                            </div>
+                        </aside>
+                    </div>
+                </div>
+            </div>
 
             <!--  PAGE 1: 资讯（仪表板 / 精选文章） -->
             <div id="page-news" class="page h-100 d-none d-flex flex-column" data-page-node-id="azJoEaF5BvRh1fxvOwcUpG">
@@ -3357,6 +3524,7 @@
     <!-- Help page interactions (search filter / anchor navigation / accordion) -->
     <script src="js/help.js?v=1.0"></script>
     <script src="js/core.js?v=6.7"></script>
+    <script src="js/cloud.js?v=1.9"></script>
     <script src="js/model_tree.js?v=1.0"></script>
     <script src="js/dax_functions.js"></script>
     <script src="js/dax_highlight.js"></script>

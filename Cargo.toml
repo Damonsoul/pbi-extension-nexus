@@ -1,6 +1,6 @@
 [package]
 name = "nexus-rust"
-version = "2.1.34"
+version = "2.2.12"
 edition = "2021"
 default-run = "nexus-rust"
 description = "Nexus — Rust rewrite (Tauri 2 backend)"
@@ -50,6 +50,7 @@ libloading = "0.8"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
+    "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Registry",

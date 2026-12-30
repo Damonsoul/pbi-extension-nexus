@@ -103,6 +103,11 @@ function showPage(pageId) {
     if (pageId === 'dashboard') { pageId = 'news'; newsTab = 'dashboard'; }
     else if (pageId === 'articles') { pageId = 'news'; newsTab = 'articles'; }
 
+    // 离开云端报表页：只暂停同步定时器，不销毁已嵌入的报表
+    if (window.__nexusCurrentPage === 'cloud' && pageId !== 'cloud' && typeof cloudOnLeave === 'function') {
+        cloudOnLeave();
+    }
+
     document.querySelectorAll('.page').forEach(el => el.classList.add('d-none'));
     const targetPage = document.getElementById('page-' + pageId);
     if (targetPage) targetPage.classList.remove('d-none');
@@ -178,6 +183,7 @@ function showPage(pageId) {
             }, 100);
         }
     }
+    if (pageId === 'cloud' && typeof cloudInitPage === 'function') cloudInitPage();
     if (pageId === 'news' && typeof renderArticles === 'function') renderArticles();
     // 进入模型视图页时初始化Query builder（模型树拖源在模型页，必须在此页激活）
     if (pageId === 'model' && typeof initQueryBuilder === 'function') initQueryBuilder();
@@ -195,6 +201,7 @@ function showPage(pageId) {
         var lang = localStorage.getItem('nexus_ui_lang') || 'zh';
         if (window.nexusApplyLang) window.nexusApplyLang(lang);
     } catch (e) {}
+    window.__nexusCurrentPage = pageId;
 }
 
 // 激活「资讯」页内的指定 tab（dashboard / articles），供 showPage 兼容旧页面 id。

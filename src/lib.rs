@@ -238,6 +238,19 @@ pub fn run() {
             // 对话流
             commands::chat_stream,
             commands::chat_stop,
+            // 云端 Power BI 报表
+            commands::cloud_login,
+            commands::cloud_status,
+            commands::cloud_logout,
+            commands::cloud_get_remembered,
+            commands::cloud_list_remembered,
+            commands::cloud_use_remembered,
+            commands::cloud_delete_remembered,
+            commands::cloud_clear_remembered,
+            commands::cloud_list_workspaces,
+            commands::cloud_list_reports,
+            commands::cloud_open_report,
+            commands::cloud_ai_chat,
             // 对话增强（纯逻辑包装：编辑/分支导航/压缩/路径识别/版本徽章）
             commands_chat::chat_edit_message,
             commands_chat::chat_navigate_message,

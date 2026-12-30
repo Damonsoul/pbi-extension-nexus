@@ -2243,6 +2243,66 @@ async function browse_folder() {
     // ============================================================
     // 18. 组装 window.appBridge
     // ============================================================
+    // 云端 Power BI 报表（世纪互联 / 国际版）
+    async function cloudLogin(args) {
+        const a = args || {};
+        return await ti("cloud_login", {
+            cloud: a.cloud || "global",
+            username: a.username || "",
+            password: a.password || "",
+            tenant: a.tenant || "",
+            client_id: a.clientId || a.client_id || "",
+            client_secret: a.clientSecret || a.client_secret || "",
+            remember: !!a.remember,
+        });
+    }
+    async function cloudStatus() { return await ti("cloud_status", {}); }
+    async function cloudLogout() { return await ti("cloud_logout", {}); }
+    async function cloudGetRemembered() { return await ti("cloud_get_remembered", {}); }
+    async function cloudListRemembered() { return await ti("cloud_list_remembered", {}); }
+    async function cloudUseRemembered(args) {
+        const a = args || {};
+        return await ti("cloud_use_remembered", {
+            cloud: a.cloud || "",
+            username: a.username || "",
+        });
+    }
+    async function cloudDeleteRemembered(args) {
+        const a = args || {};
+        return await ti("cloud_delete_remembered", {
+            cloud: a.cloud || "",
+            username: a.username || "",
+        });
+    }
+    async function cloudClearRemembered() { return await ti("cloud_clear_remembered", {}); }
+    async function cloudListWorkspaces() { return await ti("cloud_list_workspaces", {}); }
+    async function cloudListReports(args) {
+        const a = args || {};
+        return await ti("cloud_list_reports", {
+            workspace_id: a.workspaceId !== undefined ? a.workspaceId : (a.workspace_id || ""),
+        });
+    }
+    async function cloudOpenReport(args) {
+        const a = args || {};
+        return await ti("cloud_open_report", {
+            workspace_id: a.workspaceId !== undefined ? a.workspaceId : (a.workspace_id || ""),
+            report_id: a.reportId || a.report_id || "",
+            rls_roles: a.rlsRoles !== undefined ? a.rlsRoles : (a.rls_roles || ""),
+        });
+    }
+    async function cloudAiChat(args) {
+        const a = args || {};
+        const toolResults = a.toolResults !== undefined ? a.toolResults : a.tool_results;
+        return await ti("cloud_ai_chat", {
+            messages: a.messages || [],
+            context: a.context || "",
+            profile_id: a.profileId !== undefined ? a.profileId : (a.profile_id || ""),
+            tool_results: Array.isArray(toolResults) ? toolResults : [],
+            stream: !!a.stream,
+            request_id: a.requestId !== undefined ? a.requestId : (a.request_id || ""),
+        });
+    }
+
     async function dax_list_functions(args) {
         const a = args || {};
         return await ti("dax_list_functions", {
@@ -2265,6 +2325,10 @@ async function browse_folder() {
         get_providers, list_models, validate_provider,
         // dax reference
         dax_list_functions, dax_categories,
+        // cloud power bi reports
+        cloudLogin, cloudStatus, cloudLogout, cloudGetRemembered, cloudListRemembered,
+        cloudUseRemembered, cloudDeleteRemembered, cloudClearRemembered,
+        cloudListWorkspaces, cloudListReports, cloudOpenReport, cloudAiChat,
         // pbi
         dotnet_status, scan_ports, connect_pbi, set_current_pbi_name, get_model_tree,
         update_model_item, add_measure, delete_measure, batch_delete_measures,
