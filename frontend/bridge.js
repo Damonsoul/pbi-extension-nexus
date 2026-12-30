@@ -1663,6 +1663,7 @@
             const r = await ti("backup_export", {
                 path, passphrase: passphrase || "",
                 include_secrets: !!include_secrets,
+                include_conversations: !!include_conversations,
             });
             if (r && r.success === false) return r;
             return Object.assign({ success: true, path }, r || {});

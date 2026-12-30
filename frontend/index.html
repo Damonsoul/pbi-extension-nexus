@@ -1135,6 +1135,7 @@
                                     <div class="flex-grow-1 position-relative bg-body overflow-auto" style="min-width:0;">
                                         <iframe id="html-measure-preview" class="w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:var(--bs-body-bg,#fff); color-scheme:light dark;"></iframe>
                                         <iframe id="nexus-html-preview" class="d-none w-100 h-100 border-0" sandbox="allow-same-origin allow-scripts" style="background:var(--bs-body-bg,#fff); color-scheme:light dark;"></iframe>
+                                        <div id="nexus-html-preview-notice" class="nx-html-preview-notice" role="note" data-i18n="Preview may differ from actual Power BI rendering. If it fails, verify the measure in Power BI.">Preview may differ from actual Power BI rendering. If it fails, verify the measure in Power BI.</div>
                                         <div id="html-measure-empty" class="position-absolute top-50 start-50 translate-middle text-center text-muted" style="pointer-events:none;">
                                             <i class="bi bi-palette fs-1"></i>
                                             <p class="mt-2">Select an HTML measure to preview and edit it</p>
@@ -3047,8 +3048,16 @@
                                 </div>
                                 <div class="nx-row-control text-center">
                                     <div class="small text-muted mb-2" data-i18n="Scan to follow and support">Scan to follow and support</div>
-                                    <img src="wechat_qr.png" alt="WeChat QR code" class="img-fluid rounded border" style="max-width:150px;">
-                                    <div class="small text-muted mt-1">WeChat</div>
+                                    <div class="nexus-support-qr-grid">
+                                        <figure>
+                                            <img src="wechat_support_qr.png" alt="WeChat Pay QR code" class="img-fluid rounded border">
+                                            <figcaption data-i18n="WeChat Pay">WeChat Pay</figcaption>
+                                        </figure>
+                                        <figure>
+                                            <img src="alipay_qr.png" alt="Alipay QR code" class="img-fluid rounded border">
+                                            <figcaption data-i18n="Alipay">Alipay</figcaption>
+                                        </figure>
+                                    </div>
                                 </div>
                             </div>
                             <div class="nx-row">
@@ -3064,6 +3073,24 @@
                                 <div class="nx-row-control">
                                     <span id="nexus-update-status" class="text-muted" data-i18n="Ready to check">Ready to check</span>
                                     <span id="nexus-update-version" class="text-muted"></span>
+                                </div>
+                            </div>
+                            <div class="nx-row nexus-support-row">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-title" data-i18n="Support Nexus">Support Nexus</div>
+                                    <div class="nx-row-desc" data-i18n="If Nexus helps your work, you can support its maintenance through Afdian.">If Nexus helps your work, you can support its maintenance through Afdian.</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <a class="btn btn-sm btn-outline-primary" href="https://afdian.com/a/pbi-nexus" target="_blank" rel="noopener noreferrer" data-i18n="Sponsor Nexus via Afdian">Sponsor Nexus via Afdian</a>
+                                </div>
+                            </div>
+                            <div class="nx-row nexus-support-contact">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-title" data-i18n="Author email">Author email</div>
+                                    <div class="nx-row-desc" data-i18n="Questions, feedback, or licensing inquiries are welcome by email.">Questions, feedback, or licensing inquiries are welcome by email.</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <a href="mailto:chenmaowei96@gmail.com">chenmaowei96@gmail.com</a>
                                 </div>
                             </div>
                             <div class="nx-row nexus-update-box">

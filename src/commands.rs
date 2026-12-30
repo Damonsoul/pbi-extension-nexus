@@ -2381,6 +2381,7 @@ pub fn backup_export(
     path: String,
     passphrase: Option<String>,
     include_secrets: Option<bool>,
+    include_conversations: Option<bool>,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
     let now = chrono::Local::now().timestamp() as f64;
@@ -2388,6 +2389,7 @@ pub fn backup_export(
         &cfg,
         &crate::core::paths::cache_dir(),
         include_secrets.unwrap_or(false),
+        include_conversations.unwrap_or(false),
         now,
     );
     let raw = backup::build_envelope(&bundle, passphrase.as_deref().unwrap_or(""))?;
@@ -2445,6 +2447,7 @@ fn do_backup_now(state: &AppState, passphrase: Option<&str>) -> Result<Value, St
         &cfg,
         &crate::core::paths::cache_dir(),
         false,
+        true,
         now.timestamp() as f64,
     );
     let raw = backup::build_envelope(&bundle, passphrase.unwrap_or(""))?;

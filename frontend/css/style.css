@@ -2812,3 +2812,29 @@ html[data-bs-theme="dark"] .nexus-error-card .nexus-error-text {
 #page-settings { background: var(--bs-tertiary-bg); }
 #page-settings .card-header { background: var(--bs-tertiary-bg); font-weight: 600; border-bottom-color: var(--bs-border-color); }
 
+/* Shared UI tokens for the utility pages: Tools, Store, Help, Cloud and HTML editor. */
+#tab-tools .card, #page-store .card, #page-help .card, #page-cloud .card,
+#tab-html .card, #tab-tools .tool-card, #page-store .store-card,
+#page-help .help-card, #page-cloud .cloud-login-card {
+  border: 1px solid var(--bs-border-color); border-radius: 12px;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, .06); background: var(--bs-body-bg);
+}
+#tab-tools .btn, #page-store .btn, #page-help .btn, #page-cloud .btn,
+#tab-html .btn { border-radius: 8px; }
+#tab-tools .form-control, #tab-tools .form-select, #page-store .form-control,
+#page-store .form-select, #page-help .form-control, #page-cloud .form-control,
+#page-cloud .form-select, #tab-html .form-control, #tab-html .form-select {
+  border-radius: 8px; border-color: var(--bs-border-color);
+}
+#tab-tools .form-control:focus, #tab-tools .form-select:focus, #page-store .form-control:focus,
+#page-store .form-select:focus, #page-help .form-control:focus, #page-cloud .form-control:focus,
+#page-cloud .form-select:focus, #tab-html .form-control:focus, #tab-html .form-select:focus {
+  border-color: var(--bs-primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--bs-primary) 16%, transparent);
+}
+.nx-html-preview-notice {
+  position: absolute; z-index: 2; left: 12px; right: 12px; top: 12px;
+  padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--bs-warning) 45%, var(--bs-border-color));
+  border-radius: 8px; background: color-mix(in srgb, var(--bs-warning) 12%, var(--bs-body-bg));
+  color: var(--bs-body-color); font-size: .76rem; line-height: 1.35; pointer-events: none;
+}
+

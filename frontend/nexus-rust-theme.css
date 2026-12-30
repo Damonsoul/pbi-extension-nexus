@@ -494,6 +494,11 @@ html[data-bs-theme="dark"] #titlebar {
 /* About tab / 关于子标签 */
 .nexus-about-hero { display:flex; align-items:center; gap:1rem; }
 .nexus-about-mark { width:56px;height:56px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:rgba(59,130,246,.12);color:var(--bs-primary);font-size:1.6rem; }
+.nexus-support-qr-grid { display:flex; gap:.75rem; justify-content:center; flex-wrap:wrap; }
+.nexus-support-qr-grid figure { margin:0; width:118px; }
+.nexus-support-qr-grid img { display:block; width:118px; height:118px; object-fit:contain; background:#fff; }
+.nexus-support-qr-grid figcaption { margin-top:.35rem; font-size:.75rem; color:var(--bs-secondary-color); }
+.nexus-support-contact a { word-break:break-all; }
 
 .nexus-code-block {
     background: var(--bs-tertiary-bg);

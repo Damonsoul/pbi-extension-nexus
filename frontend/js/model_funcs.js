@@ -3308,7 +3308,7 @@ let _htmlEditor = (function () {
     setStatus('Cleared pending changes · press Ctrl+S to remove existing overrides and anchor containers from the model');
   }
 
-  function save() {
+  async function save() {
     if (saving) return;              // 长按 Ctrl+S / 连点按钮只提交一次
     if (!node) { setStatus('No measures to save', true); return; }
     const base = sourceText();
@@ -3331,6 +3331,11 @@ let _htmlEditor = (function () {
 
     const api = (typeof appBridge !== 'undefined' && appBridge.api) ? appBridge.api : null;
     if (!api || typeof api.add_measure !== 'function') { setStatus('Not connected to the backend; cannot save', true); return; }
+    const snapshotWarning = 'Preview may differ from actual Power BI rendering. Please back up important measures before saving. No measure snapshot is created automatically. Continue?';
+    const confirmSave = (typeof nexusConfirm === 'function')
+      ? await nexusConfirm((typeof nexusT === 'function') ? nexusT(snapshotWarning) : snapshotWarning)
+      : window.confirm(snapshotWarning);
+    if (!confirmSave) return;
     saving = true;
     setStatus('Saving…');
     setBusy(true);
