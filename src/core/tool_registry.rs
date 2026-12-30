@@ -171,11 +171,15 @@ pub fn optional_groups() -> Vec<Value> {
     })]
 }
 
-pub fn get_tool_registry(allowed: &[String]) -> Value {
+/// `pbip_enabled` 为 false 时不展示 PBIP 离线项目工具组（实验性功能默认关闭）。
+pub fn get_tool_registry(allowed: &[String], pbip_enabled: bool) -> Value {
     let hidden = |n: &str| HIDDEN.contains(&n);
     let mut out_groups = Vec::new();
     let mut seen = std::collections::HashSet::new();
     for (gname, items) in groups() {
+        if gname == "PBIP offline project" && !pbip_enabled {
+            continue;
+        }
         let visible: Vec<Value> = items
             .into_iter()
             .filter(|(n, _)| !hidden(n))
@@ -195,4 +199,30 @@ pub fn get_tool_registry(allowed: &[String]) -> Value {
         "groups": out_groups,
         "allowed": allowed,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn group_names(v: &Value) -> Vec<String> {
+        v["groups"]
+            .as_array()
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|g| g["name"].as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn pbip_group_hidden_until_experimental_enabled() {
+        let off = get_tool_registry(&[], false);
+        assert!(!group_names(&off)
+            .iter()
+            .any(|n| n == "PBIP offline project"));
+        let on = get_tool_registry(&[], true);
+        assert!(group_names(&on).iter().any(|n| n == "PBIP offline project"));
+    }
 }

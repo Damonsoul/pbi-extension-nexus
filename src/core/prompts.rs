@@ -154,7 +154,7 @@ pub fn system_prompt(cfg: &Map<String, Value>) -> String {
         .and_then(Value::as_str)
         .unwrap_or("")
         .trim();
-    if !pbip_path.is_empty() {
+    if crate::core::config::pbip_experimental_enabled(cfg) && !pbip_path.is_empty() {
         out.push_str(&PBIP_TEMPLATE.replace("{path}", pbip_path));
     }
     out
@@ -352,7 +352,10 @@ mod tests {
     fn system_prompt_injects_pbip_section_when_path_configured() {
         let mut cfg = Map::new();
         assert!(!system_prompt(&cfg).contains("PBIP 离线项目"));
+        // 仅配置路径但未开启实验性开关时不注入 PBIP 段落。
         cfg.insert("pbip_path".into(), json!("D:/Project/tmp/html示例"));
+        assert!(!system_prompt(&cfg).contains("PBIP 离线项目"));
+        cfg.insert("pbip_experimental".into(), json!(true));
         let prompt = system_prompt(&cfg);
         assert!(prompt.contains("PBIP 离线项目"));
         assert!(prompt.contains("D:/Project/tmp/html示例"));

@@ -98,9 +98,7 @@ pub fn config_set(state: State<'_, Arc<AppState>>, values: Value) -> Result<Valu
         .as_object()
         .ok_or_else(|| "配置必须是对象".to_string())?;
     let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
-    for (k, v) in obj {
-        cfg.insert(k.clone(), v.clone());
-    }
+    cfgmod::merge_config_values(&mut cfg, obj)?;
     cfgmod::save_config(&cfg).map_err(|e| format!("保存配置失败: {e}"))?;
     // 配置变更后清除聊天客户端缓存，确保下次使用最新配置
     if let Ok(mut clients) = state.chat_clients.lock() {
@@ -281,7 +279,10 @@ pub fn tool_registry_get(state: State<'_, Arc<AppState>>) -> Result<Value, Strin
                 .collect()
         })
         .unwrap_or_default();
-    Ok(tool_registry::get_tool_registry(&allowed))
+    Ok(tool_registry::get_tool_registry(
+        &allowed,
+        cfgmod::pbip_experimental_enabled(&cfg),
+    ))
 }
 
 #[tauri::command]
@@ -2508,38 +2509,67 @@ pub fn backup_restore(
 // PBIP 项目（TMDL 语义模型 / PBIR 报表）
 // ---------------------------------------------------------------------------
 
+/// PBIP 属于实验性功能：开关未开启时拒绝所有 PBIP 命令。
+fn require_pbip_experimental(cfg: &cfgmod::Config) -> Result<(), String> {
+    if cfgmod::pbip_experimental_enabled(cfg) {
+        Ok(())
+    } else {
+        Err("PBIP 属于实验性功能，请先在设置中开启 PBIP 实验性功能后再使用。".into())
+    }
+}
+
 #[tauri::command]
-pub fn pbip_info(path: String) -> Result<Value, String> {
+pub fn pbip_info(state: State<'_, Arc<AppState>>, path: String) -> Result<Value, String> {
+    require_pbip_experimental(&state.snapshot_config())?;
     Ok(pbip::report_info(&path))
 }
 
 #[tauri::command]
-pub fn pbip_scan(path: String) -> Result<Value, String> {
+pub fn pbip_scan(state: State<'_, Arc<AppState>>, path: String) -> Result<Value, String> {
+    require_pbip_experimental(&state.snapshot_config())?;
     Ok(pbip::scan_pbip_project(&path))
 }
 
 #[tauri::command]
-pub fn pbip_tmdl_list(path: String) -> Result<Value, String> {
+pub fn pbip_tmdl_list(state: State<'_, Arc<AppState>>, path: String) -> Result<Value, String> {
+    require_pbip_experimental(&state.snapshot_config())?;
     Ok(pbip::list_tmdl_files(&path))
 }
 
 #[tauri::command]
-pub fn pbip_tmdl_read(path: String, relative: String) -> Result<Value, String> {
+pub fn pbip_tmdl_read(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    relative: String,
+) -> Result<Value, String> {
+    require_pbip_experimental(&state.snapshot_config())?;
     Ok(pbip::read_tmdl_file(&path, &relative))
 }
 
 #[tauri::command]
-pub fn pbip_tmdl_write(path: String, relative: String, content: String) -> Result<Value, String> {
+pub fn pbip_tmdl_write(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    relative: String,
+    content: String,
+) -> Result<Value, String> {
+    require_pbip_experimental(&state.snapshot_config())?;
     Ok(pbip::write_tmdl_file(&path, &relative, &content))
 }
 
 #[tauri::command]
-pub fn pbip_pages(path: String) -> Result<Value, String> {
+pub fn pbip_pages(state: State<'_, Arc<AppState>>, path: String) -> Result<Value, String> {
+    require_pbip_experimental(&state.snapshot_config())?;
     Ok(pbip::list_report_pages(&path))
 }
 
 #[tauri::command]
-pub fn pbip_visuals(path: String, page: String) -> Result<Value, String> {
+pub fn pbip_visuals(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    page: String,
+) -> Result<Value, String> {
+    require_pbip_experimental(&state.snapshot_config())?;
     Ok(pbip::list_page_visuals(&path, &page))
 }
 
@@ -2553,6 +2583,7 @@ pub fn pbip_theme_apply(
     apply_report_settings: Option<bool>,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
+    require_pbip_experimental(&cfg)?;
     let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
     if path.is_empty() {
         return Ok(json!({"success": false, "error": "未配置 PBIP 路径"}));
@@ -2580,6 +2611,7 @@ pub fn pbip_measure_add(
     force_update: Option<bool>,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
+    require_pbip_experimental(&cfg)?;
     let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
     Ok(pbip::add_measure(
         path,
@@ -2607,6 +2639,7 @@ pub fn pbip_measure_update(
     display_folder: Option<String>,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
+    require_pbip_experimental(&cfg)?;
     let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
     Ok(pbip::update_measure(
         path,
@@ -2628,6 +2661,7 @@ pub fn pbip_measure_delete(
     name: String,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
+    require_pbip_experimental(&cfg)?;
     let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
     Ok(pbip::delete_measure(path, &table, &name))
 }
@@ -2638,6 +2672,7 @@ pub fn pbip_measure_batch_delete(
     measures: Vec<Value>,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
+    require_pbip_experimental(&cfg)?;
     let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
     Ok(pbip::batch_delete_measures(path, &measures))
 }
@@ -2650,6 +2685,7 @@ pub fn pbip_measure_folder(
     target_folder: String,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
+    require_pbip_experimental(&cfg)?;
     let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
     Ok(pbip::set_measures_folder(
         path,
@@ -2667,6 +2703,7 @@ pub fn pbip_measure_lineage(
     include_columns: Option<bool>,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
+    require_pbip_experimental(&cfg)?;
     let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
     Ok(pbip::get_measure_lineage(
         path,
@@ -2686,6 +2723,7 @@ pub fn pbip_measure_lineage_mermaid(
     include_columns: Option<bool>,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
+    require_pbip_experimental(&cfg)?;
     let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
     Ok(pbip::measure_lineage_mermaid(
         path,
@@ -2703,6 +2741,7 @@ pub fn pbip_all_measures_lineage(
     include_columns: Option<bool>,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
+    require_pbip_experimental(&cfg)?;
     let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
     Ok(pbip::all_measures_lineage_mermaid(
         path,
@@ -2718,6 +2757,7 @@ pub fn pbip_measure_lineage_dependents(
     measure: String,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
+    require_pbip_experimental(&cfg)?;
     let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
     Ok(pbip::measure_lineage_dependents(path, &table, &measure))
 }

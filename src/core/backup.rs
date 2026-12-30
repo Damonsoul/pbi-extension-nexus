@@ -23,6 +23,7 @@ const AAD: &[u8] = b"nexus-backup-v1";
 const KEEP_OWN: &[&str] = &[
     "local_lib_path",
     "pbip_path",
+    "pbip_experimental",
     "dashboard_status",
     "article_last_read_ts",
 ];
