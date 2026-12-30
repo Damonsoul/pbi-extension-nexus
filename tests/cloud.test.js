@@ -42,8 +42,8 @@ test('index.html 含左侧云端菜单项与独立页面容器', () => {
 
 test('index.html 加载 powerbi 客户端与 cloud.js/cloud.css', () => {
     assert.match(html, /<script src="lib\/js\/powerbi\.min\.js"><\/script>/);
-    assert.match(html, /<script src="js\/cloud\.js\?v=1\.8"><\/script>/);
-    assert.match(html, /<link href="css\/cloud\.css\?v=1\.8" rel="stylesheet">/);
+    assert.match(html, /<script src="js\/cloud\.js\?v=1\.9"><\/script>/);
+    assert.match(html, /<link href="css\/cloud\.css\?v=1\.9" rel="stylesheet">/);
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/lib/js/powerbi.min.js')), 'powerbi.min.js 必须存在');
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/css/cloud.css')), 'cloud.css 必须存在');
 });
@@ -1119,8 +1119,14 @@ function makeStubReport() {
         setPage: async (n) => { calls.push({ op: 'setPage', n }); page1.isActive = n === 'page1'; page2.isActive = n === 'page2'; },
         getFilters: async () => [{ filterType: 1, values: ['华东'], targets: [{ table: 'Sales', column: 'Region' }] }],
         setFilters: async (f) => { calls.push({ op: 'setReportFilters', f }); },
-        getBookmarks: async () => [{ name: 'bm1', displayName: '年度视图', state: { pages: [] } }],
-        bookmarksManager: { apply: async (n) => { calls.push({ op: 'applyBookmark', n }); } },
+        // powerbi-client 2.22.3：书签 API 在 report.bookmarksManager 上（Report 本身没有 getBookmarks）
+        bookmarksManager: {
+            getBookmarks: async () => {
+                calls.push({ op: 'getBookmarks' });
+                return [{ name: 'bm1', displayName: '年度视图', state: { pages: [] } }];
+            },
+            apply: async (n) => { calls.push({ op: 'applyBookmark', n }); },
+        },
     };
     return { report, calls, slicer, bar, card, bar2, page1, page2 };
 }
@@ -1229,16 +1235,24 @@ test('工具 set_pbi_filter：在 report / page / visual 级调用 setFilters', 
     await assert.rejects(() => exec('set_pbi_filter', { scope: 'report' }), /缺少 filter 参数/);
 });
 
-test('工具 set_pbi_slicer：保留 targets 模板只替换选中值，空数组清空', async () => {
+test('工具 set_pbi_slicer：保留 targets 模板只替换选中值，空数组清空，返回明确字段', async () => {
     const { stub, exec } = envWithTools();
     const r = await exec('set_pbi_slicer', { visual_name: '年份', values: ['2026'] });
+    assert.equal(r.ok, true);
     assert.equal(r.success, true);
+    assert.equal(r.visual, 'slicer1');
+    assert.deepEqual(plain(r.values), ['2026']);
     const call = stub.calls.find((c) => c.op === 'setSlicerState');
     assert.deepEqual(plain(call.st.targets), [{ table: 'Sales', column: 'Year' }]);
     assert.equal(call.st.filters[0].filterType, 1);
     assert.deepEqual(plain(call.st.filters[0].values), ['2026']);
+    // 对象形式的值（{value:"2027"}）规整成原始值再写入，返回结果也是字符串
+    const r2 = await exec('set_pbi_slicer', { visual_name: 'slicer1', values: [{ value: '2027' }] });
+    assert.deepEqual(plain(r2.values), ['2027']);
+    const callObj = stub.calls.filter((c) => c.op === 'setSlicerState')[1];
+    assert.deepEqual(plain(callObj.st.filters[0].values), ['2027']);
     await exec('set_pbi_slicer', { visual_name: 'slicer1', values: [] });
-    const call2 = stub.calls.filter((c) => c.op === 'setSlicerState')[1];
+    const call2 = stub.calls.filter((c) => c.op === 'setSlicerState')[2];
     assert.deepEqual(plain(call2.st.filters[0].values), []);
     assert.deepEqual(plain(call2.st.targets), [{ table: 'Sales', column: 'Year' }]);
     await assert.rejects(() => exec('set_pbi_slicer', { visual_name: 'bar1', values: ['x'] }), /不是切片器/);
@@ -1246,24 +1260,72 @@ test('工具 set_pbi_slicer：保留 targets 模板只替换选中值，空数�
 
 test('工具 get_bookmarks / apply_bookmark / sort_visual 与不支持时的描述性错误', async () => {
     const { stub, exec } = envWithTools();
+    // 书签列表走 report.bookmarksManager.getBookmarks()（Report 上没有 getBookmarks）
+    assert.equal(typeof stub.report.getBookmarks, 'undefined');
     const bms = await exec('get_bookmarks', {});
     assert.equal(bms.bookmarks.length, 1);
     assert.equal(bms.bookmarks[0].name, 'bm1');
     assert.equal(bms.bookmarks[0].displayName, '年度视图');
+    assert.ok(stub.calls.some((c) => c.op === 'getBookmarks'), '应调用 bookmarksManager.getBookmarks');
     const ap = await exec('apply_bookmark', { bookmark_name: 'bm1' });
     assert.equal(ap.success, true);
     assert.deepEqual(plain(stub.calls.find((c) => c.op === 'applyBookmark')), { op: 'applyBookmark', n: 'bm1' });
     await assert.rejects(() => exec('apply_bookmark', {}), /缺少 bookmark_name/);
-    const s = await exec('sort_visual', { visual_name: 'bar1', sort_by: 'Sales', direction: 'desc' });
+    // sort_visual：ISortByVisualRequest = { orderBy: { table, measure | column }, direction }，SortDirection: Ascending=1 / Descending=2
+    const s = await exec('sort_visual', { visual_name: 'bar1', sort_by: 'Sales.Amount', direction: 'desc' });
+    assert.equal(s.ok, true);
     assert.equal(s.direction, 'desc');
+    assert.equal(s.table, 'Sales');
+    assert.equal(s.sort_by, 'Amount');
+    assert.equal(s.field_type, 'measure');
     const sb = stub.calls.find((c) => c.op === 'sortBy');
-    assert.deepEqual(plain(sb.req), { sort: [{ field: 'Sales', direction: 2 }] });
-    await exec('sort_visual', { visual_name: '销售额', sort_by: 'Sales', direction: 'asc' });
+    assert.deepEqual(plain(sb.req), { orderBy: { table: 'Sales', measure: 'Amount' }, direction: 2 });
+    await exec('sort_visual', { visual_name: '销售额', sort_by: 'Amount', table: 'Sales', direction: 'asc' });
     const sb2 = stub.calls.filter((c) => c.op === 'sortBy')[1];
-    assert.deepEqual(plain(sb2.req), { sort: [{ field: 'Sales', direction: 1 }] });
+    assert.deepEqual(plain(sb2.req), { orderBy: { table: 'Sales', measure: 'Amount' }, direction: 1 });
+    // 支持 "Table[Field]" 写法与对象形式
+    await exec('sort_visual', { visual_name: 'bar1', sort_by: 'Sales[Region]', direction: 'asc' });
+    assert.deepEqual(plain(stub.calls.filter((c) => c.op === 'sortBy')[2].req), { orderBy: { table: 'Sales', measure: 'Region' }, direction: 1 });
+    await exec('sort_visual', { visual_name: 'bar1', sort_by: { table: 'Date', column: 'Month' }, direction: 'asc' });
+    assert.deepEqual(plain(stub.calls.filter((c) => c.op === 'sortBy')[3].req), { orderBy: { table: 'Date', column: 'Month' }, direction: 1 });
+    // 没给表名且无法从图表列名反推：给出可操作的描述性错误，而不是发出必然被拒的请求
+    await assert.rejects(() => exec('sort_visual', { visual_name: 'bar1', sort_by: 'Amount', direction: 'asc' }), /无法确定排序字段「Amount」所属的表/);
     // 不支持排序的图表返回描述性错误而不是崩溃
-    await assert.rejects(() => exec('sort_visual', { visual_name: 'card1', sort_by: 'Sales', direction: 'asc' }), /不支持图表排序/);
+    await assert.rejects(() => exec('sort_visual', { visual_name: 'card1', sort_by: 'Sales.Amount', direction: 'asc' }), /不支持图表排序/);
     await assert.rejects(() => exec('no_such_tool', {}), /未知工具/);
+});
+
+test('工具 sort_visual：measure 被拒时回退 column，并从 exportData 列名反推表名', async () => {
+    const calls = [];
+    const v = {
+        name: 'v1', title: '按地区', type: 'barChart',
+        exportData: async () => 'Sales.Region,Sales.Amount\r\n华东,1\r\n',
+        sortBy: async (req) => {
+            calls.push(plain(req));
+            if (req.orderBy.measure) throw { message: 'invalid measure' };
+        },
+    };
+    const { st, exec } = envWithTools();
+    st.embed = {
+        getPages: async () => [{ name: 'p1', displayName: '页', isActive: true, getVisuals: async () => [v] }],
+        getFilters: async () => [],
+    };
+    const r = await exec('sort_visual', { visual_name: 'v1', sort_by: 'Region', direction: 'asc' });
+    assert.deepEqual(calls, [
+        { orderBy: { table: 'Sales', measure: 'Region' }, direction: 1 },
+        { orderBy: { table: 'Sales', column: 'Region' }, direction: 1 },
+    ]);
+    assert.equal(r.ok, true);
+    assert.equal(r.table, 'Sales');
+    assert.equal(r.sort_by, 'Region');
+    assert.equal(r.field_type, 'column');
+    assert.equal(r.visual, 'v1');
+});
+
+test('工具 get_bookmarks：缺少 bookmarksManager 时给出描述性错误', async () => {
+    const { st, exec } = envWithTools();
+    st.embed = { getPages: async () => [], getFilters: async () => [] };
+    await assert.rejects(() => exec('get_bookmarks', {}), /不支持 bookmarksManager\.getBookmarks/);
 });
 
 test('工具在报表未加载时返回明确错误', async () => {
@@ -1343,19 +1405,61 @@ test('cloudAiSend 工具循环：工具抛错时把 {error} 回传模型而不�
     assert.equal(st.chat[st.chat.length - 1].content, '没有这个页面。');
 });
 
-test('cloudAiSend 工具循环：最多 6 轮，超出时给出明确提示', async () => {
+test('cloudAiSend 工具循环：不再限制 6 轮，持续到模型不再返回 tool_calls', async () => {
     let calls = 0;
     const { env, st } = envWithTools({
         cloudAiChat: async () => {
             calls++;
-            return { content: null, tool_calls: [{ id: 'c' + calls, type: 'function', function: { name: 'get_report_pages', arguments: '{}' } }] };
+            if (calls <= 8) {
+                const page = calls % 2 === 1 ? 'page1' : 'page2';
+                return { content: null, tool_calls: [{ id: 'c' + calls, type: 'function', function: { name: 'navigate_to_page', arguments: JSON.stringify({ page_name: page }) } }] };
+            }
+            return { content: '完成', tool_calls: null };
+        },
+    });
+    env.document.getElementById('cloud-ai-text').value = '多轮工具调用';
+    await env.window.cloudAiSend();
+    assert.equal(calls, 9, '8 轮工具调用后第 9 次拿到最终回复');
+    const last = st.chat[st.chat.length - 1];
+    assert.equal(last.content, '完成');
+    assert.equal(last.error, false);
+    assert.equal(last.toolCalls.length, 8);
+    assert.ok(!/上限|连续调用/.test(last.content), '正常结束不应出现兜底提示');
+});
+
+test('cloudAiSend 工具循环：同一工具+同样参数连续 2 次立即停止并说明（参数键顺序无关）', async () => {
+    let calls = 0;
+    const args = ['{"scope":"page","visual_name":"bar1"}', '{"visual_name":"bar1","scope":"page"}'];
+    const { env, st } = envWithTools({
+        cloudAiChat: async () => {
+            calls++;
+            return { content: null, tool_calls: [{ id: 'c' + calls, type: 'function', function: { name: 'get_filter_state', arguments: args[calls % 2] } }] };
+        },
+    });
+    env.document.getElementById('cloud-ai-text').value = '重复调用';
+    await env.window.cloudAiSend();
+    assert.equal(calls, 2, '第 2 次相同调用返回后立即停止，不再继续请求模型');
+    const last = st.chat[st.chat.length - 1];
+    assert.match(last.content, /同一工具以相同参数连续调用 2 次/);
+    assert.equal(last.error, false);
+    assert.equal(last.toolCalls.length, 1, '重复的那一次不再执行');
+    assert.equal(last.toolCalls[0].status, 'done');
+});
+
+test('cloudAiSend 工具循环：死循环兜底安全上限 60 轮，仅此时出现「上限」提示', async () => {
+    let calls = 0;
+    const { env, st } = envWithTools({
+        cloudAiChat: async () => {
+            calls++;
+            const page = calls % 2 === 1 ? 'page1' : 'page2';
+            return { content: null, tool_calls: [{ id: 'c' + calls, type: 'function', function: { name: 'navigate_to_page', arguments: JSON.stringify({ page_name: page }) } }] };
         },
     });
     env.document.getElementById('cloud-ai-text').value = '一直调用';
     await env.window.cloudAiSend();
-    assert.equal(calls, 6);
+    assert.equal(calls, 60);
     const last = st.chat[st.chat.length - 1];
-    assert.match(last.content, /工具调用已达到上限（6 轮）/);
+    assert.match(last.content, /工具调用已达到安全上限（60 轮）/);
     assert.equal(last.error, false);
 });
 
@@ -1466,10 +1570,12 @@ test('工具卡片渲染其它工具摘要、失败错误文本与 JSON 兜底',
         toolCalls: [
             { name: 'navigate_to_page', argsText: '{"page_name":"明细"}', status: 'done', result: { success: true, page: { name: 'page2', displayName: '明细' } } },
             { name: 'set_pbi_filter', argsText: '{}', status: 'done', result: { success: true, scope: 'report', applied: 2 } },
-            { name: 'set_pbi_slicer', argsText: '{}', status: 'done', result: { success: true, visual: 'slicer1', values: ['2026', '2025'] } },
+            { name: 'set_pbi_slicer', argsText: '{}', status: 'done', result: { ok: true, success: true, visual: 'slicer1', values: ['2026', '2025'] } },
+            { name: 'set_pbi_slicer', argsText: '{}', status: 'done', result: { ok: true, success: true, visual: 'slicer1', values: [{ value: '2026' }] } },
+            { name: 'set_pbi_slicer', argsText: '{}', status: 'done', result: { ok: true, success: true, visual: { name: 'slicer1' }, values: ['2026'] } },
             { name: 'get_bookmarks', argsText: '{}', status: 'done', result: { bookmarks: [{ name: 'bm1', displayName: '年度视图' }] } },
             { name: 'apply_bookmark', argsText: '{}', status: 'done', result: { success: true, bookmark: 'bm1' } },
-            { name: 'sort_visual', argsText: '{}', status: 'done', result: { success: true, visual: 'bar1', sort_by: 'Sales', direction: 'desc' } },
+            { name: 'sort_visual', argsText: '{}', status: 'done', result: { ok: true, success: true, visual: 'bar1', table: 'Sales', sort_by: 'Amount', direction: 'desc' } },
             { name: 'get_current_pbi_context', argsText: '{}', status: 'done', result: { report: '经营分析', activePage: { name: 'page1', displayName: '概览' }, visuals: [{}, {}, {}] } },
             { name: 'unknown_tool', argsText: '{}', status: 'done', result: { foo: 'bar' } },
             { name: 'navigate_to_page', argsText: '{"page_name":"不存在"}', status: 'error', error: '未找到页面「不存在」', result: { error: '未找到页面「不存在」' } },
@@ -1480,9 +1586,11 @@ test('工具卡片渲染其它工具摘要、失败错误文本与 JSON 兜底',
     assert.match(out, /已跳转到页面：明细/);
     assert.match(out, /已设置筛选器：报表（共 2 个）/);
     assert.match(out, /已设置切片器「slicer1」：2026、2025/);
+    assert.match(out, /已设置切片器「slicer1」：2026/);
+    assert.ok(!out.includes('[object Object]'), '工具摘要不得把对象拼成 [object Object]');
     assert.match(out, /共 1 个书签：年度视图（bm1）/);
     assert.match(out, /已应用书签：bm1/);
-    assert.match(out, /已将图表「bar1」按 Sales 降序 排序/);
+    assert.match(out, /已将图表「bar1」按 Sales\.Amount 降序 排序/);
     assert.match(out, /已读取当前报表上下文：经营分析 · 页面 概览 · 3 个图表/);
     assert.match(out, /<pre class="cloud-ai-tool-pre cloud-ai-tool-json">[\s\S]*&quot;foo&quot;: &quot;bar&quot;[\s\S]*<\/pre>/);
     assert.match(out, /data-status="error"/);
@@ -1513,7 +1621,7 @@ test('更名：界面与 i18n 统一为「灵枢 / Nexus Insight」，不再残�
 });
 
 test('i18n 覆盖灵枢工具链与流式/折叠新增文案（中英双向）', () => {
-    for (const s of ['已调用：', '正在调用工具...', '工具调用已达到上限（6 轮），请缩小问题范围后重试。', '报表尚未加载完成，请等待报表加载后再试。', '该图表不支持 exportData 数据导出。',
+    for (const s of ['已调用：', '正在调用工具...', '检测到同一工具以相同参数连续调用 {n} 次，已停止以避免死循环。', '工具调用已达到安全上限（{n} 轮），已停止。', '当前 SDK 不支持 bookmarksManager.getBookmarks。', '报表尚未加载完成，请等待报表加载后再试。', '该图表不支持 exportData 数据导出。',
         '运行中', '已完成', '失败', '参数', '错误', '无参数',
         '结果', '正在执行...', '无返回', '没有可显示的图表数据。', '无数据（空结果）。', '原始响应：',
         '共 {n} 行，已截断（显示前 {shown} 行）', '没有页面。', '页面', '图表', '条件',
@@ -1525,7 +1633,7 @@ test('i18n 覆盖灵枢工具链与流式/折叠新增文案（中英双向）',
         '当前模型接口未接受工具调用，本次回答未读取实时报表数据（已退回纯上下文模式）。']) {
         assert.ok(i18n.includes(`"${s}":`), `缺少中文→英文词条: ${s}`);
     }
-    for (const s of ['Called: ', 'Calling tools...', 'Tool calls reached the limit (6 rounds); please narrow your question and try again.', 'exportData is not supported for this visual.',
+    for (const s of ['Called: ', 'Calling tools...', 'The same tool was called {n} times in a row with identical arguments; stopped to avoid an infinite loop.', 'Tool calls reached the safety limit ({n} rounds); stopped.', 'bookmarksManager.getBookmarks is not supported by the current SDK.', 'exportData is not supported for this visual.',
         'Running', 'Done', 'Failed', 'Arguments', 'Error', 'No arguments',
         'Result', 'Running...', 'No result', 'No visual data to display.', 'No data (empty result).', 'Raw response: ',
         '{n} rows in total, truncated (showing first {shown})', 'No pages.', 'Page', 'condition',

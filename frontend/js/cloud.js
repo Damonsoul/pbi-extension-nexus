@@ -1241,13 +1241,39 @@
     const CLOUD_TOOL_PREVIEW_ROWS = 20;
     function cloudToolFmt(tpl, vars) {
         return String(tpl).replace(/\{(\w+)\}/g, function (_, k) {
-            return vars && vars[k] !== undefined ? String(vars[k]) : "";
+            if (!vars || vars[k] === undefined || vars[k] === null) return "";
+            const v = vars[k];
+            // 对象一律转成可读文本，绝不把 [object Object] 拼进摘要
+            return typeof v === "object" ? cloudToolValText(v) : String(v);
         });
     }
     function cloudToolValText(v) {
         if (v === null || v === undefined) return "";
-        if (typeof v === "object") { try { return JSON.stringify(v); } catch (_) { return String(v); } }
+        if (typeof v === "object") {
+            try { return JSON.stringify(v); } catch (_) {
+                // 循环引用等无法序列化时，剔除循环后重试，避免退化成 [object Object]
+                try {
+                    const seen = [];
+                    return JSON.stringify(v, function (k, val) {
+                        if (val && typeof val === "object") {
+                            if (seen.indexOf(val) >= 0) return "[Circular]";
+                            seen.push(val);
+                        }
+                        return val;
+                    });
+                } catch (_) { return String(v); }
+            }
+        }
         return String(v);
+    }
+    // 切片器值可能是原始值，也可能是 { value / displayValue / text } 对象：统一取可读文本
+    function cloudSlicerValueText(v) {
+        if (v && typeof v === "object") {
+            if (v.value !== undefined && v.value !== null) return cloudToolValText(v.value);
+            if (v.displayValue !== undefined && v.displayValue !== null) return cloudToolValText(v.displayValue);
+            if (v.text !== undefined && v.text !== null) return cloudToolValText(v.text);
+        }
+        return cloudToolValText(v);
     }
     function cloudToolJsonPre(v) {
         let s = "";
@@ -1403,11 +1429,11 @@
                 { where: where, n: r.applied || 0 });
         }
         if (name === "set_pbi_slicer") {
-            const vis = r.visual || "";
+            const vis = typeof r.visual === "string" ? r.visual : cloudToolValText(r.visual || "");
             const vals = Array.isArray(r.values) ? r.values : [];
             if (!vals.length) return cloudToolFmt(cloudTr("已清空切片器「{name}」", "Slicer \"{name}\" cleared"), { name: vis });
             return cloudToolFmt(cloudTr("已设置切片器「{name}」：{values}", "Slicer \"{name}\" set to: {values}"),
-                { name: vis, values: vals.map(cloudToolValText).join(cloudTr("、", ", ")) });
+                { name: vis, values: vals.map(cloudSlicerValueText).join(cloudTr("、", ", ")) });
         }
         if (name === "get_bookmarks") {
             const list = (Array.isArray(r.bookmarks) ? r.bookmarks : []).map(function (b) {
@@ -1424,8 +1450,9 @@
         }
         if (name === "sort_visual") {
             const dir = r.direction === "asc" ? cloudTr("升序", "ascending") : cloudTr("降序", "descending");
+            const field = r.table && r.sort_by ? r.table + "." + r.sort_by : (r.sort_by || "");
             return cloudToolFmt(cloudTr("已将图表「{visual}」按 {field} {dir} 排序", "Sorted visual \"{visual}\" by {field} ({dir})"),
-                { visual: r.visual || "", field: r.sort_by || "", dir: dir });
+                { visual: r.visual || "", field: field, dir: dir });
         }
         if (name === "get_current_pbi_context") {
             const page = r.activePage ? (r.activePage.displayName || r.activePage.name || "") : "";
@@ -1522,8 +1549,39 @@
     }
 
     // ---- 报表副驾驶工具（在嵌入的 Power BI 报表上执行；后端只透传 tool_calls / 工具结果） ----
-    const CLOUD_AI_MAX_ROUNDS = 6;
+    // 不限制常规工具轮次：一直循环到模型不再返回 tool_calls；MAX_ROUNDS 仅作死循环兜底
+    const CLOUD_AI_MAX_ROUNDS = 60;
+    // 同一工具 + 相同参数连续出现 2 次即判定为死循环，直接停止
+    const CLOUD_AI_REPEAT_LIMIT = 2;
     const CLOUD_VISUAL_ROW_LIMIT = 200;
+
+    // 键顺序无关的稳定 JSON，用于比较两次工具调用的参数是否相同
+    function cloudStableJson(v) {
+        try {
+            if (v === null || typeof v !== "object") {
+                const s = JSON.stringify(v);
+                return s === undefined ? String(v) : s;
+            }
+            if (Array.isArray(v)) return "[" + v.map(cloudStableJson).join(",") + "]";
+            return "{" + Object.keys(v).sort().map(function (k) {
+                return JSON.stringify(k) + ":" + cloudStableJson(v[k]);
+            }).join(",") + "}";
+        } catch (_) { return String(v); }
+    }
+    function cloudToolCallSig(tc) {
+        const fn = (tc && tc.function) || {};
+        let a = fn.arguments;
+        if (typeof a === "string") {
+            const s = a.trim();
+            if (!s) a = "{}";
+            else {
+                try { a = cloudStableJson(JSON.parse(s)); } catch (_) { a = s; }
+            }
+        } else {
+            a = cloudStableJson(a === undefined || a === null ? {} : a);
+        }
+        return (fn.name || "") + "|" + a;
+    }
 
     function cloudNorm(s) {
         return String(s == null ? "" : s).trim().toLowerCase();
@@ -1920,7 +1978,15 @@
         if (a.values === undefined || a.values === null) {
             throw new Error(cloudTr("缺少 values 参数（应为数组，空数组表示清空）。", "Missing values argument (expected an array; empty array clears)."));
         }
-        const values = Array.isArray(a.values) ? a.values : [a.values];
+        // 兼容模型传对象形式的值（如 {value:"2026"}）：统一取出原始值再写入 slicerState
+        const rawValues = Array.isArray(a.values) ? a.values : [a.values];
+        const values = rawValues.map(function (val) {
+            if (val && typeof val === "object") {
+                if (val.value !== undefined) return val.value;
+                if (val.displayValue !== undefined) return val.displayValue;
+            }
+            return val;
+        });
         const hit = await cloudRequireVisual(rep, name);
         const v = hit.visual;
         if (typeof v.getSlicerState !== "function" || typeof v.setSlicerState !== "function") {
@@ -1947,18 +2013,23 @@
         }
         await v.setSlicerState(next);
         try { await cloudSyncContext(); } catch (_) {}
-        return { success: true, visual: v.name, values: values };
+        const visName = String(v.name || hit.name || name || "");
+        // 返回明确字段（ok / visual / values 均为字符串），前端与模型都直接可读
+        return { ok: true, success: true, visual: visName, values: values.map(cloudSlicerValueText) };
     }
 
     async function cloudToolGetBookmarks() {
         const rep = cloudRequireReport();
-        if (typeof rep.getBookmarks !== "function") {
-            throw new Error(cloudTr("当前 SDK 不支持 getBookmarks。", "getBookmarks is not supported by the current SDK."));
+        // powerbi-client 2.22.3：书签 API 在 report.bookmarksManager 上（Report 本身没有 getBookmarks）
+        const bm = rep.bookmarksManager;
+        if (!bm || typeof bm.getBookmarks !== "function") {
+            throw new Error(cloudTr("当前 SDK 不支持 bookmarksManager.getBookmarks。", "bookmarksManager.getBookmarks is not supported by the current SDK."));
         }
-        const list = (await rep.getBookmarks()) || [];
+        const raw = (await bm.getBookmarks()) || [];
+        const list = Array.isArray(raw) ? raw : (Array.isArray(raw.bookmarks) ? raw.bookmarks : []);
         return {
             bookmarks: list.map(function (b) {
-                return { name: b.name, displayName: b.displayName || b.name, state: b.state };
+                return { name: (b && b.name) || "", displayName: (b && (b.displayName || b.name)) || "", state: b && b.state };
             }),
         };
     }
@@ -1977,6 +2048,72 @@
         return { success: true, bookmark: name };
     }
 
+    // 解析 "Table.Field" / "Table[Field]" / "[Field]" 形态的列名
+    function cloudSplitQualifiedColumn(raw) {
+        const s = String(raw == null ? "" : raw).trim();
+        let m = /^(.+?)\[([^\[\]]+)\]$/.exec(s);
+        if (m) return { table: m[1].trim(), field: m[2].trim() };
+        m = /^([^\.\[\]]+)\.(.+)$/.exec(s);
+        if (m) return { table: m[1].trim(), field: m[2].trim() };
+        return null;
+    }
+    // 把 sort_by / table 参数规整为 { table, field, kind }（kind: measure / column / ""）
+    function cloudSortTarget(sortBy, tableArg) {
+        let field = "";
+        let table = String(tableArg || "").trim();
+        let kind = "";
+        if (sortBy && typeof sortBy === "object") {
+            field = String(sortBy.field || sortBy.column || sortBy.measure || sortBy.name || "").trim();
+            if (!table && sortBy.table) table = String(sortBy.table).trim();
+            if (sortBy.measure) kind = "measure";
+            else if (sortBy.column) kind = "column";
+            else if (sortBy.kind === "measure" || sortBy.kind === "column") kind = sortBy.kind;
+        } else {
+            field = String(sortBy == null ? "" : sortBy).trim();
+        }
+        if (field) {
+            const bracket = /^(.+?)\[([^\[\]]+)\]$/.exec(field);
+            if (bracket) {
+                if (!table) table = bracket[1].trim();
+                field = bracket[2].trim();
+            } else if (!table) {
+                const dotted = /^([^\.\[\]]+)\.(.+)$/.exec(field);
+                if (dotted) { table = dotted[1].trim(); field = dotted[2].trim(); }
+            } else if (field.indexOf(table + ".") === 0) {
+                field = field.slice(table.length + 1).trim();
+            }
+            if (/^\[.+\]$/.test(field)) field = field.slice(1, -1).trim();
+        }
+        return { table: table, field: field, kind: kind };
+    }
+    // 读取图表导出列的表头（"Table.Field" / "Table[Field]" 形态），用于反推排序字段所属的表
+    async function cloudSortHeaders(v) {
+        if (!v || typeof v.exportData !== "function") return [];
+        const models = cloudPbiSdk().models;
+        const exportType = (models && models.ExportDataType && models.ExportDataType.Summarized !== undefined)
+            ? models.ExportDataType.Summarized : 0;
+        try {
+            const raw = await v.exportData(exportType, 1);
+            if (typeof raw === "string") return (cloudParseCsv(raw)[0] || []).map(String);
+            if (raw && typeof raw.data === "string") return (cloudParseCsv(raw.data)[0] || []).map(String);
+            if (raw && Array.isArray(raw.columns)) {
+                return raw.columns.map(function (c) {
+                    if (!c) return "";
+                    return typeof c === "string" ? c : String(c.name || c.displayName || "");
+                });
+            }
+        } catch (_) {}
+        return [];
+    }
+    function cloudTableFromHeaders(headers, field) {
+        const want = cloudNorm(field);
+        for (const h of headers) {
+            const parsed = cloudSplitQualifiedColumn(h);
+            if (parsed && cloudNorm(parsed.field) === want) return parsed.table;
+        }
+        return "";
+    }
+
     async function cloudToolSortVisual(args) {
         const rep = cloudRequireReport();
         const a = args || {};
@@ -1987,28 +2124,51 @@
         }
         const hit = await cloudRequireVisual(rep, name);
         const v = hit.visual;
+        const target = cloudSortTarget(sortBy, a.table || a.table_name || a.tableName || "");
+        if (!target.field) throw new Error(cloudTr("sort_by 不能为空。", "sort_by must not be empty."));
+        if (typeof v.sortBy !== "function") {
+            throw new Error(cloudTr("当前 SDK 不支持图表排序（缺少 sortBy / setSorting）。", "Visual sorting is not supported by the current SDK (no sortBy / setSorting)."));
+        }
+        let table = target.table;
+        let headers = null;
+        if (!table) {
+            headers = await cloudSortHeaders(v);
+            table = cloudTableFromHeaders(headers, target.field);
+        }
+        if (!table) {
+            // 把图表实际可用的列名回给模型，便于它按「表名.字段名」重试
+            const hint = (headers && headers.length) ? cloudTr(" 可用列：" + headers.slice(0, 20).join("、"), " Available columns: " + headers.slice(0, 20).join(", ")) : "";
+            throw new Error(cloudTr(
+                "无法确定排序字段「" + target.field + "」所属的表：请把 sort_by 写成「表名.字段名」或「表名[字段名]」，或额外传 table 参数。" + hint,
+                "Cannot determine the table of sort field \"" + target.field + "\": pass sort_by as \"Table.Field\" / \"Table[Field]\" or add the table argument." + hint));
+        }
         const dirRaw = String(a.direction || "desc").toLowerCase();
         const descending = dirRaw === "desc" || dirRaw === "descending";
-        const field = (sortBy && typeof sortBy === "object") ? (sortBy.field || sortBy.column || "") : String(sortBy);
-        if (!field) throw new Error(cloudTr("sort_by 不能为空。", "sort_by must not be empty."));
         const models = cloudPbiSdk().models;
         const dirName = descending ? "Descending" : "Ascending";
+        // powerbi-models SortDirection：Ascending = 1，Descending = 2
         const dirEnum = (models && models.SortDirection && models.SortDirection[dirName] !== undefined)
             ? models.SortDirection[dirName] : (descending ? 2 : 1);
-        if (typeof v.sortBy === "function") {
-            // powerbi-client 2.22.3 的 VisualDescriptor.sortBy(request)；兼容两种请求体形态
+        // ISortByVisualRequest = { orderBy: { table, measure | column }, direction }
+        // 未指明字段类型时先按度量值（measure）尝试，服务端拒绝后再按列（column）重试
+        const kinds = target.kind ? [target.kind] : ["measure", "column"];
+        let lastErr = null;
+        let usedKind = "";
+        for (const k of kinds) {
+            const orderBy = { table: table };
+            orderBy[k] = target.field;
             try {
-                await v.sortBy({ sort: [{ field: field, direction: dirEnum }] });
-            } catch (_) {
-                await v.sortBy({ sortBy: { field: field, direction: dirEnum } });
-            }
-            return { success: true, visual: v.name, sort_by: field, direction: descending ? "desc" : "asc" };
+                await v.sortBy({ orderBy: orderBy, direction: dirEnum });
+                lastErr = null;
+                usedKind = k;
+                break;
+            } catch (e) { lastErr = e; }
         }
-        if (typeof v.setSorting === "function") {
-            await v.setSorting({ sortBy: { field: field }, direction: dirEnum });
-            return { success: true, visual: v.name, sort_by: field, direction: descending ? "desc" : "asc" };
-        }
-        throw new Error(cloudTr("当前 SDK 不支持图表排序（缺少 sortBy / setSorting）。", "Visual sorting is not supported by the current SDK (no sortBy / setSorting)."));
+        if (lastErr) throw lastErr;
+        return {
+            ok: true, success: true, visual: String(v.name || ""), table: table,
+            sort_by: target.field, field_type: usedKind, direction: descending ? "desc" : "asc",
+        };
     }
 
     const CLOUD_TOOL_HANDLERS = {
@@ -2109,6 +2269,8 @@
             }).filter(function (m) { return m.role === "user" || m.role === "assistant"; })
               .map(function (m) { return { role: m.role, content: m.content }; });
             let finalText = "";
+            let stoppedNote = "";
+            let prevRoundSig = "";
             for (let round = 0; round < CLOUD_AI_MAX_ROUNDS; round++) {
                 const reqId = "cai-" + Date.now().toString(36) + "-" + round + "-" + Math.random().toString(36).slice(2, 8);
                 state.aiStreamId = reqId;
@@ -2120,6 +2282,23 @@
                 if (res && res.tools_unsupported) toolsUnsupported = true;
                 const calls = (res && Array.isArray(res.tool_calls)) ? res.tool_calls : [];
                 if (!calls.length) { finalText = (res && res.content) || state.chat[placeholderIdx].content || ""; break; }
+                // 重复调用检测：同一工具 + 相同参数连续出现 2 次（本轮与上一轮完全相同，或同一轮内相邻重复）→ 直接停止
+                const sigs = calls.map(cloudToolCallSig);
+                const roundSig = sigs.join(" || ");
+                let repeated = roundSig === prevRoundSig;
+                if (!repeated) {
+                    for (let i = 1; i < sigs.length; i++) {
+                        if (sigs[i] === sigs[i - 1]) { repeated = true; break; }
+                    }
+                }
+                if (repeated) {
+                    stoppedNote = cloudToolFmt(cloudTr(
+                        "检测到同一工具以相同参数连续调用 {n} 次，已停止以避免死循环。",
+                        "The same tool was called {n} times in a row with identical arguments; stopped to avoid an infinite loop."),
+                        { n: CLOUD_AI_REPEAT_LIMIT });
+                    break;
+                }
+                prevRoundSig = roundSig;
                 // 记录 assistant 的 tool_calls 消息，再追加每个工具的真实结果
                 msgs.push({ role: "assistant", content: (res && res.content) || "", tool_calls: calls });
                 state.chat[placeholderIdx].content = "";
@@ -2155,11 +2334,12 @@
                 }
                 finalText = (res && res.content) || "";
                 if (round === CLOUD_AI_MAX_ROUNDS - 1) {
-                    finalText = finalText || cloudTr(
-                        "工具调用已达到上限（6 轮），请缩小问题范围后重试。",
-                        "Tool calls reached the limit (6 rounds); please narrow your question and try again.");
+                    stoppedNote = cloudToolFmt(
+                        cloudTr("工具调用已达到安全上限（{n} 轮），已停止。", "Tool calls reached the safety limit ({n} rounds); stopped."),
+                        { n: CLOUD_AI_MAX_ROUNDS });
                 }
             }
+            if (stoppedNote) finalText = finalText ? (finalText + "\n\n" + stoppedNote) : stoppedNote;
             state.aiStreamId = "";
             state.chat[placeholderIdx] = {
                 role: "assistant",

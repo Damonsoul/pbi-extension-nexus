@@ -814,9 +814,9 @@ pub fn report_copilot_system_prompt(context: &str) -> String {
 - get_filter_state(scope?, visual_name?): 读取 report / page / visual 级筛选器；visual 级同时返回切片器状态。\n\
 - set_pbi_filter(scope, filter, visual_name?): 在 report / page / visual 级设置筛选器（filter 为筛选器对象或数组）。\n\
 - set_pbi_slicer(visual_name, values): 设置切片器选中值（空数组表示清空）。\n\
-- get_bookmarks(): 列出报表书签。\n\
-- apply_bookmark(bookmark_name): 应用指定书签。\n\
-- sort_visual(visual_name, sort_by, direction): 按字段对图表升序/降序排序（direction: asc / desc）。\n\
+- get_bookmarks(): 列出报表书签（name / displayName / state）。\n\
+- apply_bookmark(bookmark_name): 应用指定书签（书签 name）。\n\
+- sort_visual(visual_name, sort_by, direction, table?): 按字段对图表排序（direction: asc / desc）；sort_by 推荐写成「表名.字段名」或「表名[字段名]」，或单独写字段名并传 table。\n\
 调用工具前先用上下文里的唯一 Name 或标题定位对象；工具报错时如实告知用户，不要猜测结果。\n\
 \n\
 【当前报表上下文】\n{ctx_block}"
@@ -971,12 +971,13 @@ pub fn cloud_copilot_tools() -> Value {
             "type": "function",
             "function": {
                 "name": "sort_visual",
-                "description": "按指定字段对图表排序（升序 asc / 降序 desc）。",
+                "description": "按指定字段对图表排序（升序 asc / 降序 desc）。排序目标需要表名与字段名：sort_by 写成 \"表名.字段名\" 或 \"表名[字段名]\"，或写字段名并另传 table。",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "visual_name": { "type": "string", "description": "图表 Name 或标题" },
-                        "sort_by": { "type": "string", "description": "排序字段（列或度量值名）" },
+                        "sort_by": { "type": "string", "description": "排序字段（列或度量值名），推荐 \"表名.字段名\" 或 \"表名[字段名]\" 形式" },
+                        "table": { "type": "string", "description": "排序字段所属的表名（可选；sort_by 已含表名时可省略）" },
                         "direction": { "type": "string", "enum": ["asc", "desc"], "description": "排序方向" }
                     },
                     "required": ["visual_name", "sort_by", "direction"]
@@ -1637,6 +1638,17 @@ mod tests {
             req("sort_visual"),
             vec!["visual_name", "sort_by", "direction"]
         );
+        // sort_visual 额外声明可选 table 参数（orderBy 目标需要表名 + 字段名）
+        let sort_props = arr
+            .iter()
+            .find(|t| t["function"]["name"] == "sort_visual")
+            .map(|t| {
+                t["function"]["parameters"]["properties"]
+                    .as_object()
+                    .unwrap()
+            })
+            .unwrap();
+        assert!(sort_props.contains_key("table"));
         // 每个工具的 required 字段都在 properties 里声明
         for t in arr {
             let f = &t["function"];
