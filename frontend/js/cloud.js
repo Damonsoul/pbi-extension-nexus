@@ -181,6 +181,40 @@
         if (sel) state.profileId = sel.value || "";
     }
 
+    // 把后端解密出的已记住凭据预填回登录表单（只预填，不自动登录，避免旧凭据造成假登录态）
+    function cloudApplyRemembered(rem) {
+        if (!rem || !rem.remembered) return false;
+        const setVal = function (id, val) {
+            const el = $(id);
+            if (el && val !== undefined && val !== null) el.value = String(val);
+        };
+        if (rem.cloud === "china") state.chinaClientId = rem.client_id || "";
+        if (rem.cloud) cloudSelectCloud(rem.cloud);
+        setVal("cloud-username", rem.username || "");
+        setVal("cloud-password", rem.password || "");
+        setVal("cloud-tenant", rem.tenant_id || "organizations");
+        if (rem.client_id) setVal("cloud-client-id", rem.client_id);
+        setVal("cloud-client-secret", rem.client_secret || "");
+        setVal("cloud-rls-roles", rem.rls_roles || "");
+        const cb = $("cloud-remember");
+        if (cb) cb.checked = true;
+        // 记住的凭据包含高级项时展开高级设置，便于确认或修改
+        const adv = $("cloud-advanced");
+        if (adv && (rem.client_secret || rem.rls_roles || (rem.tenant_id && rem.tenant_id !== "organizations"))) {
+            adv.classList.remove("d-none");
+        }
+        return true;
+    }
+
+    // 取消勾选立即删除已记住的凭据；勾选本身要等登录成功后由后端写入
+    async function cloudOnRememberChange() {
+        const cb = $("cloud-remember");
+        if (cb && cb.checked) return;
+        try {
+            if (typeof api().cloudClearRemembered === "function") await api().cloudClearRemembered();
+        } catch (_) {}
+    }
+
     async function cloudInitPage() {
         state.pageVisible = true;
         cloudSelectCloud(state.cloud);
@@ -198,6 +232,12 @@
                 const rls = $("cloud-rls-roles");
                 if (rls && !rls.value) rls.value = cfg.cloud_rls_roles || "";
                 cloudLoadProfiles(cfg);
+            }
+        } catch (_) {}
+        try {
+            if (typeof api().cloudGetRemembered === "function") {
+                const rem = await api().cloudGetRemembered();
+                cloudApplyRemembered(rem);
             }
         } catch (_) {}
         try {
@@ -235,19 +275,22 @@
         const tenant = ($("cloud-tenant") && $("cloud-tenant").value.trim()) || "organizations";
         const clientId = ($("cloud-client-id") && $("cloud-client-id").value.trim()) || "";
         const clientSecret = ($("cloud-client-secret") && $("cloud-client-secret").value.trim()) || "";
+        const remember = !!($("cloud-remember") && $("cloud-remember").checked);
         if (!username || !cloudPw) {
             if (err) { err.textContent = t("请输入账号和密码", "Please enter account and password"); err.classList.remove("d-none"); }
             return;
         }
         if (btn) { btn.disabled = true; btn.textContent = t("登录中...", "Signing in..."); }
         try {
+            // 先保存 RLS 角色，便于后端在勾选「记住」时一并加密保存
+            await cloudSaveRlsRoles();
             const res = await api().cloudLogin({
                 cloud: state.cloud, username: username, password: cloudPw,
                 tenant: tenant, clientId: clientId, clientSecret: clientSecret,
+                remember: remember,
             });
             state.loggedIn = true;
             state.username = (res && res.username) || username;
-            await cloudSaveRlsRoles();
             const pw = $("cloud-password");
             if (pw) pw.value = "";
             const sec = $("cloud-client-secret");
@@ -265,6 +308,12 @@
         cloudStopTimers();
         cloudResetEmbed();
         try { await api().cloudLogout(); } catch (_) {}
+        // 退出登录同时清除已记住的凭据，避免下次进入自动带出
+        try {
+            if (typeof api().cloudClearRemembered === "function") await api().cloudClearRemembered();
+        } catch (_) {}
+        const cb = $("cloud-remember");
+        if (cb) cb.checked = false;
         state.loggedIn = false;
         state.currentReport = null;
         state.currentReportArgs = null;
@@ -920,6 +969,7 @@
     window.cloudSelectCloud = cloudSelectCloud;
     window.cloudOpenPortalLink = cloudOpenPortalLink;
     window.cloudToggleAdvanced = cloudToggleAdvanced;
+    window.cloudOnRememberChange = cloudOnRememberChange;
     window.cloudDoLogin = cloudDoLogin;
     window.cloudDoLogout = cloudDoLogout;
     window.cloudRefresh = cloudRefresh;

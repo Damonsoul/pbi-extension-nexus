@@ -2253,10 +2253,13 @@ async function browse_folder() {
             tenant: a.tenant || "",
             client_id: a.clientId || a.client_id || "",
             client_secret: a.clientSecret || a.client_secret || "",
+            remember: !!a.remember,
         });
     }
     async function cloudStatus() { return await ti("cloud_status", {}); }
     async function cloudLogout() { return await ti("cloud_logout", {}); }
+    async function cloudGetRemembered() { return await ti("cloud_get_remembered", {}); }
+    async function cloudClearRemembered() { return await ti("cloud_clear_remembered", {}); }
     async function cloudListWorkspaces() { return await ti("cloud_list_workspaces", {}); }
     async function cloudListReports(args) {
         const a = args || {};
@@ -2304,7 +2307,8 @@ async function browse_folder() {
         // dax reference
         dax_list_functions, dax_categories,
         // cloud power bi reports
-        cloudLogin, cloudStatus, cloudLogout, cloudListWorkspaces, cloudListReports, cloudOpenReport, cloudAiChat,
+        cloudLogin, cloudStatus, cloudLogout, cloudGetRemembered, cloudClearRemembered,
+        cloudListWorkspaces, cloudListReports, cloudOpenReport, cloudAiChat,
         // pbi
         dotnet_status, scan_ports, connect_pbi, set_current_pbi_name, get_model_tree,
         update_model_item, add_measure, delete_measure, batch_delete_measures,

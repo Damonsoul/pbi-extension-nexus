@@ -1539,6 +1539,7 @@ pub async fn cloud_login(
     tenant: String,
     client_id: String,
     client_secret: String,
+    remember: Option<bool>,
 ) -> Result<Value, String> {
     cloudmod::validate_login_input(&username, &password, &tenant, &client_id)?;
     let ep = cloudmod::endpoints(&cloud);
@@ -1570,7 +1571,39 @@ pub async fn cloud_login(
     cfg.insert("cloud_last_tenant".into(), json!(tenant));
     cfg.insert("cloud_last_client_id".into(), json!(client_id.trim()));
     let _ = cfgmod::save_config(&cfg);
+    // 「记住账号、密码和租户 ID」：勾选时用 DPAPI 加密落盘；未勾选则清除此前记住的凭据。
+    if remember.unwrap_or(false) {
+        let rec = cloudmod::RememberedLogin {
+            cloud: ep.cloud.to_string(),
+            username: username.trim().to_string(),
+            password: password.clone(),
+            tenant_id: tenant.to_string(),
+            client_id: client_id.trim().to_string(),
+            client_secret: client_secret.trim().to_string(),
+            rls_roles: cfgmod::get_str(&cfg, "cloud_rls_roles").trim().to_string(),
+        };
+        if let Err(e) = cloudmod::save_remembered(&rec) {
+            log::warn!("保存记住的登录信息失败: {e}");
+        }
+    } else if let Err(e) = cloudmod::clear_remembered() {
+        log::warn!("清除记住的登录信息失败: {e}");
+    }
     Ok(result)
+}
+
+/// 读取已记住的云端登录凭据（仅返回给前端预填表单；未记住或解密失败返回 remembered=false）。
+#[tauri::command]
+pub fn cloud_get_remembered() -> Result<Value, String> {
+    Ok(cloudmod::remembered_response(
+        cloudmod::load_remembered().as_ref(),
+    ))
+}
+
+/// 清除已记住的云端登录凭据（取消勾选「记住」或退出登录时调用）。
+#[tauri::command]
+pub fn cloud_clear_remembered() -> Result<Value, String> {
+    cloudmod::clear_remembered()?;
+    Ok(json!({"remembered": false}))
 }
 
 #[tauri::command]

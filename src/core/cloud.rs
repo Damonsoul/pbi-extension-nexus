@@ -4,7 +4,11 @@
 //!
 //! 不依赖 Tauri，便于单测；网络调用在 `commands.rs` 的 `cloud_*` 命令里。
 
+use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+use super::paths;
 
 pub const CLOUD_GLOBAL: &str = "global";
 pub const CLOUD_CHINA: &str = "china";
@@ -77,6 +81,201 @@ impl CloudSession {
     /// 距过期不足 120 秒即视为过期，提前用 refresh_token 续期。
     pub fn is_expired(&self, now: i64) -> bool {
         now + 120 >= self.expires_at
+    }
+}
+
+/// 「记住账号、密码和租户 ID」落盘的登录凭据。
+/// 明文只在内存与前端表单中出现；磁盘上仅保存经 Windows DPAPI 加密
+/// （绑定当前 Windows 用户 + 本机 + 应用专属熵）的密文，不落明文。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
+pub struct RememberedLogin {
+    #[serde(default)]
+    pub cloud: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub password: String,
+    #[serde(default)]
+    pub tenant_id: String,
+    #[serde(default)]
+    pub client_id: String,
+    #[serde(default)]
+    pub client_secret: String,
+    #[serde(default)]
+    pub rls_roles: String,
+}
+
+/// 记住凭据的落盘路径：%APPDATA%\Nexus\cloud_remembered.bin
+pub fn remembered_file() -> PathBuf {
+    paths::cache_dir().join("cloud_remembered.bin")
+}
+
+/// 前端预填用的返回值；未记住或解密失败时只返回 `{"remembered": false}`。
+pub fn remembered_response(rec: Option<&RememberedLogin>) -> Value {
+    match rec {
+        Some(r) => json!({
+            "remembered": true,
+            "cloud": r.cloud,
+            "username": r.username,
+            "password": r.password,
+            "tenant_id": r.tenant_id,
+            "client_id": r.client_id,
+            "client_secret": r.client_secret,
+            "rls_roles": r.rls_roles,
+        }),
+        None => json!({"remembered": false}),
+    }
+}
+
+/// 序列化并加密为 base64 文本（便于以纯文本文件原子写入）。
+fn encode_remembered(rec: &RememberedLogin) -> Result<String, String> {
+    let plain = serde_json::to_vec(rec).map_err(|e| format!("序列化记住的登录信息失败: {e}"))?;
+    let cipher = dpapi::protect(&plain)?;
+    Ok(B64.encode(cipher))
+}
+
+/// 解密 base64 文本并还原为凭据结构；任何损坏都按「没有记住」处理。
+fn decode_remembered(text: &str) -> Result<RememberedLogin, String> {
+    let cipher = B64
+        .decode(text.trim())
+        .map_err(|_| "记住的登录信息已损坏".to_string())?;
+    let plain = dpapi::unprotect(&cipher)?;
+    serde_json::from_slice(&plain).map_err(|_| "记住的登录信息格式无效".to_string())
+}
+
+/// 原子写入：先写临时文件再改名，避免半截文件导致读取失败。
+pub fn save_remembered_at(path: &Path, rec: &RememberedLogin) -> Result<(), String> {
+    let encoded = encode_remembered(rec)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
+    }
+    let tmp = path.with_extension(format!(
+        "tmp.{}.{}",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::write(&tmp, encoded.as_bytes()).map_err(|e| format!("写入记住的登录信息失败: {e}"))?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("保存记住的登录信息失败: {e}")
+    })
+}
+
+pub fn save_remembered(rec: &RememberedLogin) -> Result<(), String> {
+    save_remembered_at(&remembered_file(), rec)
+}
+
+/// 读取并解密；文件缺失、损坏或属于其它用户/机器时一律返回 None，不报错。
+pub fn load_remembered_at(path: &Path) -> Option<RememberedLogin> {
+    let text = std::fs::read_to_string(path).ok()?;
+    decode_remembered(&text).ok()
+}
+
+pub fn load_remembered() -> Option<RememberedLogin> {
+    load_remembered_at(&remembered_file())
+}
+
+/// 删除已记住的凭据；文件本来就不存在视为成功。
+pub fn clear_remembered_at(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("清除记住的登录信息失败: {e}")),
+    }
+}
+
+pub fn clear_remembered() -> Result<(), String> {
+    clear_remembered_at(&remembered_file())
+}
+
+/// Windows DPAPI 加解密：密文只能由同一 Windows 用户在同一台机器上解开。
+#[cfg(windows)]
+mod dpapi {
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Cryptography::{
+        CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    /// 应用专属附加熵：同用户下的其它程序即便调用 DPAPI 也无法直接解开本应用的密文。
+    const ENTROPY: &[u8] = b"nexus-cloud-remembered-v1";
+
+    fn blob(data: &[u8]) -> CRYPT_INTEGER_BLOB {
+        CRYPT_INTEGER_BLOB {
+            cbData: data.len() as u32,
+            pbData: data.as_ptr() as *mut u8,
+        }
+    }
+
+    /// 拷出 DPAPI 返回的缓冲区并用 LocalFree 释放。
+    fn take_output(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
+        if out.pbData.is_null() || out.cbData == 0 {
+            return Vec::new();
+        }
+        let v = unsafe { std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec() };
+        unsafe {
+            let _ = LocalFree(out.pbData as *mut core::ffi::c_void);
+        }
+        v
+    }
+
+    pub fn protect(plain: &[u8]) -> Result<Vec<u8>, String> {
+        let input = blob(plain);
+        let entropy = blob(ENTROPY);
+        let mut out = CRYPT_INTEGER_BLOB::default();
+        let ok = unsafe {
+            CryptProtectData(
+                &input,
+                std::ptr::null(),
+                &entropy,
+                std::ptr::null(),
+                std::ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
+        };
+        if ok == 0 {
+            return Err(format!(
+                "加密记住的登录信息失败: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(take_output(out))
+    }
+
+    pub fn unprotect(cipher: &[u8]) -> Result<Vec<u8>, String> {
+        let input = blob(cipher);
+        let entropy = blob(ENTROPY);
+        let mut out = CRYPT_INTEGER_BLOB::default();
+        let ok = unsafe {
+            CryptUnprotectData(
+                &input,
+                std::ptr::null_mut(),
+                &entropy,
+                std::ptr::null(),
+                std::ptr::null(),
+                CRYPTPROTECT_UI_FORBIDDEN,
+                &mut out,
+            )
+        };
+        if ok == 0 {
+            return Err(format!(
+                "解密记住的登录信息失败: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(take_output(out))
+    }
+}
+
+/// 非 Windows 平台不提供 DPAPI：保存直接报错，读取按「没有记住」处理。
+#[cfg(not(windows))]
+mod dpapi {
+    pub fn protect(_plain: &[u8]) -> Result<Vec<u8>, String> {
+        Err("记住登录信息仅支持 Windows（DPAPI 加密）".to_string())
+    }
+
+    pub fn unprotect(_cipher: &[u8]) -> Result<Vec<u8>, String> {
+        Err("记住登录信息仅支持 Windows（DPAPI 加密）".to_string())
     }
 }
 
@@ -918,5 +1117,133 @@ mod tests {
         assert_eq!(body["messages"][0]["content"], "hi");
         let plain = build_chat_request("m1", &msgs, 0.7, None);
         assert!(plain.get("top_p").is_none());
+    }
+
+    #[test]
+    fn remembered_payload_serializes_all_fields() {
+        let rec = RememberedLogin {
+            cloud: "china".into(),
+            username: "user@example.com".into(),
+            password: "pw-secret".into(),
+            tenant_id: "organizations".into(),
+            client_id: "cid".into(),
+            client_secret: "sec".into(),
+            rls_roles: "SalesRep, Manager".into(),
+        };
+        let v = remembered_response(Some(&rec));
+        assert_eq!(v["remembered"], true);
+        assert_eq!(v["cloud"], "china");
+        assert_eq!(v["username"], "user@example.com");
+        assert_eq!(v["password"], "pw-secret");
+        assert_eq!(v["tenant_id"], "organizations");
+        assert_eq!(v["client_id"], "cid");
+        assert_eq!(v["client_secret"], "sec");
+        assert_eq!(v["rls_roles"], "SalesRep, Manager");
+        assert_eq!(remembered_response(None), json!({"remembered": false}));
+        // JSON 往返保持字段
+        let text = serde_json::to_string(&rec).unwrap();
+        let back: RememberedLogin = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, rec);
+        // 缺字段的旧/残缺 JSON 也能解析，缺省为空串
+        let legacy: RememberedLogin = serde_json::from_str(r#"{"username":"u"}"#).unwrap();
+        assert_eq!(legacy.username, "u");
+        assert!(legacy.password.is_empty());
+        assert!(legacy.tenant_id.is_empty());
+    }
+
+    fn temp_remember_path(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!(
+            "nexus-cloud-remembered-{}-{}-{}.bin",
+            tag,
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ))
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn remembered_dpapi_roundtrip_hides_plaintext() {
+        let path = temp_remember_path("roundtrip");
+        let rec = RememberedLogin {
+            cloud: "global".into(),
+            username: "user@example.com".into(),
+            password: "s3cr3t-pw".into(),
+            tenant_id: "contoso.onmicrosoft.com".into(),
+            client_id: "cid".into(),
+            client_secret: "top-secret".into(),
+            rls_roles: "RoleA".into(),
+        };
+        save_remembered_at(&path, &rec).unwrap();
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        // 密文里不得出现密码、密钥、账号等明文
+        assert!(!on_disk.contains("s3cr3t-pw"));
+        assert!(!on_disk.contains("top-secret"));
+        assert!(!on_disk.contains("user@example.com"));
+        assert!(!on_disk.contains("contoso"));
+        assert_eq!(load_remembered_at(&path), Some(rec));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn remembered_tampered_or_garbage_returns_none() {
+        use base64::Engine as _;
+        let path = temp_remember_path("tamper");
+        let rec = RememberedLogin {
+            username: "u".into(),
+            password: "p".into(),
+            ..Default::default()
+        };
+        save_remembered_at(&path, &rec).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        // 翻转密文末尾字节：DPAPI 完整性校验失败 → 视为没有记住，不报错
+        let mut bytes = base64::engine::general_purpose::STANDARD
+            .decode(text.trim())
+            .unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0xFF;
+        std::fs::write(
+            &path,
+            base64::engine::general_purpose::STANDARD.encode(&bytes),
+        )
+        .unwrap();
+        assert!(load_remembered_at(&path).is_none());
+        // 非 base64 垃圾内容同样返回 None
+        std::fs::write(&path, "not-base64!!!").unwrap();
+        assert!(load_remembered_at(&path).is_none());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn remembered_clear_removes_file_and_is_idempotent() {
+        let path = temp_remember_path("clear");
+        assert!(load_remembered_at(&path).is_none());
+        // 文件不存在时清除也成功
+        clear_remembered_at(&path).unwrap();
+        #[cfg(windows)]
+        {
+            let rec = RememberedLogin {
+                username: "u".into(),
+                password: "p".into(),
+                ..Default::default()
+            };
+            save_remembered_at(&path, &rec).unwrap();
+            assert!(path.exists());
+            assert!(load_remembered_at(&path).is_some());
+        }
+        clear_remembered_at(&path).unwrap();
+        assert!(!path.exists());
+        assert!(load_remembered_at(&path).is_none());
+        // 再次清除仍然成功
+        clear_remembered_at(&path).unwrap();
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn remembered_save_errors_cleanly_on_non_windows() {
+        let path = temp_remember_path("nonwindows");
+        let rec = RememberedLogin::default();
+        assert!(save_remembered_at(&path, &rec).is_err());
+        assert!(load_remembered_at(&path).is_none());
     }
 }

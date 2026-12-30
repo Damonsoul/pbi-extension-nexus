@@ -42,8 +42,8 @@ test('index.html 含左侧云端菜单项与独立页面容器', () => {
 
 test('index.html 加载 powerbi 客户端与 cloud.js/cloud.css', () => {
     assert.match(html, /<script src="lib\/js\/powerbi\.min\.js"><\/script>/);
-    assert.match(html, /<script src="js\/cloud\.js\?v=1\.1"><\/script>/);
-    assert.match(html, /<link href="css\/cloud\.css\?v=1\.1" rel="stylesheet">/);
+    assert.match(html, /<script src="js\/cloud\.js\?v=1\.2"><\/script>/);
+    assert.match(html, /<link href="css\/cloud\.css\?v=1\.2" rel="stylesheet">/);
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/lib/js/powerbi.min.js')), 'powerbi.min.js 必须存在');
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/css/cloud.css')), 'cloud.css 必须存在');
 });
@@ -71,8 +71,8 @@ test('index.html 含报表区错误浮层、加载步骤、RLS 角色输入与�
 test('bridge.js 暴露全部 cloud 包装函数', async () => {
     const api = loadBridge();
     for (const name of [
-        'cloudLogin', 'cloudStatus', 'cloudLogout', 'cloudListWorkspaces',
-        'cloudListReports', 'cloudOpenReport', 'cloudAiChat',
+        'cloudLogin', 'cloudStatus', 'cloudLogout', 'cloudGetRemembered', 'cloudClearRemembered',
+        'cloudListWorkspaces', 'cloudListReports', 'cloudOpenReport', 'cloudAiChat',
     ]) {
         assert.equal(typeof api[name], 'function', `缺少 ${name}`);
     }
@@ -151,6 +151,7 @@ test('cloud.js 语法可加载并暴露页面入口函数', () => {
     vm.runInContext(cloudJs, sandbox);
     for (const name of [
         'cloudInitPage', 'cloudSelectCloud', 'cloudOpenPortalLink', 'cloudDoLogin', 'cloudDoLogout',
+        'cloudOnRememberChange',
         'cloudRefresh', 'cloudSelectWorkspace', 'cloudOpenReportByIndex',
         'cloudBackToBrowse', 'cloudToggleAi', 'cloudClearChat', 'cloudAiSend',
         'cloudRetryReport', 'cloudOnLeave', 'cloudSaveRlsRoles', 'cloudAiAutoGrow',
@@ -604,6 +605,179 @@ test('index.html 高级设置包含三个外部跳转图标按钮且无 target=_
         assert.doesNotMatch(m[0], /target="_blank"/);
     }
     assert.match(coreJs, /open_external_url/);
+});
+
+test('登录页提供「记住账号、密码和租户 ID」勾选框（默认不勾选）', () => {
+    const m = html.match(/<input[^>]*id="cloud-remember"[^>]*>/);
+    assert.ok(m, '缺少 #cloud-remember 勾选框');
+    assert.match(m[0], /type="checkbox"/);
+    assert.match(m[0], /onchange="cloudOnRememberChange\(\)"/);
+    assert.doesNotMatch(m[0], /\bchecked\b/, '默认应为不勾选');
+    const view = html.slice(html.indexOf('id="cloud-login-view"'), html.indexOf('id="cloud-browse-view"'));
+    assert.ok(view.indexOf('id="cloud-remember"') > view.indexOf('id="cloud-login-error"'), '勾选框应在错误提示之后');
+    assert.ok(view.indexOf('id="cloud-remember"') < view.indexOf('id="cloud-login-btn"'), '勾选框应在登录按钮之前');
+    const label = view.match(/<label[^>]*for="cloud-remember"[^>]*>([^<]*)<\/label>/);
+    assert.ok(label, '缺少 for="cloud-remember" 的 label');
+    assert.match(label[0], /data-i18n="Remember account, password and tenant ID"/);
+    assert.equal(label[1], 'Remember account, password and tenant ID');
+    const css = read('frontend/css/cloud.css');
+    assert.match(css, /\.cloud-remember\b/);
+});
+
+test('i18n 中英词典包含「记住账号、密码和租户 ID」词条', () => {
+    assert.ok(i18n.includes('"记住账号、密码和租户 ID": "Remember account, password and tenant ID"'));
+    assert.ok(i18n.includes("'Remember account, password and tenant ID': '记住账号、密码和租户 ID'"));
+});
+
+test('bridge cloudLogin 传递 remember，并暴露 cloud_get_remembered / cloud_clear_remembered', async () => {
+    const calls = [];
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: {
+            invoke: async (cmd, args) => {
+                calls.push([cmd, args]);
+                return {};
+            },
+        },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event',
+        bridgeCode + '\n;return window.appBridge;');
+    const api = fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+    await api.cloudLogin({ cloud: 'china', username: 'u', password: 'p', tenant: 't', clientId: 'c', remember: true });
+    assert.equal(calls[0][0], 'cloud_login');
+    assert.equal(calls[0][1].remember, true);
+    await api.cloudLogin({ cloud: 'global', username: 'u', password: 'p', tenant: 't', clientId: 'c' });
+    assert.equal(calls[1][0], 'cloud_login');
+    assert.equal(calls[1][1].remember, false, '未传 remember 时默认 false');
+    await api.cloudGetRemembered();
+    assert.equal(calls[2][0], 'cloud_get_remembered');
+    await api.cloudClearRemembered();
+    assert.equal(calls[3][0], 'cloud_clear_remembered');
+});
+
+test('进入云端页读取已记住凭据并预填表单、选中云端与勾选，但不自动登录', async () => {
+    const calls = [];
+    const env = makeCloudEnv({
+        get_config: async () => ({ cloud_last_cloud: 'global', cloud_last_username: 'old@example.com' }),
+        cloudGetRemembered: async () => {
+            calls.push('getRemembered');
+            return {
+                remembered: true, cloud: 'china', username: 'user@example.com', password: 's3cret',
+                tenant_id: 'tenant-123', client_id: 'china-cid', client_secret: 'csec', rls_roles: 'RoleA, RoleB',
+            };
+        },
+        cloudStatus: async () => ({ logged_in: false }),
+        cloudLogin: async () => { calls.push('login'); return {}; },
+        cloudListWorkspaces: async () => ({ workspaces: [] }),
+        save_config: async () => {},
+    });
+    env.document.getElementById('cloud-advanced').classList.add('d-none');
+    await env.window.cloudInitPage();
+    assert.ok(calls.includes('getRemembered'), '应调用 cloud_get_remembered');
+    assert.ok(!calls.includes('login'), '不应自动登录');
+    assert.equal(env.document.getElementById('cloud-username').value, 'user@example.com');
+    assert.equal(env.document.getElementById('cloud-password').value, 's3cret');
+    assert.equal(env.document.getElementById('cloud-tenant').value, 'tenant-123');
+    assert.equal(env.document.getElementById('cloud-client-id').value, 'china-cid');
+    assert.equal(env.document.getElementById('cloud-client-secret').value, 'csec');
+    assert.equal(env.document.getElementById('cloud-rls-roles').value, 'RoleA, RoleB');
+    assert.equal(env.document.getElementById('cloud-remember').checked, true);
+    assert.equal(env.window.NexusCloud.state.cloud, 'china');
+    assert.equal(env.document.getElementById('cloud-tab-china').classList.contains('active'), true);
+    assert.equal(env.document.getElementById('cloud-tab-global').classList.contains('active'), false);
+    assert.equal(env.document.getElementById('cloud-advanced').classList.contains('d-none'), false, '含高级项时应展开高级设置');
+    assert.equal(env.document.getElementById('cloud-login-view').classList.contains('d-none'), false, '应停留在登录视图');
+    assert.equal(env.document.getElementById('cloud-browse-view').classList.contains('d-none'), true);
+});
+
+test('未记住凭据时表单不被覆盖且不勾选「记住」', async () => {
+    const env = makeCloudEnv({
+        get_config: async () => ({ cloud_last_cloud: 'china', cloud_last_username: 'last@example.com' }),
+        cloudGetRemembered: async () => ({ remembered: false }),
+        cloudStatus: async () => ({ logged_in: false }),
+        save_config: async () => {},
+    });
+    await env.window.cloudInitPage();
+    assert.equal(env.document.getElementById('cloud-username').value, 'last@example.com');
+    assert.ok(!env.document.getElementById('cloud-remember').checked);
+});
+
+test('登录时把 remember 传给 cloud_login，并在登录前保存 RLS 角色', async () => {
+    const calls = [];
+    const env = makeCloudEnv({
+        save_config: async (k, v) => { calls.push(['save_config', k, v]); },
+        cloudLogin: async (a) => { calls.push(['login', a]); return { logged_in: true, username: a.username }; },
+        cloudListWorkspaces: async () => ({ workspaces: [] }),
+        cloudListReports: async () => ({ reports: [] }),
+    });
+    env.document.getElementById('cloud-username').value = 'user@example.com';
+    env.document.getElementById('cloud-password').value = 'pw';
+    env.document.getElementById('cloud-tenant').value = 'org';
+    env.document.getElementById('cloud-client-id').value = 'cid';
+    env.document.getElementById('cloud-rls-roles').value = 'RoleA';
+    env.document.getElementById('cloud-remember').checked = true;
+    await env.window.cloudDoLogin();
+    const login = calls.find((c) => c[0] === 'login');
+    assert.ok(login, '应调用 cloudLogin');
+    assert.equal(login[1].remember, true);
+    assert.equal(login[1].password, 'pw');
+    const rlsIdx = calls.findIndex((c) => c[0] === 'save_config' && c[1] === 'cloud_rls_roles' && c[2] === 'RoleA');
+    const loginIdx = calls.indexOf(login);
+    assert.ok(rlsIdx >= 0 && rlsIdx < loginIdx, 'RLS 角色应在登录前保存');
+    assert.equal(env.document.getElementById('cloud-password').value, '', '登录成功后应清空密码输入');
+    // 未勾选「记住」再登录：remember=false
+    env.document.getElementById('cloud-remember').checked = false;
+    env.document.getElementById('cloud-password').value = 'pw2';
+    await env.window.cloudDoLogin();
+    const logins = calls.filter((c) => c[0] === 'login');
+    assert.equal(logins.length, 2);
+    assert.equal(logins[1][1].remember, false);
+});
+
+test('取消勾选「记住」立即清除已记住凭据；退出登录也清除并取消勾选', async () => {
+    const calls = [];
+    const env = makeCloudEnv({
+        cloudClearRemembered: async () => { calls.push('clear'); return { remembered: false }; },
+        cloudLogout: async () => { calls.push('logout'); return { logged_in: false }; },
+        save_config: async () => {},
+    });
+    // 取消勾选 → 清除
+    env.document.getElementById('cloud-remember').checked = false;
+    await env.window.cloudOnRememberChange();
+    assert.deepEqual(calls, ['clear']);
+    // 勾选 → 不立即写盘（等登录成功）
+    env.document.getElementById('cloud-remember').checked = true;
+    await env.window.cloudOnRememberChange();
+    assert.deepEqual(calls, ['clear']);
+    // 退出登录 → cloudLogout + 清除 + 取消勾选
+    await env.window.cloudDoLogout();
+    assert.deepEqual(calls, ['clear', 'logout', 'clear']);
+    assert.equal(env.document.getElementById('cloud-remember').checked, false);
+});
+
+test('Rust 后端：cloud_login 支持 remember，提供 cloud_get_remembered / cloud_clear_remembered 并经 DPAPI 加密', () => {
+    const cmds = read('src/commands.rs');
+    const rs = read('src/core/cloud.rs');
+    const lib = read('src/lib.rs');
+    const bridge = read('frontend/bridge.js');
+    assert.match(cmds, /pub async fn cloud_login\([\s\S]*?remember: Option<bool>/);
+    assert.match(cmds, /cloudmod::save_remembered\(&rec\)/);
+    assert.match(cmds, /cloudmod::clear_remembered\(\)/);
+    assert.match(cmds, /pub fn cloud_get_remembered\(\)/);
+    assert.match(cmds, /pub fn cloud_clear_remembered\(\)/);
+    assert.match(lib, /commands::cloud_get_remembered/);
+    assert.match(lib, /commands::cloud_clear_remembered/);
+    assert.match(rs, /CryptProtectData/);
+    assert.match(rs, /CryptUnprotectData/);
+    assert.match(rs, /CRYPTPROTECT_UI_FORBIDDEN/);
+    assert.match(rs, /cloud_remembered\.bin/);
+    assert.match(rs, /fn encode_remembered/);
+    assert.match(rs, /fn decode_remembered/);
+    assert.match(bridge, /cloudGetRemembered/);
+    assert.match(bridge, /cloudClearRemembered/);
+    assert.match(read('Cargo.toml'), /Win32_Security_Cryptography/);
 });
 
 function makeEls() {

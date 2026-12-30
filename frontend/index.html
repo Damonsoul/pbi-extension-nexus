@@ -61,7 +61,7 @@
     <link href="css/theme-dark-chat.css?v=1.0" rel="stylesheet">
     <!-- 使用帮助页独立样式（自带深色适配与响应式） -->
     <link href="css/help.css?v=1.2" rel="stylesheet">
-    <link href="css/cloud.css?v=1.1" rel="stylesheet">
+    <link href="css/cloud.css?v=1.2" rel="stylesheet">
     <!-- Rust 视觉令牌层（最后加载，同特异性下获胜） -->
     <link href="nexus-rust-theme.css?v=2.0" rel="stylesheet">
     <link href="css/settings-outline.css?v=1.0" rel="stylesheet">
@@ -1369,6 +1369,10 @@
                             </div>
 
                             <div id="cloud-login-error" class="cloud-error d-none alert alert-danger py-2 small mb-3"></div>
+                            <div class="form-check cloud-remember mb-3">
+                                <input class="form-check-input" type="checkbox" id="cloud-remember" onchange="cloudOnRememberChange()">
+                                <label class="form-check-label small" for="cloud-remember" data-i18n="Remember account, password and tenant ID">Remember account, password and tenant ID</label>
+                            </div>
                             <button id="cloud-login-btn" type="button" class="btn btn-primary w-100" onclick="cloudDoLogin()" data-i18n="Sign in">Sign in</button>
                             <div id="cloud-login-info" class="small text-muted mt-3 d-none"></div>
                         </div>
@@ -3215,7 +3219,7 @@
     <!-- Help page interactions (search filter / anchor navigation / accordion) -->
     <script src="js/help.js?v=1.0"></script>
     <script src="js/core.js?v=6.6"></script>
-    <script src="js/cloud.js?v=1.1"></script>
+    <script src="js/cloud.js?v=1.2"></script>
     <script src="js/model_tree.js?v=1.0"></script>
     <script src="js/dax_functions.js"></script>
     <script src="js/dax_highlight.js"></script>

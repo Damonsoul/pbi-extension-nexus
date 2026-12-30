@@ -242,6 +242,8 @@ pub fn run() {
             commands::cloud_login,
             commands::cloud_status,
             commands::cloud_logout,
+            commands::cloud_get_remembered,
+            commands::cloud_clear_remembered,
             commands::cloud_list_workspaces,
             commands::cloud_list_reports,
             commands::cloud_open_report,

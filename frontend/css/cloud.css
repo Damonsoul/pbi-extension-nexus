@@ -33,6 +33,9 @@
     background: var(--nx-surface-2, #f8f9fa); border: 1px solid var(--nx-border, #dee2e6);
 }
 .cloud-error { white-space: pre-wrap; word-break: break-word; }
+.cloud-remember { text-align: left; }
+.cloud-remember .form-check-label { color: var(--nx-text-2, #495057); cursor: pointer; }
+.cloud-remember .form-check-input { cursor: pointer; }
 
 .cloud-browse-bar, .cloud-report-bar {
     flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
