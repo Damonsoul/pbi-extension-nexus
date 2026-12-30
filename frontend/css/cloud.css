@@ -115,11 +115,26 @@
 
 /* 右侧 AI 副驾驶：外观对齐「智能对话」页（用户浅底气泡 + 助手圆头像纯文本 + 胶囊输入框 + 圆形发送按钮） */
 .cloud-ai-panel {
+    position: relative;
     width: 450px; flex: 0 0 450px; display: flex; flex-direction: column; min-height: 0;
     background: var(--nx-bg, #fff); border-left: 1px solid var(--nx-border, #dee2e6);
     color: var(--nx-text, #212529);
 }
 .cloud-ai-panel.collapsed { display: none !important; }
+/* 左边缘拖拽手柄：拖动调整副驾驶宽度，双击恢复默认 */
+.cloud-ai-resizer {
+    position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; z-index: 8;
+    cursor: col-resize; touch-action: none; background: transparent; outline: none;
+}
+.cloud-ai-resizer::after {
+    content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px;
+    background: transparent; transition: background-color .15s ease;
+}
+.cloud-ai-resizer:hover::after, .cloud-ai-resizer:focus-visible::after, .cloud-ai-resizer.dragging::after {
+    background: #3B82F6;
+}
+.cloud-ai-resizer:focus-visible { box-shadow: inset 0 0 0 1px #3B82F6; }
+body.cloud-ai-resizing { cursor: col-resize; user-select: none; }
 .cloud-ai-head {
     flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
     padding: 8px 12px; min-height: 44px;

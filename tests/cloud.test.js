@@ -42,8 +42,8 @@ test('index.html 含左侧云端菜单项与独立页面容器', () => {
 
 test('index.html 加载 powerbi 客户端与 cloud.js/cloud.css', () => {
     assert.match(html, /<script src="lib\/js\/powerbi\.min\.js"><\/script>/);
-    assert.match(html, /<script src="js\/cloud\.js\?v=1\.4"><\/script>/);
-    assert.match(html, /<link href="css\/cloud\.css\?v=1\.4" rel="stylesheet">/);
+    assert.match(html, /<script src="js\/cloud\.js\?v=1\.5"><\/script>/);
+    assert.match(html, /<link href="css\/cloud\.css\?v=1\.5" rel="stylesheet">/);
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/lib/js/powerbi.min.js')), 'powerbi.min.js 必须存在');
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/css/cloud.css')), 'cloud.css 必须存在');
 });
@@ -214,8 +214,9 @@ function makeCloudEnv(apiImpl, opts) {
     const els = {};
     function makeEl(id) {
         const classes = new Set();
-        return {
-            id, value: '', textContent: '', innerHTML: '', style: {},
+        const listeners = {};
+        const el = {
+            id, value: '', textContent: '', innerHTML: '', style: {}, attrs: {}, __listeners: listeners,
             classList: {
                 add: (c) => classes.add(c),
                 remove: (c) => classes.delete(c),
@@ -225,16 +226,34 @@ function makeCloudEnv(apiImpl, opts) {
                 },
                 contains: (c) => classes.has(c),
             },
-            setAttribute() {}, getAttribute() { return null; },
+            setAttribute(k, v) { el.attrs[k] = v; },
+            getAttribute(k) { return k in el.attrs ? el.attrs[k] : null; },
             querySelector() { return { addEventListener() {} }; },
-            addEventListener() {},
+            addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
+            removeEventListener(type, fn) {
+                const a = listeners[type]; if (!a) return;
+                const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1);
+            },
+            dispatch(type, ev) {
+                (listeners[type] || []).slice().forEach((fn) => fn(Object.assign({ preventDefault() {}, type }, ev || {})));
+            },
         };
+        return el;
     }
     const timers = { timeouts: [], intervals: [] };
+    const winListeners = {};
     const window = {
         appBridge: { api: apiImpl },
-        addEventListener() {},
+        innerWidth: 1280,
+        addEventListener(type, fn) { (winListeners[type] = winListeners[type] || []).push(fn); },
+        removeEventListener(type, fn) {
+            const a = winListeners[type]; if (!a) return;
+            const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1);
+        },
         dispatchEvent() {},
+        __emit(type, ev) {
+            (winListeners[type] || []).slice().forEach((fn) => fn(Object.assign({ preventDefault() {}, type }, ev || {})));
+        },
     };
     if (opts && opts.events) {
         const handlers = {};
@@ -262,9 +281,16 @@ function makeCloudEnv(apiImpl, opts) {
         getElementById: (id) => els[id] || (els[id] = makeEl(id)),
         addEventListener() {},
     };
+    // 短延时定时器（<=1500ms：切页等渲染 / 空结果重试 / 加载步骤）按真实事件循环触发，长定时器只记录
+    const realSetTimeout = setTimeout;
     const sandbox = {
         window, document, console, URL,
-        setTimeout: (fn, ms) => { timers.timeouts.push(ms); return timers.timeouts.length; },
+        setTimeout: (fn, ms) => {
+            timers.timeouts.push(ms);
+            const id = timers.timeouts.length;
+            if (ms <= 1500) realSetTimeout(() => { try { fn(); } catch (_) {} }, 0);
+            return id;
+        },
         clearTimeout() {},
         setInterval: (fn, ms) => { timers.intervals.push(ms); return timers.intervals.length; },
         clearInterval() {},
@@ -1384,4 +1410,184 @@ test('cloudToolResultText：超长时缩行保持 JSON 合法，而不是从中�
     const p2 = JSON.parse(s2);
     assert.equal(p2.truncated, true);
     assert.ok(p2.preview.length > 0);
+});
+
+// ---- exportData 真实响应为 IExportDataResult { data: CSV }（powerbi-client 2.22.3） ----
+test('exportData 响应解析：{data: CSV} 解析为 columns/rows，兼容旧式 {columns, rows} 与空响应', () => {
+    const env = makeCloudEnv({});
+    const toTable = env.window.NexusCloud.cloudExportDataToTable;
+    const csv = '\uFEFF"地区","说明","金额"\r\n"华东,上海","第一行\n第二行","1,234"\r\n"华南","含""引号""",-3.5\r\n';
+    const t = toTable({ data: csv });
+    assert.equal(t.shape, 'csv');
+    assert.deepEqual(plain(t.columns), ['地区', '说明', '金额']);
+    assert.deepEqual(plain(t.rows), [
+        ['华东,上海', '第一行\n第二行', '1,234'],
+        ['华南', '含"引号"', -3.5],
+    ]);
+    // 纯数字转 number；带前导零的编码保持字符串；短行补齐到列数
+    const t2 = toTable({ data: '等级,数量,编码\r\n普卡,8219,007\r\n合计,9301\r\n' });
+    assert.deepEqual(plain(t2.rows), [['普卡', 8219, '007'], ['合计', 9301, '']]);
+    // 兼容旧式对象与嵌套形态
+    const legacy = toTable({ columns: [{ displayName: '地区' }, { name: 'M' }], rows: [['华东', 1]] });
+    assert.equal(legacy.shape, 'rows');
+    assert.deepEqual(plain(legacy.columns), ['地区', 'M']);
+    assert.deepEqual(plain(legacy.rows), [['华东', 1]]);
+    // 空响应：null / 空 CSV 不抛异常，返回空表并带 shape 诊断
+    assert.equal(toTable(null).shape, 'null');
+    assert.equal(toTable({ data: '' }).shape, 'csv-empty');
+    assert.deepEqual(plain(toTable({ data: '' }).rows), []);
+});
+
+test('工具 get_visuals_data：解析 exportData 返回的 CSV（含中文表头、透视表数字）', async () => {
+    const { stub, exec } = envWithTools();
+    stub.bar.exportData = async () => ({
+        data: '被邀请前会员等级,普通会员,会员数量合计\r\n普卡,8219,24502\r\n合计,9301,40580\r\n',
+    });
+    const r = await exec('get_visuals_data', { visual_names: ['销售额'] });
+    const v = r.visuals[0];
+    assert.deepEqual(plain(v.columns), ['被邀请前会员等级', '普通会员', '会员数量合计']);
+    assert.deepEqual(plain(v.rows), [['普卡', 8219, 24502], ['合计', 9301, 40580]]);
+    assert.equal(v.rowCount, 2);
+    assert.equal(v.empty, undefined);
+    assert.equal(v.error, undefined);
+});
+
+test('工具 get_visuals_data：空结果重试一次；仍为空时返回 empty/rawPreview 并写诊断日志；异常带 HTTP 状态与消息', async () => {
+    const logs = [];
+    const { stub, exec } = envWithTools({
+        log_js_diagnostic: async (message, fields, level) => { logs.push({ message, fields, level }); },
+    });
+    let calls = 0;
+    stub.bar.exportData = async () => {
+        calls++;
+        return calls === 1 ? { data: '' } : { data: 'Month,Sales\r\nJan,10\r\n' };
+    };
+    const r = await exec('get_visuals_data', { visual_names: ['销售额'] });
+    assert.equal(calls, 2, '首次为空应稍等重试一次');
+    assert.deepEqual(plain(r.visuals[0].columns), ['Month', 'Sales']);
+    assert.deepEqual(plain(r.visuals[0].rows), [['Jan', 10]]);
+    assert.ok(logs.some((l) => l.level === 'info' && /exportData 成功/.test(l.message)), '成功导出应写日志');
+
+    // 两次都为空（HPM 默认 body=null）：不再静默，返回 rawPreview/note 并落 warn 日志
+    logs.length = 0;
+    stub.bar.exportData = async () => null;
+    const r2 = await exec('get_visuals_data', { visual_names: ['销售额'] });
+    const v2 = r2.visuals[0];
+    assert.equal(v2.empty, true);
+    assert.deepEqual(plain(v2.columns), []);
+    assert.deepEqual(plain(v2.rows), []);
+    assert.equal(v2.rowCount, 0);
+    assert.equal(v2.rawPreview, 'null');
+    assert.match(v2.note, /空数据.*null/);
+    assert.ok(logs.some((l) => l.level === 'warn' && l.fields.rawPreview === 'null' && /返回空/.test(l.message)));
+
+    // 异常：带 statusCode 与 detailedMessage，并写异常日志
+    logs.length = 0;
+    stub.bar.exportData = async () => { throw { statusCode: 400, body: { detailedMessage: 'Export data is not allowed' } }; };
+    const r3 = await exec('get_visuals_data', { visual_names: ['销售额'] });
+    assert.equal(r3.visuals[0].error, 'HTTP 400: Export data is not allowed');
+    assert.match(r3.visuals[0].rawPreview, /Export data is not allowed/);
+    assert.ok(logs.some((l) => l.level === 'warn' && l.fields.statusCode === 400 && /异常/.test(l.message)));
+    // 原始响应中的 JWT 形态文本会脱敏
+    stub.bar.exportData = async () => ({ data: '' });
+    const env2 = makeCloudEnv({});
+    assert.equal(env2.window.NexusCloud.cloudParseCsv('a,b\r\n1,2').length, 2);
+});
+
+test('工具 get_visuals_data：跨页图表切页后先监听 rendered 再导出，导出后切回原页面', async () => {
+    const { stub, exec } = envWithTools();
+    const events = [];
+    stub.report.on = (name) => { if (name === 'rendered') events.push('on:rendered'); };
+    stub.report.off = (name) => { if (name === 'rendered') events.push('off:rendered'); };
+    const origSetPage = stub.report.setPage;
+    stub.report.setPage = async (n) => { events.push('setPage:' + n); await origSetPage(n); };
+    stub.bar2.exportData = async () => { events.push('export'); return { data: '地区,M\r\n华东,1\r\n' }; };
+    const r = await exec('get_visuals_data', { visual_names: ['明细表'] });
+    assert.deepEqual(plain(r.visuals[0].columns), ['地区', 'M']);
+    assert.deepEqual(plain(r.visuals[0].rows), [['华东', 1]]);
+    assert.ok(events.indexOf('setPage:page2') < events.indexOf('on:rendered'), '切页后应等待 rendered');
+    assert.ok(events.indexOf('on:rendered') < events.indexOf('export'), '导出前应先注册 rendered 监听');
+    assert.ok(events.indexOf('off:rendered') > events.indexOf('on:rendered') && events.indexOf('off:rendered') < events.indexOf('export'), '渲染等待结束后应移除监听');
+    assert.equal(events[events.length - 1], 'setPage:page1', '导出后应切回原页面');
+});
+
+// ---- 副驾驶面板宽度拖拽 ----
+test('副驾驶面板宽度拖拽：index.html 含左边缘手柄、cloud.css 有 col-resize/touch-action、i18n 中英词条齐全', () => {
+    assert.match(html, /id="cloud-ai-panel"[\s\S]*?id="cloud-ai-resizer"[\s\S]*?class="cloud-ai-head"/);
+    assert.match(html, /id="cloud-ai-resizer"[^>]*role="separator"/);
+    assert.match(html, /id="cloud-ai-resizer"[^>]*title="拖动调整宽度，双击恢复默认"/);
+    const css = read('frontend/css/cloud.css');
+    assert.match(css, /\.cloud-ai-resizer[\s\S]*?cursor:\s*col-resize/);
+    assert.match(css, /\.cloud-ai-resizer[\s\S]*?touch-action:\s*none/);
+    assert.match(css, /#3B82F6/);
+    for (const s of ['调整副驾驶面板宽度', '拖动调整宽度，双击恢复默认']) assert.ok(i18n.includes(`"${s}":`), `缺少中文→英文词条: ${s}`);
+    for (const s of ['Resize copilot panel', 'Drag to resize, double-click to reset']) assert.ok(i18n.includes(`'${s}':`), `缺少英文→中文词条: ${s}`);
+});
+
+test('副驾驶面板宽度：clamp 360~窗口70%、拖动时 resize、松手持久化、双击恢复默认 450、键盘微调', () => {
+    const saved = [];
+    const env = makeCloudEnv({ save_config: async (k, v) => { saved.push([k, v]); } });
+    const win = env.window;
+    win.PointerEvent = function () {};
+    let resized = 0;
+    const st = win.NexusCloud.state;
+    st.embed = { resize() { resized++; } };
+    const panel = env.document.getElementById('cloud-ai-panel');
+    const handle = env.document.getElementById('cloud-ai-resizer');
+    const clamp = win.NexusCloud.cloudClampPanelWidth;
+    assert.equal(clamp(100), 360, '下限 360px');
+    assert.equal(clamp(9999), Math.floor(1280 * 0.7), '上限为窗口 70%');
+    assert.equal(clamp(500), 500);
+    assert.equal(clamp('abc'), 450, '非法值回退默认 450px');
+    win.NexusCloud.cloudInitAiResizer();
+    assert.equal(panel.style.width, '450px');
+    assert.equal(panel.style.flex, '0 0 450px');
+    // 指针左拖 100px → 面板变宽 100px，并触发 embed.resize()
+    handle.dispatch('pointerdown', { clientX: 1000, pointerId: 1, button: 0 });
+    win.__emit('pointermove', { clientX: 900 });
+    assert.equal(st.aiPanelWidth, 550);
+    assert.equal(panel.style.width, '550px');
+    assert.ok(resized > 0, '拖动时应调用 embed.resize()');
+    // 拖过上限：收敛到 70%
+    win.__emit('pointermove', { clientX: 100 });
+    assert.equal(st.aiPanelWidth, Math.floor(1280 * 0.7));
+    win.__emit('pointerup', { clientX: 100 });
+    assert.deepEqual(saved[saved.length - 1], ['cloud_ai_panel_width', Math.floor(1280 * 0.7)], '松手后写回非敏感配置');
+    // 双击恢复默认
+    handle.dispatch('dblclick', {});
+    assert.equal(st.aiPanelWidth, 450);
+    assert.equal(panel.style.width, '450px');
+    assert.deepEqual(saved[saved.length - 1], ['cloud_ai_panel_width', 450]);
+    // 键盘左右方向键微调 20px 并持久化
+    handle.dispatch('keydown', { key: 'ArrowLeft' });
+    assert.equal(st.aiPanelWidth, 470);
+    assert.deepEqual(saved[saved.length - 1], ['cloud_ai_panel_width', 470]);
+    // 拖动后不应残留监听（松手时移除 pointermove/pointerup）
+    const moves = resized;
+    win.__emit('pointermove', { clientX: 500 });
+    assert.equal(resized, moves, '松手后 pointermove 不应再生效');
+});
+
+test('副驾驶面板宽度：无 PointerEvent 时走 touch/mouse 回退；cloudInitPage 恢复已保存宽度', async () => {
+    const env = makeCloudEnv({
+        get_config: async () => ({ cloud_ai_panel_width: 600 }),
+        cloudStatus: async () => ({ logged_in: false }),
+    });
+    const win = env.window;
+    await win.cloudInitPage();
+    assert.equal(win.NexusCloud.state.aiPanelWidth, 600);
+    assert.equal(env.els['cloud-ai-panel'].style.width, '600px');
+    // 超出上限的保存值按当前窗口收敛
+    const env2 = makeCloudEnv({
+        get_config: async () => ({ cloud_ai_panel_width: 5000 }),
+        cloudStatus: async () => ({ logged_in: false }),
+    });
+    await env2.window.cloudInitPage();
+    assert.equal(env2.window.NexusCloud.state.aiPanelWidth, Math.floor(1280 * 0.7));
+    // touch 回退（无 PointerEvent）
+    const handle = env.els['cloud-ai-resizer'];
+    handle.dispatch('touchstart', { touches: [{ clientX: 1000 }] });
+    win.__emit('touchmove', { touches: [{ clientX: 900 }] });
+    assert.equal(win.NexusCloud.state.aiPanelWidth, 700, '左拖 100px：600 → 700');
+    win.__emit('touchend', {});
 });

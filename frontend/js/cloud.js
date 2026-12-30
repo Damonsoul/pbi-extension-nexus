@@ -4,6 +4,9 @@
 
     const GLOBAL_CLIENT_ID = "81262f9e-b732-4e88-b2ae-b76c57c1b94c";
     const AI_PANEL_WIDTH = 450;
+    const AI_PANEL_MIN_WIDTH = 360;
+    const AI_PANEL_MAX_RATIO = 0.7;
+    const AI_PANEL_WIDTH_KEY = "cloud_ai_panel_width";
     // 固定白名单：按当前云端跳转到 Azure 门户中生成对应凭据的页面，绝不拼接用户输入
     const PORTAL_LINKS = {
         china: {
@@ -37,6 +40,7 @@
         chat: [],
         busy: false,
         aiOpen: true,
+        aiPanelWidth: AI_PANEL_WIDTH,
         profiles: [],
         profileId: "",
         aiStreamId: "",
@@ -218,6 +222,7 @@
 
     async function cloudInitPage() {
         state.pageVisible = true;
+        cloudInitAiResizer();
         cloudSelectCloud(state.cloud);
         try {
             const cfg = await api().get_config();
@@ -232,6 +237,7 @@
                 if (cid && !cid.value) cid.value = cfg.cloud_last_client_id || (state.cloud === "global" ? GLOBAL_CLIENT_ID : "");
                 const rls = $("cloud-rls-roles");
                 if (rls && !rls.value) rls.value = cfg.cloud_rls_roles || "";
+                if (cfg[AI_PANEL_WIDTH_KEY]) cloudSetAiPanelWidth(cfg[AI_PANEL_WIDTH_KEY], { persist: false });
                 cloudLoadProfiles(cfg);
             }
         } catch (_) {}
@@ -951,6 +957,152 @@
             btn.setAttribute("aria-pressed", state.aiOpen ? "true" : "false");
         }
     }
+
+    // ---- 副驾驶面板宽度：左边缘拖拽调整（360px ~ 窗口 70%），双击恢复默认，持久化为非敏感配置 ----
+    function cloudClampPanelWidth(w) {
+        const winW = (typeof window !== "undefined" && window.innerWidth) ? Number(window.innerWidth) : 1280;
+        const min = AI_PANEL_MIN_WIDTH;
+        const max = Math.max(min, Math.floor(winW * AI_PANEL_MAX_RATIO));
+        const n = Number(w);
+        if (!isFinite(n) || n <= 0) return AI_PANEL_WIDTH;
+        return Math.min(max, Math.max(min, Math.round(n)));
+    }
+    function cloudSetAiPanelWidth(w, opts) {
+        const o = opts || {};
+        const width = cloudClampPanelWidth(w);
+        state.aiPanelWidth = width;
+        const panel = $("cloud-ai-panel");
+        if (panel && panel.style) {
+            panel.style.width = width + "px";
+            panel.style.flex = "0 0 " + width + "px";
+        }
+        if (o.persist) cloudSaveAiPanelWidth();
+        return width;
+    }
+    function cloudSaveAiPanelWidth() {
+        try {
+            if (typeof api().save_config === "function") {
+                const p = api().save_config(AI_PANEL_WIDTH_KEY, state.aiPanelWidth);
+                if (p && typeof p.catch === "function") p.catch(function () {});
+            }
+        } catch (_) {}
+    }
+    function cloudInitAiResizer() {
+        const handle = $("cloud-ai-resizer");
+        const panel = $("cloud-ai-panel");
+        if (!handle || !panel) return;
+        if (!handle.__nxResizeBound) {
+            handle.__nxResizeBound = true;
+            let drag = null;
+            const currentWidth = function () {
+                if (state.aiPanelWidth) return state.aiPanelWidth;
+                try {
+                    const rect = panel.getBoundingClientRect ? panel.getBoundingClientRect() : null;
+                    if (rect && rect.width) return rect.width;
+                } catch (_) {}
+                return AI_PANEL_WIDTH;
+            };
+            const onMove = function (ev) {
+                if (!drag) return;
+                let x = null;
+                if (ev && typeof ev.clientX === "number") x = ev.clientX;
+                else if (ev && ev.touches && ev.touches[0] && typeof ev.touches[0].clientX === "number") x = ev.touches[0].clientX;
+                if (x === null) return;
+                if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+                drag.lastX = x;
+                cloudSetAiPanelWidth(drag.startWidth + (drag.startX - x), { persist: false });
+                cloudResizeEmbed();
+            };
+            const onUp = function () {
+                if (!drag) return;
+                const d = drag;
+                drag = null;
+                handle.classList.remove("dragging");
+                try { if (document.body && document.body.classList) document.body.classList.remove("cloud-ai-resizing"); } catch (_) {}
+                try {
+                    if (d.pointerId !== undefined && handle.releasePointerCapture) handle.releasePointerCapture(d.pointerId);
+                } catch (_) {}
+                try {
+                    window.removeEventListener("pointermove", onMove);
+                    window.removeEventListener("pointerup", onUp);
+                    window.removeEventListener("pointercancel", onUp);
+                    window.removeEventListener("touchmove", onMove);
+                    window.removeEventListener("touchend", onUp);
+                    window.removeEventListener("touchcancel", onUp);
+                    window.removeEventListener("mousemove", onMove);
+                    window.removeEventListener("mouseup", onUp);
+                } catch (_) {}
+                cloudResizeEmbed();
+                cloudSaveAiPanelWidth();
+            };
+            const onDown = function (clientX, pointerId) {
+                if (typeof clientX !== "number") return;
+                drag = { startX: clientX, lastX: clientX, startWidth: currentWidth(), pointerId: pointerId };
+                handle.classList.add("dragging");
+                try { if (document.body && document.body.classList) document.body.classList.add("cloud-ai-resizing"); } catch (_) {}
+                try {
+                    if (pointerId !== undefined && handle.setPointerCapture) handle.setPointerCapture(pointerId);
+                } catch (_) {}
+            };
+            if (typeof window !== "undefined" && typeof window.PointerEvent !== "undefined") {
+                handle.addEventListener("pointerdown", function (ev) {
+                    if (ev && typeof ev.button === "number" && ev.button !== 0) return;
+                    if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+                    onDown(ev && ev.clientX, ev && ev.pointerId);
+                    if (!drag) return;
+                    try {
+                        window.addEventListener("pointermove", onMove);
+                        window.addEventListener("pointerup", onUp);
+                        window.addEventListener("pointercancel", onUp);
+                    } catch (_) {}
+                });
+            } else {
+                // 无 PointerEvent 的环境（旧 WebView）：触摸与鼠标分别绑定
+                handle.addEventListener("touchstart", function (ev) {
+                    const t = ev && ev.touches && ev.touches[0];
+                    if (!t) return;
+                    onDown(t.clientX, undefined);
+                    if (!drag) return;
+                    try {
+                        window.addEventListener("touchmove", onMove, { passive: false });
+                        window.addEventListener("touchend", onUp);
+                        window.addEventListener("touchcancel", onUp);
+                    } catch (_) {}
+                }, { passive: true });
+                handle.addEventListener("mousedown", function (ev) {
+                    if (ev && typeof ev.button === "number" && ev.button !== 0) return;
+                    if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+                    onDown(ev && ev.clientX, undefined);
+                    if (!drag) return;
+                    try {
+                        window.addEventListener("mousemove", onMove);
+                        window.addEventListener("mouseup", onUp);
+                    } catch (_) {}
+                });
+            }
+            handle.addEventListener("dblclick", function (ev) {
+                if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+                cloudSetAiPanelWidth(AI_PANEL_WIDTH, { persist: true });
+                cloudResizeEmbed();
+            });
+            handle.addEventListener("keydown", function (ev) {
+                if (!ev || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
+                if (typeof ev.preventDefault === "function") ev.preventDefault();
+                const step = ev.key === "ArrowLeft" ? 20 : -20;
+                cloudSetAiPanelWidth(currentWidth() + step, { persist: true });
+                cloudResizeEmbed();
+            });
+        }
+        if (!handle.__nxWindowResizeBound) {
+            handle.__nxWindowResizeBound = true;
+            try {
+                window.addEventListener("resize", function () {
+                    if (state.aiPanelWidth) cloudSetAiPanelWidth(state.aiPanelWidth, { persist: false });
+                });
+            } catch (_) {}
+        }
+        cloudSetAiPanelWidth(state.aiPanelWidth || AI_PANEL_WIDTH, { persist: false });
+    }
     function cloudClearChat() {
         state.chat = [];
         state.aiStreamId = "";
@@ -1150,6 +1302,147 @@
     // 无数据可导出的装饰性图表类型（读取数据时跳过）
     const CLOUD_NON_DATA_VISUALS = ["textbox", "shape", "image", "actionButton", "pageNavigator", "bookmarkNavigator"];
 
+    // ---- exportData 响应解析 ----
+    // powerbi-client 2.22.3：visual.exportData(exportDataType, rows) 返回 IExportDataResult { data: string }，
+    // data 是 CSV 文本（首行表头、\r\n 分行、字段按 RFC 4180 引号转义）；同时兼容旧式 { columns, rows } 对象。
+    function cloudRedact(text) {
+        return String(text == null ? "" : text)
+            .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[token]")
+            .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [token]");
+    }
+    function cloudRawPreview(v, max) {
+        const limit = max || 300;
+        let s = "";
+        try {
+            s = typeof v === "string" ? v : JSON.stringify(v);
+        } catch (_) { s = String(v); }
+        if (s === undefined) s = String(v);
+        s = cloudRedact(s).replace(/\s+/g, " ").trim();
+        return s.length > limit ? s.slice(0, limit) + "…" : s;
+    }
+    function cloudParseCsv(text) {
+        const s = String(text == null ? "" : text).replace(/^\uFEFF/, "");
+        const out = [];
+        let row = [];
+        let field = "";
+        let inQuotes = false;
+        const pushRow = function () {
+            if (row.length > 1 || row[0] !== "") out.push(row);
+            row = [];
+        };
+        for (let i = 0; i < s.length; i++) {
+            const ch = s[i];
+            if (inQuotes) {
+                if (ch === '"') {
+                    if (s[i + 1] === '"') { field += '"'; i++; }
+                    else inQuotes = false;
+                } else field += ch;
+            } else if (ch === '"') {
+                inQuotes = true;
+            } else if (ch === ",") {
+                row.push(field);
+                field = "";
+            } else if (ch === "\r" || ch === "\n") {
+                if (ch === "\r" && s[i + 1] === "\n") i++;
+                row.push(field);
+                field = "";
+                pushRow();
+            } else {
+                field += ch;
+            }
+        }
+        if (field !== "" || row.length) {
+            row.push(field);
+            pushRow();
+        }
+        return out;
+    }
+    // CSV 单元格：纯数字转为 number 便于模型直接计算；保留原值（千分位、百分比、日期、带前导零的编码等）
+    function cloudCsvCell(v) {
+        const s = String(v == null ? "" : v);
+        const t = s.trim();
+        if (/^-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?$/.test(t)) return Number(t);
+        return s;
+    }
+    function cloudExportDataToTable(data) {
+        let csv = null;
+        if (typeof data === "string") {
+            csv = data;
+        } else if (data && typeof data === "object") {
+            if (typeof data.data === "string") {
+                csv = data.data;
+            } else if (Array.isArray(data.rows)) {
+                return {
+                    shape: "rows",
+                    columns: ((data.columns) || []).map(function (c) { return (c && (c.displayName || c.name)) || ""; }),
+                    rows: data.rows,
+                };
+            } else if (data.data && Array.isArray(data.data.rows)) {
+                return {
+                    shape: "rows",
+                    columns: ((data.data.columns) || []).map(function (c) { return (c && (c.displayName || c.name)) || ""; }),
+                    rows: data.data.rows,
+                };
+            }
+        }
+        if (csv === null) {
+            return { shape: data == null ? "null" : typeof data, columns: [], rows: [] };
+        }
+        const table = cloudParseCsv(csv);
+        if (!table.length) return { shape: "csv-empty", columns: [], rows: [] };
+        const columns = table[0].map(function (c) { return String(c == null ? "" : c); });
+        const rows = table.slice(1).map(function (r) {
+            const cells = r.map(cloudCsvCell);
+            while (cells.length < columns.length) cells.push("");
+            return cells;
+        });
+        return { shape: "csv", columns: columns, rows: rows };
+    }
+    function cloudExportErrText(e) {
+        if (e == null) return "Unknown error";
+        if (typeof e === "string") return e;
+        const body = e.body !== undefined ? e.body : e;
+        let msg = "";
+        if (typeof body === "string") msg = body;
+        else if (body && typeof body === "object") {
+            const m = body.detailedMessage || body.message || (body.error && (body.error.message || body.error.code)) || body.code || "";
+            msg = typeof m === "string" ? m : (m ? JSON.stringify(m) : "");
+            if (!msg) msg = cloudRawPreview(body);
+        }
+        if (e.statusCode) return "HTTP " + e.statusCode + (msg ? ": " + msg : "");
+        return msg || cloudRawPreview(e);
+    }
+    function cloudLogExportDiag(message, fields, level) {
+        try {
+            const a = api();
+            if (typeof a.log_js_diagnostic === "function") {
+                const p = a.log_js_diagnostic(message, fields || {}, level || "warn");
+                if (p && typeof p.catch === "function") p.catch(function () {});
+            }
+        } catch (_) {}
+    }
+    function cloudDelay(ms) {
+        return new Promise(function (resolve) { setTimeout(resolve, ms); });
+    }
+    // 切页后图表需要时间渲染：等待 report 的 rendered 事件，超时后照常继续
+    function cloudWaitRendered(rep, ms) {
+        return new Promise(function (resolve) {
+            let done = false;
+            let timer = null;
+            const finish = function () {
+                if (done) return;
+                done = true;
+                if (timer !== null) { try { clearTimeout(timer); } catch (_) {} }
+                try { if (rep && typeof rep.off === "function") rep.off("rendered", finish); } catch (_) {}
+                resolve();
+            };
+            timer = setTimeout(finish, ms || 1200);
+            try {
+                if (rep && typeof rep.on === "function") rep.on("rendered", finish);
+            } catch (_) { finish(); }
+        });
+    }
+
     async function cloudToolGetVisualsData(args) {
         const rep = cloudRequireReport();
         const a = args || {};
@@ -1166,7 +1459,7 @@
             const visuals = (await active.getVisuals()) || [];
             visuals.forEach(function (v) { targets.push({ page: active, visual: v }); });
         }
-        // 非当前页的图表未渲染，exportData 会失败：先切到其所在页导出，结束后切回原页面
+        // 非当前页的图表未渲染，exportData 会返回空：先切到其所在页、等渲染完成再导出，结束后切回原页面
         let startPage = null;
         let currentPage = null;
         try {
@@ -1195,16 +1488,48 @@
                 if (targetPage && targetPage !== currentPage && typeof rep.setPage === "function") {
                     await rep.setPage(targetPage);
                     currentPage = targetPage;
+                    await cloudWaitRendered(rep, 1200);
                 }
-                // rows 必须显式传数值：SDK 以 {rows, exportDataType} 发给服务端，省略 rows 会被拒
-                const data = await v.exportData(exportType, CLOUD_VISUAL_ROW_LIMIT);
-                const rows = (data && Array.isArray(data.rows)) ? data.rows : [];
-                item.columns = ((data && data.columns) || []).map(function (c) { return (c && (c.displayName || c.name)) || ""; });
+                // rows 必须显式传数值：SDK 以 {rows, exportDataType} 发给服务端，省略 rows 会被拒。
+                // 图表刚渲染完时服务端偶发返回空（body 为 null/空串），空结果时稍等重试一次。
+                let table = null;
+                let raw = null;
+                for (let attempt = 0; attempt < 2; attempt++) {
+                    raw = await v.exportData(exportType, CLOUD_VISUAL_ROW_LIMIT);
+                    table = cloudExportDataToTable(raw);
+                    if (table.columns.length || table.rows.length) break;
+                    if (attempt === 0) await cloudDelay(300);
+                }
+                const rows = table.rows;
+                item.columns = table.columns;
                 item.rows = rows.slice(0, CLOUD_VISUAL_ROW_LIMIT);
                 item.rowCount = rows.length;
                 if (rows.length > CLOUD_VISUAL_ROW_LIMIT) item.truncated = true;
+                if (!item.columns.length && !rows.length) {
+                    // 不再静默返回空：把原始响应摘要交给模型并落日志，便于定位
+                    item.empty = true;
+                    item.rawPreview = cloudRawPreview(raw);
+                    item.note = cloudTr(
+                        "exportData 返回了空数据（响应格式：" + table.shape + "）。",
+                        "exportData returned no data (response shape: " + table.shape + ").");
+                    cloudLogExportDiag("get_visuals_data: exportData 返回空", {
+                        visual: v.name, type: v.type || "", page: item.page,
+                        shape: table.shape, rawPreview: item.rawPreview,
+                    }, "warn");
+                } else {
+                    cloudLogExportDiag("get_visuals_data: exportData 成功", {
+                        visual: v.name, type: v.type || "", page: item.page,
+                        shape: table.shape, columns: item.columns.length, rows: item.rowCount,
+                        rawPreview: cloudRawPreview(raw, 160),
+                    }, "info");
+                }
             } catch (e) {
-                item.error = errText(e);
+                item.error = cloudExportErrText(e);
+                item.rawPreview = cloudRawPreview(e);
+                cloudLogExportDiag("get_visuals_data: exportData 异常", {
+                    visual: v.name, type: v.type || "", page: item.page,
+                    statusCode: (e && e.statusCode) || 0, error: item.error, rawPreview: item.rawPreview,
+                }, "warn");
             }
             results.push(item);
         }
@@ -1584,6 +1909,8 @@
     window.cloudOnLeave = cloudOnLeave;
     window.cloudSaveRlsRoles = cloudSaveRlsRoles;
     window.cloudToggleAi = cloudToggleAi;
+    window.cloudSetAiPanelWidth = cloudSetAiPanelWidth;
+    window.cloudInitAiResizer = cloudInitAiResizer;
     window.cloudClearChat = cloudClearChat;
     window.cloudAiKeyDown = cloudAiKeyDown;
     window.cloudAiAutoGrow = cloudAiAutoGrow;
@@ -1598,5 +1925,10 @@
         cloudCollectContext: cloudCollectContext,
         cloudToolResultText: cloudToolResultText,
         cloudRenderMarkdown: cloudRenderMarkdown,
+        cloudParseCsv: cloudParseCsv,
+        cloudExportDataToTable: cloudExportDataToTable,
+        cloudClampPanelWidth: cloudClampPanelWidth,
+        cloudSetAiPanelWidth: cloudSetAiPanelWidth,
+        cloudInitAiResizer: cloudInitAiResizer,
     };
 })();

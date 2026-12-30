@@ -61,7 +61,7 @@
     <link href="css/theme-dark-chat.css?v=1.0" rel="stylesheet">
     <!-- 使用帮助页独立样式（自带深色适配与响应式） -->
     <link href="css/help.css?v=1.2" rel="stylesheet">
-    <link href="css/cloud.css?v=1.4" rel="stylesheet">
+    <link href="css/cloud.css?v=1.5" rel="stylesheet">
     <!-- Rust 视觉令牌层（最后加载，同特异性下获胜） -->
     <link href="nexus-rust-theme.css?v=2.0" rel="stylesheet">
     <link href="css/settings-outline.css?v=1.0" rel="stylesheet">
@@ -1450,6 +1450,7 @@
                             </div>
                         </div>
                         <aside id="cloud-ai-panel" class="cloud-ai-panel">
+                            <div id="cloud-ai-resizer" class="cloud-ai-resizer" role="separator" aria-orientation="vertical" tabindex="0" title="拖动调整宽度，双击恢复默认" aria-label="调整副驾驶面板宽度"></div>
                             <div class="cloud-ai-head">
                                 <span class="cloud-ai-title"><i class="bi bi-chat-square-dots"></i><span data-i18n="Report Copilot">Report Copilot</span></span>
                                 <button type="button" class="cloud-ai-clear" onclick="cloudClearChat()" title="清空对话" data-i18n-title="Clear chat">
@@ -3221,7 +3222,7 @@
     <!-- Help page interactions (search filter / anchor navigation / accordion) -->
     <script src="js/help.js?v=1.0"></script>
     <script src="js/core.js?v=6.6"></script>
-    <script src="js/cloud.js?v=1.4"></script>
+    <script src="js/cloud.js?v=1.5"></script>
     <script src="js/model_tree.js?v=1.0"></script>
     <script src="js/dax_functions.js"></script>
     <script src="js/dax_highlight.js"></script>
