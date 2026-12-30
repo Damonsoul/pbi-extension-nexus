@@ -148,7 +148,6 @@
   pair('dl.variant.note', 'The full version works offline. The lite version is smaller and fetches the .NET 8 runtime during installation.', '完整版离线可用；轻量版体积小，安装时联网自动获取 .NET 8 运行时。');
 
   pair('nav.latest', 'What’s new', '最新功能');
-  pair('nav.support', 'Sponsor', '赞助支持');
   pair('hero.badge', 'Rust + Tauri 2 · Local-first · v2.2.12', 'Rust + Tauri 2 · 本地优先 · v2.2.12');
   pair('sec.latest.tag', 'What’s new', '最新功能');
   pair('sec.latest.title', 'More control for daily Power BI work', '让日常 Power BI 工作更顺手');
@@ -171,12 +170,6 @@
   pair('t.ai', 'AI side panel', 'AI 侧栏');
   pair('t.experiment', 'Off by default', '默认关闭');
   pair('t.warning', 'Untrusted HTML', '不可信 HTML');
-  pair('sec.support.tag', 'Support', '支持项目');
-  pair('sec.support.title', 'Help keep Nexus moving', '支持 Nexus 持续更新');
-  pair('sec.support.d', 'If Nexus helps your Power BI work, you can support development through the GitHub Sponsors account listed in the repository funding file.', '如果 Nexus 对你的 Power BI 工作有帮助，可以通过仓库资助文件中列出的 GitHub Sponsors 支持开发。');
-  pair('sec.support.btn', 'GitHub Sponsors', 'GitHub Sponsors');
-  pair('sec.support.note', 'No Buy Me a Coffee account is configured for this repository.', '本仓库未配置 Buy Me a Coffee 账户。');
-
   // 发布说明
   pair('rel.head.t', 'Release notes', '发布说明');
   pair('rel.current', 'current main', '当前 main');

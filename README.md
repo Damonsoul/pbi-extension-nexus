@@ -93,13 +93,9 @@ Other MCP clients: run `nexus-mcp.exe` with stdio transport. Full tool list: [do
 
 Settings → About has a **Check for updates** button. Set `updater_repo` to `owner/repo` in the app config to enable GitHub Release checks and one-click installation.
 
-### License and support
+### License
 
-Nexus is released under the [PolyForm Noncommercial License 1.0.0](LICENSE). Noncommercial use, modification and redistribution are permitted under that license; commercial use requires prior written permission from the author at chenmaowei96@gmail.com.
-
-#### Sponsor
-
-Support the project through [GitHub Sponsors](https://github.com/sponsors/Damonsoul), the sponsor account listed in [.github/FUNDING.yml](.github/FUNDING.yml), or the donation QR code in the app's About tab. No Buy Me a Coffee account is configured for this repository.
+Nexus is released under the [PolyForm Noncommercial License 1.0.0](LICENSE). Noncommercial use, modification and redistribution are permitted under that license; commercial use requires prior written permission from the project maintainer.
 
 ---
 
@@ -188,10 +184,6 @@ claude mcp list
 
 设置 → 关于 提供“检查更新”按钮。在应用配置里把 `updater_repo` 设为 `owner/repo` 后，可从 GitHub Release 检查并一键安装。
 
-### 许可与支持
+### 许可
 
-Nexus 采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 协议。允许按协议进行非商业使用、修改和分发；商业用途需事先获得作者书面许可，邮箱：chenmaowei96@gmail.com。
-
-#### 赞助
-
-可以通过仓库 [.github/FUNDING.yml](.github/FUNDING.yml) 中已配置的 [GitHub Sponsors](https://github.com/sponsors/Damonsoul) 支持项目，也可使用应用“关于”页中的打赏码。本仓库没有配置 Buy Me a Coffee 链接。
+Nexus 采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 协议。允许按协议进行非商业使用、修改和分发；商业用途需事先获得项目维护者书面许可。
