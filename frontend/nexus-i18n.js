@@ -26,8 +26,8 @@
             "工作区": "Workspaces", "报表": "Reports", "返回": "Back",
             "刷新": "Refresh", "我的工作区": "My Workspace", "搜索工作区...": "Search workspaces...",
             "该工作区暂无报表": "No reports in this workspace", "无匹配工作区": "No workspaces",
-            "加载报表...": "Loading report...", "报表灵犀": "Report Muse",
-            "调整报表灵犀面板宽度": "Resize Report Muse panel", "拖动调整宽度，双击恢复默认": "Drag to resize, double-click to reset",
+            "加载报表...": "Loading report...", "灵枢": "Nexus Insight",
+            "调整灵枢面板宽度": "Resize Nexus Insight panel", "拖动调整宽度，双击恢复默认": "Drag to resize, double-click to reset",
             "清空对话": "Clear chat", "发送": "Send", "询问当前报表": "Ask about the current report",
             "当前页面": "Current page", "个图表": "visuals", "正在读取页面...": "Reading page...",
             "正在获取令牌": "Fetching token...", "正在获取报表信息": "Fetching report info...",
@@ -57,7 +57,7 @@
             "当前 SDK 不支持 setPage 页面跳转。": "setPage is not supported by the current SDK.",
             "当前 SDK 不支持图表排序（缺少 sortBy / setSorting）。": "Visual sorting is not supported by the current SDK (no sortBy / setSorting).",
             "当前 SDK 不支持 bookmarksManager.apply 应用书签。": "bookmarksManager.apply is not supported by the current SDK.",
-            // 报表灵犀工具卡片：参数 / 结果分区与各工具结果展示
+            // 灵枢工具卡片：参数 / 结果分区与各工具结果展示
             "结果": "Result", "正在执行...": "Running...", "无返回": "No result",
             "没有可显示的图表数据。": "No visual data to display.",
             "无数据（空结果）。": "No data (empty result).", "原始响应：": "Raw response: ",
@@ -2063,8 +2063,8 @@
         'No reports in this workspace': '该工作区暂无报表',
         'No workspaces': '无匹配工作区',
         'Loading report...': '加载报表...',
-        'Report Muse': '报表灵犀',
-        'Resize Report Muse panel': '调整报表灵犀面板宽度',
+        'Nexus Insight': '灵枢',
+        'Resize Nexus Insight panel': '调整灵枢面板宽度',
         'Drag to resize, double-click to reset': '拖动调整宽度，双击恢复默认',
         'Clear chat': '清空对话',
         'Send': '发送',
@@ -2092,12 +2092,12 @@
         'violation: ': '拦截记录：',
         'Please enter account and password': '请输入账号和密码',
         'Thinking...': '思考中...',
-        // 报表灵犀工具链（英文源 → 中文）
+        // 灵枢工具链（英文源 → 中文）
         'Called: ': '已调用：',
         'Calling tools...': '正在调用工具...',
         'Running': '运行中', 'Done': '已完成', 'Failed': '失败',
         'Arguments': '参数', 'Error': '错误', 'No arguments': '无参数',
-        // 报表灵犀工具卡片：结果展示（英文源 → 中文）
+        // 灵枢工具卡片：结果展示（英文源 → 中文）
         'Result': '结果', 'Running...': '正在执行...', 'No result': '无返回',
         'No visual data to display.': '没有可显示的图表数据。',
         'No data (empty result).': '无数据（空结果）。', 'Raw response: ': '原始响应：',

@@ -42,8 +42,8 @@ test('index.html 含左侧云端菜单项与独立页面容器', () => {
 
 test('index.html 加载 powerbi 客户端与 cloud.js/cloud.css', () => {
     assert.match(html, /<script src="lib\/js\/powerbi\.min\.js"><\/script>/);
-    assert.match(html, /<script src="js\/cloud\.js\?v=1\.6"><\/script>/);
-    assert.match(html, /<link href="css\/cloud\.css\?v=1\.6" rel="stylesheet">/);
+    assert.match(html, /<script src="js\/cloud\.js\?v=1\.7"><\/script>/);
+    assert.match(html, /<link href="css\/cloud\.css\?v=1\.7" rel="stylesheet">/);
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/lib/js/powerbi.min.js')), 'powerbi.min.js 必须存在');
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/css/cloud.css')), 'cloud.css 必须存在');
 });
@@ -121,10 +121,10 @@ test('bridge cloud wrappers 把参数映射到 Rust snake_case invoke', async ()
 });
 
 test('i18n 中英词典覆盖云端页核心文案与新增诊断文案', () => {
-    for (const s of ['云端报表', '登录云端 Power BI', '世纪互联', '国际版', '工作区', '报表灵犀', '退出登录']) {
+    for (const s of ['云端报表', '登录云端 Power BI', '世纪互联', '国际版', '工作区', '灵枢', '退出登录']) {
         assert.ok(i18n.includes(`"${s}":`), `缺少中文→英文词条: ${s}`);
     }
-    for (const s of ['Cloud Reports', 'Sign in to Cloud Power BI', '21Vianet (China)', 'Report Muse']) {
+    for (const s of ['Cloud Reports', 'Sign in to Cloud Power BI', '21Vianet (China)', 'Nexus Insight']) {
         assert.ok(i18n.includes(`'${s}':`), `缺少英文→中文词条: ${s}`);
     }
     for (const s of [
@@ -1334,23 +1334,23 @@ test('工具卡片渲染其它工具摘要、失败错误文本与 JSON 兜底',
     assert.match(env.els['cloud-ai-messages'].innerHTML, /没有书签。/);
 });
 
-test('更名：界面与 i18n 统一为「报表灵犀 / Report Muse」，不再残留旧名称', () => {
+test('更名：界面与 i18n 统一为「灵枢 / Nexus Insight」，不再残留旧名称', () => {
     for (const f of ['frontend/index.html', 'frontend/js/cloud.js', 'frontend/nexus-i18n.js']) {
         const code = read(f).split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l)).join('\n');
-        assert.ok(!/报表副驾驶|Report Copilot|AI Copilot|AI 副驾驶/.test(code), `${f} 仍残留旧名称`);
+        assert.ok(!/报表副驾驶|Report Copilot|AI Copilot|AI 副驾驶|报表灵犀|Report Muse/.test(code), `${f} 仍残留旧名称`);
     }
-    assert.match(html, /data-i18n="Report Muse">Report Muse<\/span>/);
-    assert.match(html, /title="报表灵犀" data-i18n-title="Report Muse" aria-label="Report Muse"/);
-    assert.match(html, /aria-label="调整报表灵犀面板宽度"/);
-    assert.ok(i18n.includes('"报表灵犀": "Report Muse"'));
-    assert.ok(i18n.includes('"调整报表灵犀面板宽度": "Resize Report Muse panel"'));
-    assert.ok(i18n.includes("'Report Muse': '报表灵犀'"));
-    assert.ok(i18n.includes("'Resize Report Muse panel': '调整报表灵犀面板宽度'"));
+    assert.match(html, /data-i18n="Nexus Insight">Nexus Insight<\/span>/);
+    assert.match(html, /title="灵枢" data-i18n-title="Nexus Insight" aria-label="Nexus Insight"/);
+    assert.match(html, /aria-label="调整灵枢面板宽度"/);
+    assert.ok(i18n.includes('"灵枢": "Nexus Insight"'));
+    assert.ok(i18n.includes('"调整灵枢面板宽度": "Resize Nexus Insight panel"'));
+    assert.ok(i18n.includes("'Nexus Insight': '灵枢'"));
+    assert.ok(i18n.includes("'Resize Nexus Insight panel': '调整灵枢面板宽度'"));
     assert.ok(!i18n.includes('报表副驾驶') && !i18n.includes('Report Copilot'));
-    assert.match(read('src/core/cloud.rs'), /你是「报表灵犀」（Report Muse）/);
+    assert.match(read('src/core/cloud.rs'), /你是「灵枢」（Nexus Insight）/);
 });
 
-test('i18n 覆盖报表灵犀工具链与流式/折叠新增文案（中英双向）', () => {
+test('i18n 覆盖灵枢工具链与流式/折叠新增文案（中英双向）', () => {
     for (const s of ['已调用：', '正在调用工具...', '工具调用已达到上限（6 轮），请缩小问题范围后重试。', '报表尚未加载完成，请等待报表加载后再试。', '该图表不支持 exportData 数据导出。',
         '运行中', '已完成', '失败', '参数', '错误', '无参数',
         '结果', '正在执行...', '无返回', '没有可显示的图表数据。', '无数据（空结果）。', '原始响应：',
@@ -1693,8 +1693,8 @@ test('副驾驶面板宽度拖拽：index.html 含左边缘手柄、cloud.css �
     assert.match(css, /\.cloud-ai-resizer[\s\S]*?cursor:\s*col-resize/);
     assert.match(css, /\.cloud-ai-resizer[\s\S]*?touch-action:\s*none/);
     assert.match(css, /#3B82F6/);
-    for (const s of ['调整报表灵犀面板宽度', '拖动调整宽度，双击恢复默认']) assert.ok(i18n.includes(`"${s}":`), `缺少中文→英文词条: ${s}`);
-    for (const s of ['Resize Report Muse panel', 'Drag to resize, double-click to reset']) assert.ok(i18n.includes(`'${s}':`), `缺少英文→中文词条: ${s}`);
+    for (const s of ['调整灵枢面板宽度', '拖动调整宽度，双击恢复默认']) assert.ok(i18n.includes(`"${s}":`), `缺少中文→英文词条: ${s}`);
+    for (const s of ['Resize Nexus Insight panel', 'Drag to resize, double-click to reset']) assert.ok(i18n.includes(`'${s}':`), `缺少英文→中文词条: ${s}`);
 });
 
 test('副驾驶面板宽度：clamp 360~窗口70%、拖动时 resize、松手持久化、双击恢复默认 450、键盘微调', () => {
