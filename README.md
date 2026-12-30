@@ -190,7 +190,7 @@ Nexus 采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 协议。允许按�
 
 ## 支持 Nexus
 
-如果 Nexus 对你的 Power BI 工作有帮助，欢迎通过 [GitHub Sponsors](https://github.com/damonsoul/pbi-extension-nexus?sponsor=1) 支持维护，也可以使用微信或支付宝扫码赞助。作者邮箱：`chenmaowei96@gmail.com`。
+如果 Nexus 对你的 Power BI 工作有帮助，欢迎通过 [爱发电](https://afdian.com/a/pbi-nexus) 支持维护，也可以使用微信或支付宝扫码赞助。作者邮箱：`chenmaowei96@gmail.com`。
 
 | 微信支付 / WeChat Pay | 支付宝 / Alipay |
 | --- | --- |

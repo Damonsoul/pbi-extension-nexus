@@ -33,6 +33,11 @@
   pair('lang.title', 'Switch language', '切换语言');
   pair('footer.made', 'Built with ♥ and Rust', '用 ♥ 和 Rust 构建');
   pair('footer.rights', 'Nexus · Power BI semantic model workbench', 'Nexus · Power BI 语义模型工作台');
+  pair('support.tag', 'Support', '支持');
+  pair('support.title', 'Support Nexus', '支持 Nexus');
+  pair('support.desc', 'If Nexus helps your Power BI work, you can support its maintenance through Afdian.', '如果 Nexus 对你的 Power BI 工作有帮助，欢迎通过爱发电支持项目维护。');
+  pair('support.afdian.label', 'Afdian: ', '爱发电：');
+  pair('support.afdian.link', 'Sponsor Nexus', '赞助 Nexus');
 
   // ---- 首页 hero ----
   pair('hero.title1', 'The all-in-one workbench for', 'Power BI 语义模型的');
