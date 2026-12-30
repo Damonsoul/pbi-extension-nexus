@@ -1224,13 +1224,19 @@ test('副驾驶助手回复用 marked 渲染 Markdown，并转义模型输出中
         parse(src, opts) {
             assert.equal(opts.breaks, true);
             assert.equal(typeof opts.renderer.html, 'function');
-            return String(src)
-                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+            assert.equal(typeof opts.renderer.link, 'function');
+            assert.equal(typeof opts.renderer.image, 'function');
+            let out = String(src)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            out = out.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, url) => opts.renderer.image(url, null, alt));
+            out = out.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => opts.renderer.link(url, null, label));
+            return out.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
         },
     };
     const env = makeCloudEnv({
-        cloudAiChat: async () => ({ content: '**总销售额**为 100\n<script>alert(1)</script>' }),
+        cloudAiChat: async () => ({
+            content: '**总销售额**为 100\n[点我](javascript:alert(1)) [官网](https://example.com/a) ![图](https://x/y.png)\n<script>alert(1)</script>',
+        }),
     }, { marked: fakeMarked });
     env.document.getElementById('cloud-ai-text').value = '总销售额？';
     await env.window.cloudAiSend();
@@ -1238,6 +1244,14 @@ test('副驾驶助手回复用 marked 渲染 Markdown，并转义模型输出中
     assert.match(htmlOut, /cloud-ai-md markdown-content/);
     assert.match(htmlOut, /<strong>总销售额<\/strong>/);
     assert.ok(!/<script>/.test(htmlOut), '模型输出中的原始 HTML 必须被转义');
+    // javascript: 链接不生成 <a>，只保留文字；https 链接带 rel=noopener
+    assert.ok(!/javascript:/i.test(htmlOut), '不得输出 javascript: 链接');
+    assert.ok(!/<a[^>]*>点我<\/a>/.test(htmlOut));
+    assert.match(htmlOut, /点我/);
+    assert.match(htmlOut, /<a href="https:\/\/example\.com\/a" rel="noopener noreferrer">官网<\/a>/);
+    // 不渲染远程图片，只保留替代文字
+    assert.ok(!/<img/i.test(htmlOut), '不应渲染远程图片');
+    assert.match(htmlOut, /图/);
     // 未加载 marked 时退化为转义文本 + 换行
     const env2 = makeCloudEnv({ cloudAiChat: async () => ({ content: '第一行\n第二行' }) });
     env2.document.getElementById('cloud-ai-text').value = 'hi';

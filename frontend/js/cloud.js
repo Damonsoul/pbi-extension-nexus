@@ -971,10 +971,22 @@
                         renderer.html = function (html) {
                             return esc(typeof html === "string" ? html : (html && html.text) || "");
                         };
+                        // 链接只允许 http/https/mailto，其它协议（javascript:、data: 等）只显示文字
+                        renderer.link = function (href, title, text) {
+                            const url = String(href == null ? "" : href).trim();
+                            const label = text == null ? "" : String(text);
+                            if (!/^(https?:|mailto:)/i.test(url)) return label;
+                            const titleAttr = title ? ' title="' + esc(String(title)) + '"' : "";
+                            return '<a href="' + esc(url) + '"' + titleAttr + ' rel="noopener noreferrer">' + label + '</a>';
+                        };
+                        // 不渲染远程图片（避免追踪像素），只显示替代文字
+                        renderer.image = function (href, title, text) {
+                            return esc(text == null ? "" : String(text));
+                        };
                     }
                 } catch (_) { renderer = null; }
-                const html = renderer ? m.parse(src, { renderer: renderer, breaks: true, gfm: true }) : m.parse(src);
-                if (typeof html === "string") return html;
+                const html = renderer ? m.parse(src, { renderer: renderer, breaks: true, gfm: true }) : "";
+                if (typeof html === "string" && html) return html;
             } catch (_) { /* 回退纯文本 */ }
         }
         return esc(src).replace(/\n/g, "<br>");
