@@ -2259,6 +2259,21 @@ async function browse_folder() {
     async function cloudStatus() { return await ti("cloud_status", {}); }
     async function cloudLogout() { return await ti("cloud_logout", {}); }
     async function cloudGetRemembered() { return await ti("cloud_get_remembered", {}); }
+    async function cloudListRemembered() { return await ti("cloud_list_remembered", {}); }
+    async function cloudUseRemembered(args) {
+        const a = args || {};
+        return await ti("cloud_use_remembered", {
+            cloud: a.cloud || "",
+            username: a.username || "",
+        });
+    }
+    async function cloudDeleteRemembered(args) {
+        const a = args || {};
+        return await ti("cloud_delete_remembered", {
+            cloud: a.cloud || "",
+            username: a.username || "",
+        });
+    }
     async function cloudClearRemembered() { return await ti("cloud_clear_remembered", {}); }
     async function cloudListWorkspaces() { return await ti("cloud_list_workspaces", {}); }
     async function cloudListReports(args) {
@@ -2311,7 +2326,8 @@ async function browse_folder() {
         // dax reference
         dax_list_functions, dax_categories,
         // cloud power bi reports
-        cloudLogin, cloudStatus, cloudLogout, cloudGetRemembered, cloudClearRemembered,
+        cloudLogin, cloudStatus, cloudLogout, cloudGetRemembered, cloudListRemembered,
+        cloudUseRemembered, cloudDeleteRemembered, cloudClearRemembered,
         cloudListWorkspaces, cloudListReports, cloudOpenReport, cloudAiChat,
         // pbi
         dotnet_status, scan_ports, connect_pbi, set_current_pbi_name, get_model_tree,

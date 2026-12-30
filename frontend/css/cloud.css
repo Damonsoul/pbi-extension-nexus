@@ -37,6 +37,35 @@
 .cloud-remember .form-check-label { color: var(--nx-text-2, #495057); cursor: pointer; }
 .cloud-remember .form-check-input { cursor: pointer; }
 
+/* 登录页已保存账号列表：云端徽标 + 账号，点击填充，右侧 × 删除 */
+.cloud-saved { margin-bottom: 16px; }
+.cloud-saved.d-none { display: none !important; }
+.cloud-saved-title { font-size: .74rem; font-weight: 600; color: var(--nx-text-muted, #6c757d); margin-bottom: 6px; }
+.cloud-saved-list { display: flex; flex-direction: column; gap: 4px; max-height: 156px; overflow: auto; }
+.cloud-saved-item {
+    display: flex; align-items: center; gap: 4px; border-radius: 8px;
+    border: 1px solid var(--nx-border, #dee2e6); background: var(--nx-surface, #fff);
+}
+.cloud-saved-item:hover, .cloud-saved-item.active { border-color: #3B82F6; background: rgba(59,130,246,.06); }
+.cloud-saved-pick {
+    flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px;
+    padding: 6px 8px; border: 0; border-radius: 8px; background: transparent;
+    color: var(--nx-text, #212529); font-size: .82rem; text-align: left; cursor: pointer;
+}
+.cloud-saved-pick:focus-visible, .cloud-saved-del:focus-visible { outline: 2px solid #3B82F6; outline-offset: 1px; }
+.cloud-saved-badge {
+    flex: 0 0 auto; font-size: .66rem; padding: 1px 7px; border-radius: 999px; font-weight: 600;
+    background: rgba(59,130,246,.14); color: #3B82F6;
+}
+.cloud-saved-badge-global { background: rgba(139,92,246,.14); color: #8B5CF6; }
+.cloud-saved-user { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-saved-del {
+    flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center;
+    width: 28px; height: 28px; margin-right: 4px; padding: 0; border: 0; border-radius: 6px;
+    background: transparent; color: var(--nx-text-muted, #6c757d); font-size: .72rem; cursor: pointer;
+}
+.cloud-saved-del:hover { color: var(--bs-danger, #dc3545); background: var(--nx-hover, #f1f3f5); }
+
 .cloud-browse-bar, .cloud-report-bar {
     flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
     gap: 12px; padding: 8px 14px; min-height: 48px;

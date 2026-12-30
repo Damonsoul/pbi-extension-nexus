@@ -42,8 +42,8 @@ test('index.html 含左侧云端菜单项与独立页面容器', () => {
 
 test('index.html 加载 powerbi 客户端与 cloud.js/cloud.css', () => {
     assert.match(html, /<script src="lib\/js\/powerbi\.min\.js"><\/script>/);
-    assert.match(html, /<script src="js\/cloud\.js\?v=1\.7"><\/script>/);
-    assert.match(html, /<link href="css\/cloud\.css\?v=1\.7" rel="stylesheet">/);
+    assert.match(html, /<script src="js\/cloud\.js\?v=1\.8"><\/script>/);
+    assert.match(html, /<link href="css\/cloud\.css\?v=1\.8" rel="stylesheet">/);
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/lib/js/powerbi.min.js')), 'powerbi.min.js 必须存在');
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/css/cloud.css')), 'cloud.css 必须存在');
 });
@@ -705,7 +705,7 @@ test('i18n 中英词典包含「记住账号、密码和租户 ID」词条', () 
     assert.ok(i18n.includes("'Remember account, password and tenant ID': '记住账号、密码和租户 ID'"));
 });
 
-test('bridge cloudLogin 传递 remember，并暴露 cloud_get_remembered / cloud_clear_remembered', async () => {
+test('bridge cloudLogin 传递 remember，并暴露 cloud_get_remembered / cloud_list_remembered / cloud_use_remembered / cloud_delete_remembered / cloud_clear_remembered', async () => {
     const calls = [];
     const window = {
         dispatchEvent: () => {}, addEventListener: () => {},
@@ -729,8 +729,18 @@ test('bridge cloudLogin 传递 remember，并暴露 cloud_get_remembered / cloud
     assert.equal(calls[1][1].remember, false, '未传 remember 时默认 false');
     await api.cloudGetRemembered();
     assert.equal(calls[2][0], 'cloud_get_remembered');
+    await api.cloudListRemembered();
+    assert.equal(calls[3][0], 'cloud_list_remembered');
+    await api.cloudUseRemembered({ cloud: 'china', username: 'u@example.com' });
+    assert.equal(calls[4][0], 'cloud_use_remembered');
+    assert.equal(calls[4][1].cloud, 'china');
+    assert.equal(calls[4][1].username, 'u@example.com');
+    await api.cloudDeleteRemembered({ cloud: 'global', username: 'g@example.com' });
+    assert.equal(calls[5][0], 'cloud_delete_remembered');
+    assert.equal(calls[5][1].cloud, 'global');
+    assert.equal(calls[5][1].username, 'g@example.com');
     await api.cloudClearRemembered();
-    assert.equal(calls[3][0], 'cloud_clear_remembered');
+    assert.equal(calls[6][0], 'cloud_clear_remembered');
 });
 
 test('进入云端页读取已记住凭据并预填表单、选中云端与勾选，但不自动登录', async () => {
@@ -810,6 +820,131 @@ test('未记住凭据时表单不被覆盖且不勾选「记住」', async () =>
     assert.ok(!env.document.getElementById('cloud-remember').checked);
 });
 
+test('多账号：登录页渲染已保存账号列表（云端徽标 + 账号），预填最近使用账号', async () => {
+    const calls = [];
+    const env = makeCloudEnv({
+        get_config: async () => ({}),
+        cloudListRemembered: async () => {
+            calls.push('list');
+            return {
+                accounts: [
+                    { cloud: 'china', username: 'a@example.com', tenant_id: 'org-a', client_id: 'cid-a', has_password: true, last_used: 200 },
+                    { cloud: 'global', username: 'b@example.com', tenant_id: 'organizations', client_id: 'cid-b', has_password: true, last_used: 100 },
+                ],
+            };
+        },
+        cloudUseRemembered: async (a) => {
+            calls.push(['use', a.cloud, a.username]);
+            return {
+                remembered: true, cloud: 'china', username: 'a@example.com', password: 'pw-a',
+                tenant_id: 'org-a', client_id: 'cid-a', client_secret: 'sec-a', rls_roles: 'RoleA',
+            };
+        },
+        cloudStatus: async () => ({ logged_in: false }),
+        save_config: async () => {},
+    });
+    env.document.getElementById('cloud-advanced').classList.add('d-none');
+    await env.window.cloudInitPage();
+    assert.deepEqual(calls, ['list', ['use', 'china', 'a@example.com']], '预填最近使用（列表第一条）账号');
+    assert.equal(env.document.getElementById('cloud-saved-wrap').classList.contains('d-none'), false);
+    const listHtml = env.document.getElementById('cloud-saved-list').innerHTML;
+    assert.match(listHtml, /cloud-saved-badge cloud-saved-badge-china">世纪互联</);
+    assert.match(listHtml, /cloud-saved-badge cloud-saved-badge-global">国际版</);
+    assert.match(listHtml, /cloud-saved-user">a@example\.com</);
+    assert.match(listHtml, /cloud-saved-user">b@example\.com</);
+    assert.match(listHtml, /onclick="cloudPickRemembered\(this\)"/);
+    assert.match(listHtml, /onclick="cloudDeleteRemembered\(this\)"/);
+    assert.match(listHtml, /aria-label="删除已保存账号 b@example\.com"/);
+    // 最近使用的账号已填充并高亮
+    assert.equal(env.document.getElementById('cloud-username').value, 'a@example.com');
+    assert.equal(env.document.getElementById('cloud-password').value, 'pw-a');
+    assert.equal(env.document.getElementById('cloud-tenant').value, 'org-a');
+    assert.equal(env.document.getElementById('cloud-client-id').value, 'cid-a');
+    assert.equal(env.document.getElementById('cloud-client-secret').value, 'sec-a');
+    assert.equal(env.document.getElementById('cloud-rls-roles').value, 'RoleA');
+    assert.equal(env.document.getElementById('cloud-remember').checked, true);
+    assert.equal(env.window.NexusCloud.state.cloud, 'china');
+    assert.match(listHtml, /cloud-saved-item active" role="listitem"><button[^>]*data-cloud="china" data-username="a@example\.com"/);
+});
+
+test('多账号：点击已保存账号填充全部字段并切 tab；点 × 删除单条并更新列表', async () => {
+    const calls = [];
+    const accounts = [
+        { cloud: 'china', username: 'a@example.com', tenant_id: 'org-a', client_id: 'cid-a', has_password: true, last_used: 200 },
+        { cloud: 'global', username: 'b@example.com', tenant_id: 'organizations', client_id: 'cid-b', has_password: true, last_used: 100 },
+    ];
+    const env = makeCloudEnv({
+        get_config: async () => ({}),
+        cloudListRemembered: async () => ({ accounts: accounts.slice() }),
+        cloudUseRemembered: async (a) => {
+            calls.push(['use', a.cloud, a.username]);
+            return {
+                remembered: true, cloud: 'global', username: 'b@example.com', password: 'pw-b',
+                tenant_id: 'organizations', client_id: 'cid-b', client_secret: '', rls_roles: '',
+            };
+        },
+        cloudDeleteRemembered: async (a) => {
+            calls.push(['delete', a.cloud, a.username]);
+            const left = accounts.filter((x) => !(x.cloud === a.cloud && x.username === a.username));
+            return { deleted: true, accounts: left };
+        },
+        cloudStatus: async () => ({ logged_in: false }),
+        save_config: async () => {},
+    });
+    await env.window.cloudInitPage();
+    const pickBtn = { getAttribute: (k) => ({ 'data-cloud': 'global', 'data-username': 'b@example.com' })[k] || null };
+    await env.window.cloudPickRemembered(pickBtn);
+    assert.deepEqual(calls, [['use', 'china', 'a@example.com'], ['use', 'global', 'b@example.com']]);
+    assert.equal(env.window.NexusCloud.state.cloud, 'global');
+    assert.equal(env.document.getElementById('cloud-tab-global').classList.contains('active'), true);
+    assert.equal(env.document.getElementById('cloud-tab-china').classList.contains('active'), false);
+    assert.equal(env.document.getElementById('cloud-username').value, 'b@example.com');
+    assert.equal(env.document.getElementById('cloud-password').value, 'pw-b');
+    assert.equal(env.document.getElementById('cloud-tenant').value, 'organizations');
+    assert.equal(env.document.getElementById('cloud-client-id').value, 'cid-b');
+    // 删除当前表单账号 → 列表移除 + 取消勾选 + 清空密码
+    const delBtn = { getAttribute: (k) => ({ 'data-cloud': 'global', 'data-username': 'b@example.com' })[k] || null };
+    await env.window.cloudDeleteRemembered(delBtn);
+    assert.deepEqual(calls[2], ['delete', 'global', 'b@example.com']);
+    assert.equal(env.document.getElementById('cloud-remember').checked, false);
+    assert.equal(env.document.getElementById('cloud-password').value, '');
+    assert.equal(env.window.NexusCloud.state.remembered.length, 1);
+    const listHtml = env.document.getElementById('cloud-saved-list').innerHTML;
+    assert.match(listHtml, /a@example\.com/);
+    assert.ok(!listHtml.includes('b@example.com'));
+});
+
+test('多账号：空列表隐藏；账号名转义防注入；index.html 含已保存账号容器与 i18n 词条', async () => {
+    assert.match(html, /id="cloud-saved-wrap" class="cloud-saved d-none"/);
+    assert.match(html, /id="cloud-saved-list" class="cloud-saved-list" role="list"/);
+    assert.match(html, /data-i18n="Saved accounts">Saved accounts</);
+    for (const s of ['已保存的账号', '点击填充该账号', '删除已保存账号']) assert.ok(i18n.includes(`"${s}":`), `缺少中文→英文词条: ${s}`);
+    for (const s of ['Saved accounts', 'Click to fill this account', 'Remove saved account']) assert.ok(i18n.includes(`'${s}':`), `缺少英文→中文词条: ${s}`);
+    const css = read('frontend/css/cloud.css');
+    assert.match(css, /\.cloud-saved-item/);
+    assert.match(css, /\.cloud-saved-del:hover/);
+    assert.match(css, /#3B82F6/);
+    const env = makeCloudEnv({
+        get_config: async () => ({}),
+        cloudListRemembered: async () => ({ accounts: [{ cloud: 'china', username: '<img src=x onerror=1>', last_used: 1 }] }),
+        cloudUseRemembered: async () => ({ remembered: false }),
+        cloudStatus: async () => ({ logged_in: false }),
+        save_config: async () => {},
+    });
+    await env.window.cloudInitPage();
+    const listHtml = env.document.getElementById('cloud-saved-list').innerHTML;
+    assert.ok(!/<img/i.test(listHtml), '账号名必须转义');
+    assert.match(listHtml, /&lt;img src=x onerror=1&gt;/);
+    const env2 = makeCloudEnv({
+        get_config: async () => ({}),
+        cloudListRemembered: async () => ({ accounts: [] }),
+        cloudStatus: async () => ({ logged_in: false }),
+        save_config: async () => {},
+    });
+    await env2.window.cloudInitPage();
+    assert.equal(env2.document.getElementById('cloud-saved-wrap').classList.contains('d-none'), true);
+});
+
 test('登录时把 remember 传给 cloud_login，并在登录前保存 RLS 角色', async () => {
     const calls = [];
     const env = makeCloudEnv({
@@ -842,38 +977,49 @@ test('登录时把 remember 传给 cloud_login，并在登录前保存 RLS 角�
     assert.equal(logins[1][1].remember, false);
 });
 
-test('取消勾选「记住」立即清除已记住凭据；退出登录也清除并取消勾选', async () => {
+test('取消勾选「记住」仅删除当前账号；退出登录保留已保存账号', async () => {
     const calls = [];
     const env = makeCloudEnv({
-        cloudClearRemembered: async () => { calls.push('clear'); return { remembered: false }; },
-        cloudLogout: async () => { calls.push('logout'); return { logged_in: false }; },
+        cloudDeleteRemembered: async (a) => { calls.push(['delete', a.cloud, a.username]); return { deleted: true, accounts: [] }; },
+        cloudClearRemembered: async () => { calls.push(['clear']); return { remembered: false }; },
+        cloudLogout: async () => { calls.push(['logout']); return { logged_in: false }; },
         save_config: async () => {},
     });
-    // 取消勾选 → 清除
+    env.window.NexusCloud.state.cloud = 'china';
+    env.document.getElementById('cloud-username').value = 'user@example.com';
+    // 取消勾选 → 只删除当前账号
     env.document.getElementById('cloud-remember').checked = false;
     await env.window.cloudOnRememberChange();
-    assert.deepEqual(calls, ['clear']);
+    assert.deepEqual(calls, [['delete', 'china', 'user@example.com']]);
     // 勾选 → 不立即写盘（等登录成功）
     env.document.getElementById('cloud-remember').checked = true;
     await env.window.cloudOnRememberChange();
-    assert.deepEqual(calls, ['clear']);
-    // 退出登录 → cloudLogout + 清除 + 取消勾选
+    assert.deepEqual(calls, [['delete', 'china', 'user@example.com']]);
+    // 退出登录 → 只调 cloudLogout，不清空已保存账号
     await env.window.cloudDoLogout();
-    assert.deepEqual(calls, ['clear', 'logout', 'clear']);
-    assert.equal(env.document.getElementById('cloud-remember').checked, false);
+    assert.deepEqual(calls, [['delete', 'china', 'user@example.com'], ['logout']]);
 });
 
-test('Rust 后端：cloud_login 支持 remember，提供 cloud_get_remembered / cloud_clear_remembered 并经 DPAPI 加密', () => {
+test('Rust 后端：多账号记住凭据（upsert/列表/使用/删除/清空）经 DPAPI 加密并注册命令', () => {
     const cmds = read('src/commands.rs');
     const rs = read('src/core/cloud.rs');
     const lib = read('src/lib.rs');
     const bridge = read('frontend/bridge.js');
     assert.match(cmds, /pub async fn cloud_login\([\s\S]*?remember: Option<bool>/);
-    assert.match(cmds, /cloudmod::save_remembered\(&rec\)/);
-    assert.match(cmds, /cloudmod::clear_remembered\(\)/);
+    assert.match(cmds, /cloudmod::upsert_remembered\(&rec\)/);
+    assert.match(cmds, /cloudmod::delete_remembered\(&ep\.cloud, username\.trim\(\)\)/);
     assert.match(cmds, /pub fn cloud_get_remembered\(\)/);
+    assert.match(cmds, /pub fn cloud_list_remembered\(\)/);
+    assert.match(cmds, /pub fn cloud_use_remembered\(cloud: String, username: String\)/);
+    assert.match(cmds, /pub fn cloud_delete_remembered\(cloud: String, username: String\)/);
     assert.match(cmds, /pub fn cloud_clear_remembered\(\)/);
+    assert.match(cmds, /cloudmod::remembered_list_response/);
+    assert.match(cmds, /cloudmod::find_remembered\(&cloud, &username\)/);
+    assert.match(cmds, /cloudmod::remembered_meta_list\(&list\)/);
     assert.match(lib, /commands::cloud_get_remembered/);
+    assert.match(lib, /commands::cloud_list_remembered/);
+    assert.match(lib, /commands::cloud_use_remembered/);
+    assert.match(lib, /commands::cloud_delete_remembered/);
     assert.match(lib, /commands::cloud_clear_remembered/);
     assert.match(rs, /CryptProtectData/);
     assert.match(rs, /CryptUnprotectData/);
@@ -881,8 +1027,24 @@ test('Rust 后端：cloud_login 支持 remember，提供 cloud_get_remembered / 
     assert.match(rs, /cloud_remembered\.bin/);
     assert.match(rs, /fn encode_remembered/);
     assert.match(rs, /fn decode_remembered/);
+    assert.match(rs, /MAX_REMEMBERED_ACCOUNTS: usize = 20/);
+    assert.match(rs, /pub fn upsert_remembered_at/);
+    assert.match(rs, /pub fn delete_remembered_at/);
+    assert.match(rs, /pub fn find_remembered_at/);
+    assert.match(rs, /pub fn remembered_meta\(/);
+    assert.match(rs, /"has_password"/);
+    // 列表元数据不得包含明文密码 / client_secret 字段
+    const metaFn = rs.slice(rs.indexOf('pub fn remembered_meta('), rs.indexOf('pub fn remembered_meta_list'));
+    assert.ok(!metaFn.includes('"password":'), '元数据不得回传密码');
+    assert.ok(!metaFn.includes('"client_secret":'), '元数据不得回传 client_secret');
     assert.match(bridge, /cloudGetRemembered/);
+    assert.match(bridge, /cloudListRemembered/);
+    assert.match(bridge, /cloudUseRemembered/);
+    assert.match(bridge, /cloudDeleteRemembered/);
     assert.match(bridge, /cloudClearRemembered/);
+    assert.match(bridge, /"cloud_list_remembered"/);
+    assert.match(bridge, /"cloud_use_remembered"/);
+    assert.match(bridge, /"cloud_delete_remembered"/);
     assert.match(read('Cargo.toml'), /Win32_Security_Cryptography/);
 });
 

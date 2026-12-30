@@ -1571,7 +1571,8 @@ pub async fn cloud_login(
     cfg.insert("cloud_last_tenant".into(), json!(tenant));
     cfg.insert("cloud_last_client_id".into(), json!(client_id.trim()));
     let _ = cfgmod::save_config(&cfg);
-    // 「记住账号、密码和租户 ID」：勾选时用 DPAPI 加密落盘；未勾选则清除此前记住的凭据。
+    // 「记住账号、密码和租户 ID」：勾选时用 DPAPI 加密落盘（多账号 upsert，刷新最近使用）；
+    // 未勾选时只删除当前账号的已保存记录，不影响其它已保存账号。
     if remember.unwrap_or(false) {
         let rec = cloudmod::RememberedLogin {
             cloud: ep.cloud.to_string(),
@@ -1581,25 +1582,53 @@ pub async fn cloud_login(
             client_id: client_id.trim().to_string(),
             client_secret: client_secret.trim().to_string(),
             rls_roles: cfgmod::get_str(&cfg, "cloud_rls_roles").trim().to_string(),
+            last_used: cloudmod::now_unix(),
         };
-        if let Err(e) = cloudmod::save_remembered(&rec) {
+        if let Err(e) = cloudmod::upsert_remembered(&rec) {
             log::warn!("保存记住的登录信息失败: {e}");
         }
-    } else if let Err(e) = cloudmod::clear_remembered() {
-        log::warn!("清除记住的登录信息失败: {e}");
+    } else if let Err(e) = cloudmod::delete_remembered(&ep.cloud, username.trim()) {
+        log::warn!("删除当前账号的记住信息失败: {e}");
     }
     Ok(result)
 }
 
-/// 读取已记住的云端登录凭据（仅返回给前端预填表单；未记住或解密失败返回 remembered=false）。
+/// 列出已保存的账号元数据（cloud / username / tenant_id / client_id / has_password / last_used），
+/// 按最近使用降序，绝不回传密码或 client_secret。
 #[tauri::command]
-pub fn cloud_get_remembered() -> Result<Value, String> {
-    Ok(cloudmod::remembered_response(
-        cloudmod::load_remembered().as_ref(),
+pub fn cloud_list_remembered() -> Result<Value, String> {
+    Ok(cloudmod::remembered_list_response(
+        &cloudmod::load_remembered_list(),
     ))
 }
 
-/// 清除已记住的云端登录凭据（取消勾选「记住」或退出登录时调用）。
+/// 读取指定已保存账号的完整凭据用于填充登录表单；不存在时返回 remembered=false。
+#[tauri::command]
+pub fn cloud_use_remembered(cloud: String, username: String) -> Result<Value, String> {
+    Ok(cloudmod::remembered_response(
+        cloudmod::find_remembered(&cloud, &username).as_ref(),
+    ))
+}
+
+/// 删除单个已保存账号，返回剩余账号的元数据列表。
+#[tauri::command]
+pub fn cloud_delete_remembered(cloud: String, username: String) -> Result<Value, String> {
+    let list = cloudmod::delete_remembered(&cloud, &username)?;
+    Ok(json!({
+        "deleted": true,
+        "accounts": cloudmod::remembered_meta_list(&list),
+    }))
+}
+
+/// 读取最近使用的已记住云端凭据（仅返回给前端预填表单；未记住或解密失败返回 remembered=false）。
+#[tauri::command]
+pub fn cloud_get_remembered() -> Result<Value, String> {
+    Ok(cloudmod::remembered_response(
+        cloudmod::most_recent_remembered().as_ref(),
+    ))
+}
+
+/// 清除全部已记住的云端登录凭据。
 #[tauri::command]
 pub fn cloud_clear_remembered() -> Result<Value, String> {
     cloudmod::clear_remembered()?;

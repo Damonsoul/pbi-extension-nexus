@@ -61,7 +61,7 @@
     <link href="css/theme-dark-chat.css?v=1.0" rel="stylesheet">
     <!-- 使用帮助页独立样式（自带深色适配与响应式） -->
     <link href="css/help.css?v=1.2" rel="stylesheet">
-    <link href="css/cloud.css?v=1.7" rel="stylesheet">
+    <link href="css/cloud.css?v=1.8" rel="stylesheet">
     <!-- Rust 视觉令牌层（最后加载，同特异性下获胜） -->
     <link href="nexus-rust-theme.css?v=2.0" rel="stylesheet">
     <link href="css/settings-outline.css?v=1.0" rel="stylesheet">
@@ -1336,6 +1336,10 @@
                         <div class="cloud-tabs" role="tablist">
                             <button type="button" class="cloud-tab active" id="cloud-tab-china" data-cloud="china" onclick="cloudSelectCloud('china')" data-i18n="21Vianet (China)">21Vianet (China)</button>
                             <button type="button" class="cloud-tab" id="cloud-tab-global" data-cloud="global" onclick="cloudSelectCloud('global')" data-i18n="Global">Global</button>
+                        </div>
+                        <div id="cloud-saved-wrap" class="cloud-saved d-none">
+                            <div class="cloud-saved-title" data-i18n="Saved accounts">Saved accounts</div>
+                            <div id="cloud-saved-list" class="cloud-saved-list" role="list"></div>
                         </div>
                         <div class="cloud-form">
                             <label class="form-label small fw-semibold" for="cloud-username" data-i18n="Account (Email)">Account (Email)</label>
@@ -3222,7 +3226,7 @@
     <!-- Help page interactions (search filter / anchor navigation / accordion) -->
     <script src="js/help.js?v=1.0"></script>
     <script src="js/core.js?v=6.6"></script>
-    <script src="js/cloud.js?v=1.7"></script>
+    <script src="js/cloud.js?v=1.8"></script>
     <script src="js/model_tree.js?v=1.0"></script>
     <script src="js/dax_functions.js"></script>
     <script src="js/dax_highlight.js"></script>

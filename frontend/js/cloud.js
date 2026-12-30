@@ -43,6 +43,7 @@
         aiPanelWidth: AI_PANEL_WIDTH,
         profiles: [],
         profileId: "",
+        remembered: [],
         aiStreamId: "",
     };
 
@@ -199,6 +200,8 @@
         setVal("cloud-password", rem.password || "");
         setVal("cloud-tenant", rem.tenant_id || "organizations");
         if (rem.client_id) setVal("cloud-client-id", rem.client_id);
+        else if (rem.cloud === "global") setVal("cloud-client-id", GLOBAL_CLIENT_ID);
+        else setVal("cloud-client-id", "");
         setVal("cloud-client-secret", rem.client_secret || "");
         setVal("cloud-rls-roles", rem.rls_roles || "");
         const cb = $("cloud-remember");
@@ -211,13 +214,98 @@
         return true;
     }
 
-    // 取消勾选立即删除已记住的凭据；勾选本身要等登录成功后由后端写入
+    // ---- 已保存的账号（多账号）：元数据列表、点击填充、单条删除 ----
+    function cloudRememberedCloudLabel(cloud) {
+        return cloud === "china" ? cloudTr("世纪互联", "21Vianet (China)") : cloudTr("国际版", "Global");
+    }
+    function cloudRememberedKey(cloud, username) {
+        return String(cloud || "").trim().toLowerCase() + "|" + String(username || "").trim().toLowerCase();
+    }
+    function cloudRenderRemembered() {
+        const wrap = $("cloud-saved-wrap");
+        const list = $("cloud-saved-list");
+        const items = Array.isArray(state.remembered) ? state.remembered : [];
+        if (wrap) wrap.classList.toggle("d-none", !items.length);
+        if (!list) return;
+        const curUser = ($("cloud-username") && $("cloud-username").value.trim()) || "";
+        const curKey = cloudRememberedKey(state.cloud, curUser);
+        list.innerHTML = items.map(function (a) {
+            const cloud = String((a && a.cloud) || "global");
+            const username = String((a && a.username) || "");
+            const active = cloudRememberedKey(cloud, username) === curKey ? " active" : "";
+            const delLabel = cloudTr("删除已保存账号", "Remove saved account");
+            return '<div class="cloud-saved-item' + active + '" role="listitem">' +
+                '<button type="button" class="cloud-saved-pick" data-cloud="' + esc(cloud) + '" data-username="' + esc(username) + '" onclick="cloudPickRemembered(this)" title="' + esc(cloudTr("点击填充该账号", "Click to fill this account")) + '">' +
+                '<span class="cloud-saved-badge cloud-saved-badge-' + esc(cloud) + '">' + esc(cloudRememberedCloudLabel(cloud)) + '</span>' +
+                '<span class="cloud-saved-user">' + esc(username) + '</span>' +
+                '</button>' +
+                '<button type="button" class="cloud-saved-del" data-cloud="' + esc(cloud) + '" data-username="' + esc(username) + '" onclick="cloudDeleteRemembered(this)" title="' + esc(delLabel) + '" aria-label="' + esc(delLabel + " " + username) + '"><i class="bi bi-x-lg" aria-hidden="true"></i></button>' +
+                '</div>';
+        }).join("");
+    }
+    async function cloudLoadRemembered() {
+        try {
+            if (typeof api().cloudListRemembered === "function") {
+                const res = await api().cloudListRemembered();
+                state.remembered = (res && Array.isArray(res.accounts)) ? res.accounts : [];
+            } else {
+                state.remembered = [];
+            }
+        } catch (_) { state.remembered = []; }
+        cloudRenderRemembered();
+        return state.remembered;
+    }
+    // 点击已保存账号：读取完整凭据填充全部字段并切到对应云端 tab
+    async function cloudPickRemembered(btn) {
+        const cloud = (btn && btn.getAttribute("data-cloud")) || "";
+        const username = (btn && btn.getAttribute("data-username")) || "";
+        if (!cloud || !username) return;
+        try {
+            if (typeof api().cloudUseRemembered === "function") {
+                const rem = await api().cloudUseRemembered({ cloud: cloud, username: username });
+                if (rem && rem.remembered) {
+                    cloudApplyRemembered(rem);
+                    cloudRenderRemembered();
+                }
+            }
+        } catch (_) {}
+    }
+    // 点击 ×：删除单个已保存账号；若正是当前表单账号，同时取消勾选并清空密码
+    async function cloudDeleteRemembered(btn) {
+        const cloud = (btn && btn.getAttribute("data-cloud")) || "";
+        const username = (btn && btn.getAttribute("data-username")) || "";
+        if (!cloud || !username) return;
+        try {
+            if (typeof api().cloudDeleteRemembered === "function") {
+                const res = await api().cloudDeleteRemembered({ cloud: cloud, username: username });
+                if (res && Array.isArray(res.accounts)) state.remembered = res.accounts;
+                else await cloudLoadRemembered();
+            }
+        } catch (_) {}
+        const curUser = ($("cloud-username") && $("cloud-username").value.trim()) || "";
+        if (cloudRememberedKey(cloud, username) === cloudRememberedKey(state.cloud, curUser)) {
+            const cb = $("cloud-remember");
+            if (cb) cb.checked = false;
+            const pw = $("cloud-password");
+            if (pw) pw.value = "";
+        }
+        cloudRenderRemembered();
+    }
+
+    // 取消勾选立即删除当前账号的已保存记录（不影响其它账号）；勾选本身要等登录成功后由后端写入
     async function cloudOnRememberChange() {
         const cb = $("cloud-remember");
-        if (cb && cb.checked) return;
+        if (!cb || cb.checked) return;
+        const username = ($("cloud-username") && $("cloud-username").value.trim()) || "";
+        if (!username) return;
         try {
-            if (typeof api().cloudClearRemembered === "function") await api().cloudClearRemembered();
+            if (typeof api().cloudDeleteRemembered === "function") {
+                const res = await api().cloudDeleteRemembered({ cloud: state.cloud, username: username });
+                if (res && Array.isArray(res.accounts)) state.remembered = res.accounts;
+                else await cloudLoadRemembered();
+            }
         } catch (_) {}
+        cloudRenderRemembered();
     }
 
     async function cloudInitPage() {
@@ -242,7 +330,13 @@
             }
         } catch (_) {}
         try {
-            if (typeof api().cloudGetRemembered === "function") {
+            const accounts = await cloudLoadRemembered();
+            if (accounts.length && typeof api().cloudUseRemembered === "function") {
+                // 预填最近使用的账号（列表已按 last_used 降序）
+                const rem = await api().cloudUseRemembered({ cloud: accounts[0].cloud, username: accounts[0].username });
+                cloudApplyRemembered(rem);
+                cloudRenderRemembered();
+            } else if (typeof api().cloudGetRemembered === "function") {
                 const rem = await api().cloudGetRemembered();
                 cloudApplyRemembered(rem);
             }
@@ -302,6 +396,8 @@
             if (pw) pw.value = "";
             const sec = $("cloud-client-secret");
             if (sec) sec.value = "";
+            // 勾选「记住」时后端已 upsert 当前账号；刷新已保存账号列表
+            await cloudLoadRemembered();
             showView("browse");
             await cloudLoadWorkspaces();
         } catch (e) {
@@ -315,18 +411,14 @@
         cloudStopTimers();
         cloudResetEmbed();
         try { await api().cloudLogout(); } catch (_) {}
-        // 退出登录同时清除已记住的凭据，避免下次进入自动带出
-        try {
-            if (typeof api().cloudClearRemembered === "function") await api().cloudClearRemembered();
-        } catch (_) {}
-        const cb = $("cloud-remember");
-        if (cb) cb.checked = false;
+        // 退出登录不再清空已保存账号；删除需取消勾选当前账号或点击 ×
         state.loggedIn = false;
         state.currentReport = null;
         state.currentReportArgs = null;
         state.reportLoaded = false;
         state.chat = [];
         showView("login");
+        await cloudLoadRemembered();
     }
 
     // ---- 工作区 / 报表 ----
@@ -2129,6 +2221,8 @@
     window.cloudClearChat = cloudClearChat;
     window.cloudAiKeyDown = cloudAiKeyDown;
     window.cloudAiAutoGrow = cloudAiAutoGrow;
+    window.cloudPickRemembered = cloudPickRemembered;
+    window.cloudDeleteRemembered = cloudDeleteRemembered;
     window.cloudAiSend = cloudAiSend;
     window.cloudExecuteTool = cloudExecuteTool;
     cloudBindAiStreamEvents();

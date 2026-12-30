@@ -84,7 +84,7 @@ impl CloudSession {
     }
 }
 
-/// 「记住账号、密码和租户 ID」落盘的登录凭据。
+/// 「记住账号、密码和租户 ID」落盘的登录凭据（多账号，同一加密文件内存为数组）。
 /// 明文只在内存与前端表单中出现；磁盘上仅保存经 Windows DPAPI 加密
 /// （绑定当前 Windows 用户 + 本机 + 应用专属熵）的密文，不落明文。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, Default)]
@@ -103,6 +103,29 @@ pub struct RememberedLogin {
     pub client_secret: String,
     #[serde(default)]
     pub rls_roles: String,
+    /// 最近一次保存/登录使用的时间戳（Unix 秒），用于按最近使用排序与超限淘汰。
+    #[serde(default)]
+    pub last_used: i64,
+}
+
+/// 最多保存的账号条数；超出时淘汰最久未使用的账号。
+pub const MAX_REMEMBERED_ACCOUNTS: usize = 20;
+
+/// 当前 Unix 时间戳（秒）。
+pub fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// 账号去重键：cloud + 小写 username。
+fn remembered_key(cloud: &str, username: &str) -> (String, String) {
+    (cloud.trim().to_lowercase(), username.trim().to_lowercase())
+}
+
+fn same_account(a: &RememberedLogin, cloud: &str, username: &str) -> bool {
+    remembered_key(&a.cloud, &a.username) == remembered_key(cloud, username)
 }
 
 /// 记住凭据的落盘路径：%APPDATA%\Nexus\cloud_remembered.bin
@@ -122,30 +145,65 @@ pub fn remembered_response(rec: Option<&RememberedLogin>) -> Value {
             "client_id": r.client_id,
             "client_secret": r.client_secret,
             "rls_roles": r.rls_roles,
+            "last_used": r.last_used,
         }),
         None => json!({"remembered": false}),
     }
 }
 
+/// 列表元数据（绝不包含密码 / client_secret）。
+pub fn remembered_meta(r: &RememberedLogin) -> Value {
+    json!({
+        "cloud": r.cloud,
+        "username": r.username,
+        "tenant_id": r.tenant_id,
+        "client_id": r.client_id,
+        "has_password": !r.password.trim().is_empty(),
+        "last_used": r.last_used,
+    })
+}
+
+/// 按最近使用时间降序输出元数据列表。
+pub fn remembered_meta_list(list: &[RememberedLogin]) -> Vec<Value> {
+    let mut sorted: Vec<&RememberedLogin> = list.iter().collect();
+    sorted.sort_by(|a, b| b.last_used.cmp(&a.last_used));
+    sorted.into_iter().map(remembered_meta).collect()
+}
+
+/// 列表接口返回值：只返回元数据，不回传密码。
+pub fn remembered_list_response(list: &[RememberedLogin]) -> Value {
+    json!({"accounts": remembered_meta_list(list)})
+}
+
 /// 序列化并加密为 base64 文本（便于以纯文本文件原子写入）。
-fn encode_remembered(rec: &RememberedLogin) -> Result<String, String> {
-    let plain = serde_json::to_vec(rec).map_err(|e| format!("序列化记住的登录信息失败: {e}"))?;
+fn encode_remembered(list: &[RememberedLogin]) -> Result<String, String> {
+    let plain = serde_json::to_vec(list).map_err(|e| format!("序列化记住的登录信息失败: {e}"))?;
     let cipher = dpapi::protect(&plain)?;
     Ok(B64.encode(cipher))
 }
 
-/// 解密 base64 文本并还原为凭据结构；任何损坏都按「没有记住」处理。
-fn decode_remembered(text: &str) -> Result<RememberedLogin, String> {
+/// 解密 base64 文本并还原为凭据数组；兼容旧版单对象格式（转为单元素数组）。
+/// 任何损坏都按「没有记住」处理。
+fn decode_remembered(text: &str) -> Result<Vec<RememberedLogin>, String> {
     let cipher = B64
         .decode(text.trim())
         .map_err(|_| "记住的登录信息已损坏".to_string())?;
     let plain = dpapi::unprotect(&cipher)?;
-    serde_json::from_slice(&plain).map_err(|_| "记住的登录信息格式无效".to_string())
+    let v: Value =
+        serde_json::from_slice(&plain).map_err(|_| "记住的登录信息格式无效".to_string())?;
+    if v.is_array() {
+        serde_json::from_value::<Vec<RememberedLogin>>(v)
+            .map_err(|_| "记住的登录信息格式无效".to_string())
+    } else {
+        let one: RememberedLogin =
+            serde_json::from_value(v).map_err(|_| "记住的登录信息格式无效".to_string())?;
+        Ok(vec![one])
+    }
 }
 
 /// 原子写入：先写临时文件再改名，避免半截文件导致读取失败。
-pub fn save_remembered_at(path: &Path, rec: &RememberedLogin) -> Result<(), String> {
-    let encoded = encode_remembered(rec)?;
+fn write_remembered_at(path: &Path, list: &[RememberedLogin]) -> Result<(), String> {
+    let encoded = encode_remembered(list)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
     }
@@ -161,21 +219,95 @@ pub fn save_remembered_at(path: &Path, rec: &RememberedLogin) -> Result<(), Stri
     })
 }
 
-pub fn save_remembered(rec: &RememberedLogin) -> Result<(), String> {
-    save_remembered_at(&remembered_file(), rec)
+/// 读取并解密全部账号；文件缺失、损坏或属于其它用户/机器时一律返回空列表，不报错。
+pub fn load_remembered_list_at(path: &Path) -> Vec<RememberedLogin> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(_) => return Vec::new(),
+    };
+    decode_remembered(&text).unwrap_or_default()
 }
 
-/// 读取并解密；文件缺失、损坏或属于其它用户/机器时一律返回 None，不报错。
-pub fn load_remembered_at(path: &Path) -> Option<RememberedLogin> {
-    let text = std::fs::read_to_string(path).ok()?;
-    decode_remembered(&text).ok()
+pub fn load_remembered_list() -> Vec<RememberedLogin> {
+    load_remembered_list_at(&remembered_file())
 }
 
-pub fn load_remembered() -> Option<RememberedLogin> {
-    load_remembered_at(&remembered_file())
+/// 新增或更新账号：按 cloud + 小写 username 去重；已有条目更新字段并刷新 last_used，
+/// 新增后超过上限时淘汰最久未使用的账号。返回按最近使用降序的完整列表。
+pub fn upsert_remembered_at(
+    path: &Path,
+    rec: &RememberedLogin,
+    now: i64,
+) -> Result<Vec<RememberedLogin>, String> {
+    let mut list = load_remembered_list_at(path);
+    let mut entry = rec.clone();
+    entry.last_used = now;
+    if let Some(pos) = list
+        .iter()
+        .position(|a| same_account(a, &entry.cloud, &entry.username))
+    {
+        list[pos] = entry;
+    } else {
+        list.push(entry);
+    }
+    list.sort_by(|a, b| b.last_used.cmp(&a.last_used));
+    list.truncate(MAX_REMEMBERED_ACCOUNTS);
+    write_remembered_at(path, &list)?;
+    Ok(list)
 }
 
-/// 删除已记住的凭据；文件本来就不存在视为成功。
+pub fn upsert_remembered(rec: &RememberedLogin) -> Result<Vec<RememberedLogin>, String> {
+    upsert_remembered_at(&remembered_file(), rec, rec.last_used)
+}
+
+/// 删除单个账号；返回删除后的列表（按最近使用降序）。
+pub fn delete_remembered_at(
+    path: &Path,
+    cloud: &str,
+    username: &str,
+) -> Result<Vec<RememberedLogin>, String> {
+    let mut list = load_remembered_list_at(path);
+    let before = list.len();
+    list.retain(|a| !same_account(a, cloud, username));
+    if list.len() == before {
+        return Ok(list);
+    }
+    if list.is_empty() {
+        clear_remembered_at(path)?;
+    } else {
+        list.sort_by(|a, b| b.last_used.cmp(&a.last_used));
+        write_remembered_at(path, &list)?;
+    }
+    Ok(list)
+}
+
+pub fn delete_remembered(cloud: &str, username: &str) -> Result<Vec<RememberedLogin>, String> {
+    delete_remembered_at(&remembered_file(), cloud, username)
+}
+
+/// 读取指定账号的完整凭据（用户名大小写不敏感）。
+pub fn find_remembered_at(path: &Path, cloud: &str, username: &str) -> Option<RememberedLogin> {
+    load_remembered_list_at(path)
+        .into_iter()
+        .find(|a| same_account(a, cloud, username))
+}
+
+pub fn find_remembered(cloud: &str, username: &str) -> Option<RememberedLogin> {
+    find_remembered_at(&remembered_file(), cloud, username)
+}
+
+/// 最近使用的账号（last_used 最大者）。
+pub fn most_recent_remembered_at(path: &Path) -> Option<RememberedLogin> {
+    load_remembered_list_at(path)
+        .into_iter()
+        .max_by_key(|a| a.last_used)
+}
+
+pub fn most_recent_remembered() -> Option<RememberedLogin> {
+    most_recent_remembered_at(&remembered_file())
+}
+
+/// 删除已记住的全部凭据；文件本来就不存在视为成功。
 pub fn clear_remembered_at(path: &Path) -> Result<(), String> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
@@ -1667,6 +1799,7 @@ mod tests {
             client_id: "cid".into(),
             client_secret: "sec".into(),
             rls_roles: "SalesRep, Manager".into(),
+            last_used: 1_700_000_000,
         };
         let v = remembered_response(Some(&rec));
         assert_eq!(v["remembered"], true);
@@ -1677,16 +1810,34 @@ mod tests {
         assert_eq!(v["client_id"], "cid");
         assert_eq!(v["client_secret"], "sec");
         assert_eq!(v["rls_roles"], "SalesRep, Manager");
+        assert_eq!(v["last_used"], 1_700_000_000);
         assert_eq!(remembered_response(None), json!({"remembered": false}));
+        // 列表元数据：只含元信息，不含密码 / client_secret
+        let meta = remembered_meta(&rec);
+        assert_eq!(meta["cloud"], "china");
+        assert_eq!(meta["username"], "user@example.com");
+        assert_eq!(meta["tenant_id"], "organizations");
+        assert_eq!(meta["client_id"], "cid");
+        assert_eq!(meta["has_password"], true);
+        assert_eq!(meta["last_used"], 1_700_000_000);
+        assert!(meta.get("password").is_none());
+        assert!(meta.get("client_secret").is_none());
+        assert!(meta.get("rls_roles").is_none());
+        let empty_pw = RememberedLogin {
+            username: "u".into(),
+            ..Default::default()
+        };
+        assert_eq!(remembered_meta(&empty_pw)["has_password"], false);
         // JSON 往返保持字段
         let text = serde_json::to_string(&rec).unwrap();
         let back: RememberedLogin = serde_json::from_str(&text).unwrap();
         assert_eq!(back, rec);
-        // 缺字段的旧/残缺 JSON 也能解析，缺省为空串
+        // 缺字段的旧/残缺 JSON 也能解析，缺省为空串 / 0
         let legacy: RememberedLogin = serde_json::from_str(r#"{"username":"u"}"#).unwrap();
         assert_eq!(legacy.username, "u");
         assert!(legacy.password.is_empty());
         assert!(legacy.tenant_id.is_empty());
+        assert_eq!(legacy.last_used, 0);
     }
 
     fn temp_remember_path(tag: &str) -> PathBuf {
@@ -1696,6 +1847,19 @@ mod tests {
             std::process::id(),
             uuid::Uuid::new_v4().simple()
         ))
+    }
+
+    fn sample_rec(cloud: &str, username: &str, password: &str) -> RememberedLogin {
+        RememberedLogin {
+            cloud: cloud.into(),
+            username: username.into(),
+            password: password.into(),
+            tenant_id: "organizations".into(),
+            client_id: "cid".into(),
+            client_secret: "sec".into(),
+            rls_roles: "RoleA".into(),
+            last_used: 0,
+        }
     }
 
     #[cfg(windows)]
@@ -1710,21 +1874,135 @@ mod tests {
             client_id: "cid".into(),
             client_secret: "top-secret".into(),
             rls_roles: "RoleA".into(),
+            last_used: 10,
         };
-        save_remembered_at(&path, &rec).unwrap();
+        let list = upsert_remembered_at(&path, &rec, 10).unwrap();
+        assert_eq!(list, vec![rec.clone()]);
         let on_disk = std::fs::read_to_string(&path).unwrap();
         // 密文里不得出现密码、密钥、账号等明文
         assert!(!on_disk.contains("s3cr3t-pw"));
         assert!(!on_disk.contains("top-secret"));
         assert!(!on_disk.contains("user@example.com"));
         assert!(!on_disk.contains("contoso"));
-        assert_eq!(load_remembered_at(&path), Some(rec));
+        assert_eq!(load_remembered_list_at(&path), vec![rec]);
         let _ = std::fs::remove_file(&path);
     }
 
     #[cfg(windows)]
     #[test]
-    fn remembered_tampered_or_garbage_returns_none() {
+    fn remembered_multi_account_upsert_dedup_find_delete() {
+        let path = temp_remember_path("multi");
+        // 大小写不同的同一账号视为同一条：更新而不是新增
+        upsert_remembered_at(&path, &sample_rec("china", "User@Example.com", "pw1"), 100).unwrap();
+        upsert_remembered_at(
+            &path,
+            &sample_rec("global", "other@example.com", "pw2"),
+            200,
+        )
+        .unwrap();
+        let list = upsert_remembered_at(
+            &path,
+            &sample_rec("china", "user@example.com", "pw1-new"),
+            300,
+        )
+        .unwrap();
+        assert_eq!(list.len(), 2, "按 cloud + 小写 username 去重");
+        assert_eq!(list[0].username, "user@example.com");
+        assert_eq!(list[0].password, "pw1-new");
+        assert_eq!(list[0].last_used, 300, "已存在账号刷新 last_used");
+        assert_eq!(list[1].username, "other@example.com");
+        assert_eq!(list[1].last_used, 200);
+        // 同一 username 不同 cloud 视为不同账号
+        upsert_remembered_at(&path, &sample_rec("global", "user@example.com", "pw3"), 400).unwrap();
+        assert_eq!(load_remembered_list_at(&path).len(), 3);
+        // 按 cloud + username 查找（大小写不敏感）
+        let hit = find_remembered_at(&path, "china", "USER@example.com").unwrap();
+        assert_eq!(hit.password, "pw1-new");
+        assert!(find_remembered_at(&path, "china", "other@example.com").is_none());
+        let recent = most_recent_remembered_at(&path).unwrap();
+        assert_eq!(recent.cloud, "global");
+        assert_eq!(recent.username, "user@example.com");
+        // 列表元数据按最近使用降序且不含密码
+        let resp = remembered_list_response(&load_remembered_list_at(&path));
+        let accounts = resp["accounts"].as_array().unwrap();
+        assert_eq!(accounts.len(), 3);
+        assert_eq!(accounts[0]["last_used"], 400);
+        assert_eq!(accounts[1]["last_used"], 300);
+        assert!(accounts[0].get("password").is_none());
+        assert!(accounts[0].get("client_secret").is_none());
+        // 删除单条：只删指定账号
+        let left = delete_remembered_at(&path, "china", "USER@example.com").unwrap();
+        assert_eq!(left.len(), 2);
+        assert!(find_remembered_at(&path, "china", "user@example.com").is_none());
+        assert!(find_remembered_at(&path, "global", "user@example.com").is_some());
+        // 删除不存在的账号不报错也不改动
+        let same = delete_remembered_at(&path, "china", "nobody@example.com").unwrap();
+        assert_eq!(same.len(), 2);
+        // 删除到空时移除文件
+        delete_remembered_at(&path, "global", "user@example.com").unwrap();
+        delete_remembered_at(&path, "global", "other@example.com").unwrap();
+        assert!(!path.exists());
+        assert!(load_remembered_list_at(&path).is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn remembered_cap_twenty_evicts_least_recently_used() {
+        let path = temp_remember_path("cap");
+        for i in 0..22 {
+            let rec = sample_rec("china", &format!("u{i}@example.com"), "pw");
+            let list = upsert_remembered_at(&path, &rec, 1000 + i).unwrap();
+            assert!(list.len() <= MAX_REMEMBERED_ACCOUNTS);
+        }
+        let list = load_remembered_list_at(&path);
+        assert_eq!(list.len(), 20);
+        assert!(
+            find_remembered_at(&path, "china", "u0@example.com").is_none(),
+            "最久未使用的 u0 被淘汰"
+        );
+        assert!(
+            find_remembered_at(&path, "china", "u1@example.com").is_none(),
+            "u1 被淘汰"
+        );
+        assert!(find_remembered_at(&path, "china", "u2@example.com").is_some());
+        assert_eq!(list[0].username, "u21@example.com");
+        assert_eq!(list[19].username, "u2@example.com");
+        // 满额时更新已有账号不触发淘汰
+        let updated =
+            upsert_remembered_at(&path, &sample_rec("china", "u2@example.com", "pw2"), 5000)
+                .unwrap();
+        assert_eq!(updated.len(), 20);
+        assert_eq!(updated[0].username, "u2@example.com");
+        assert!(find_remembered_at(&path, "china", "u3@example.com").is_some());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn remembered_legacy_single_object_is_read_as_one_account() {
+        let path = temp_remember_path("legacy");
+        let legacy = RememberedLogin {
+            cloud: "china".into(),
+            username: "old@example.com".into(),
+            password: "old-pw".into(),
+            ..Default::default()
+        };
+        let plain = serde_json::to_vec(&legacy).unwrap();
+        let cipher = dpapi::protect(&plain).unwrap();
+        std::fs::write(&path, B64.encode(cipher)).unwrap();
+        let list = load_remembered_list_at(&path);
+        assert_eq!(list, vec![legacy]);
+        // 旧数据继续写入时升级为数组格式，仍可读回
+        let upgraded =
+            upsert_remembered_at(&path, &sample_rec("global", "new@example.com", "pw"), 50)
+                .unwrap();
+        assert_eq!(upgraded.len(), 2);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn remembered_tampered_or_garbage_returns_empty() {
         use base64::Engine as _;
         let path = temp_remember_path("tamper");
         let rec = RememberedLogin {
@@ -1732,7 +2010,7 @@ mod tests {
             password: "p".into(),
             ..Default::default()
         };
-        save_remembered_at(&path, &rec).unwrap();
+        upsert_remembered_at(&path, &rec, 1).unwrap();
         let text = std::fs::read_to_string(&path).unwrap();
         // 翻转密文末尾字节：DPAPI 完整性校验失败 → 视为没有记住，不报错
         let mut bytes = base64::engine::general_purpose::STANDARD
@@ -1745,17 +2023,17 @@ mod tests {
             base64::engine::general_purpose::STANDARD.encode(&bytes),
         )
         .unwrap();
-        assert!(load_remembered_at(&path).is_none());
-        // 非 base64 垃圾内容同样返回 None
+        assert!(load_remembered_list_at(&path).is_empty());
+        // 非 base64 垃圾内容同样返回空列表
         std::fs::write(&path, "not-base64!!!").unwrap();
-        assert!(load_remembered_at(&path).is_none());
+        assert!(load_remembered_list_at(&path).is_empty());
         let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn remembered_clear_removes_file_and_is_idempotent() {
         let path = temp_remember_path("clear");
-        assert!(load_remembered_at(&path).is_none());
+        assert!(load_remembered_list_at(&path).is_empty());
         // 文件不存在时清除也成功
         clear_remembered_at(&path).unwrap();
         #[cfg(windows)]
@@ -1765,13 +2043,13 @@ mod tests {
                 password: "p".into(),
                 ..Default::default()
             };
-            save_remembered_at(&path, &rec).unwrap();
+            upsert_remembered_at(&path, &rec, 1).unwrap();
             assert!(path.exists());
-            assert!(load_remembered_at(&path).is_some());
+            assert!(!load_remembered_list_at(&path).is_empty());
         }
         clear_remembered_at(&path).unwrap();
         assert!(!path.exists());
-        assert!(load_remembered_at(&path).is_none());
+        assert!(load_remembered_list_at(&path).is_empty());
         // 再次清除仍然成功
         clear_remembered_at(&path).unwrap();
     }
@@ -1781,7 +2059,7 @@ mod tests {
     fn remembered_save_errors_cleanly_on_non_windows() {
         let path = temp_remember_path("nonwindows");
         let rec = RememberedLogin::default();
-        assert!(save_remembered_at(&path, &rec).is_err());
-        assert!(load_remembered_at(&path).is_none());
+        assert!(upsert_remembered_at(&path, &rec, 1).is_err());
+        assert!(load_remembered_list_at(&path).is_empty());
     }
 }
