@@ -368,9 +368,43 @@ pub fn save_turns(id: &str, turns: Value, ui: Value) -> Result<(), String> {
     write_record(&record_path(id), &rec)
 }
 
-/// 整体写回会话记录（用于编辑 / 版本导航等需保留 siblings/sibling_active 的场景）。
+/// 整体写回会话记录（用于编辑 / 版本导航 / 流式追加等需保留 siblings/sibling_active 的场景）。
+/// 与 save_conversation / save_turns 一致：目录名是权威 id，并刷新 meta.updated_at，
+/// 否则 list_conversations 按 updated_at 倒序排列时，第二轮及以后的消息不会把会话顶到前面。
+fn normalize_record_for_save(id: &str, record: Value) -> Value {
+    let mut rec = if record.is_object() {
+        record
+    } else {
+        json!({})
+    };
+    let base = empty_record(id, "新对话");
+    if rec.get("meta").is_none() {
+        rec["meta"] = base["meta"].clone();
+    }
+    if rec.get("root").is_none() {
+        rec["root"] = base["root"].clone();
+    }
+    if let Some(root) = rec.get_mut("root").and_then(Value::as_object_mut) {
+        for (key, default) in [
+            ("turns", json!([])),
+            ("ui", json!([])),
+            ("siblings", json!({})),
+            ("sibling_active", json!({})),
+        ] {
+            if root.get(key).is_none() {
+                root.insert(key.into(), default);
+            }
+        }
+    }
+    if let Some(meta) = rec.get_mut("meta").and_then(Value::as_object_mut) {
+        meta.insert("id".into(), json!(id));
+        meta.insert("updated_at".into(), json!(now_secs()));
+    }
+    rec
+}
+
 pub fn save_record(id: &str, record: Value) -> Result<(), String> {
-    write_record(&record_path(id), &record)
+    write_record(&record_path(id), &normalize_record_for_save(id, record))
 }
 
 pub fn save_token_usage(id: &str, usage: Value) -> Result<(), String> {
@@ -398,5 +432,27 @@ mod tests {
         let s = r#"{"meta":{"id":"x",,"title":"t"},"root":{}}"#;
         let v = salvage(s).expect("should salvage");
         assert_eq!(v["meta"]["id"], "x");
+    }
+
+    #[test]
+    fn save_record_normalizes_meta_and_refreshes_updated_at() {
+        let before = now_secs();
+        let rec = json!({
+            "meta": {"id": "stale-id", "title": "保持标题", "updated_at": 1.0},
+            "root": {"turns": [1], "ui": [], "siblings": {"0": []}}
+        });
+        let out = normalize_record_for_save("conv_right", rec);
+        assert_eq!(out["meta"]["id"], "conv_right");
+        assert_eq!(out["meta"]["title"], "保持标题");
+        assert!(out["meta"]["updated_at"].as_f64().unwrap_or(0.0) >= before);
+        assert_eq!(out["root"]["turns"], json!([1]));
+        assert_eq!(out["root"]["siblings"], json!({"0": []}));
+
+        // 会话尚未创建（例如默认会话直接发消息）时也要能补出完整 record
+        let fresh = normalize_record_for_save("conv_new", json!({"root": {"turns": [1]}}));
+        assert_eq!(fresh["meta"]["id"], "conv_new");
+        assert_eq!(fresh["meta"]["title"], "新对话");
+        assert!(fresh["meta"]["created_at"].as_f64().unwrap_or(0.0) > 0.0);
+        assert_eq!(fresh["root"]["ui"], json!([]));
     }
 }

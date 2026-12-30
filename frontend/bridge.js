@@ -2384,8 +2384,15 @@ async function browse_folder() {
     async function _appendStreamTurns(sessionId, userContent, res, skipLastTurn) {
         if (!res || res.success === false) return;
         try {
-            const rec = await ti("conv_get", { id: sessionId });
-            if (!rec || !rec.root) return;
+            const rec = (await ti("conv_get", { id: sessionId })) || {};
+            // 默认会话等尚未创建 record.json 的会话此前会被直接 return，导致整轮对话不落盘。
+            // 补出空 record 后由 conv_save_record 统一创建（目录名即权威 id）。
+            if (!rec.meta || typeof rec.meta !== "object") {
+                rec.meta = { id: sessionId, title: "新对话" };
+            }
+            if (!rec.root || typeof rec.root !== "object") {
+                rec.root = { turns: [], ui: [], siblings: {}, sibling_active: {} };
+            }
             const root = rec.root;
             if (!skipLastTurn) {
                 root.turns = (root.turns || []).concat([{ role: "user", content: userContent || "" }]);

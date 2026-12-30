@@ -83,6 +83,36 @@ fn find_sse_separator(buffer: &str) -> Option<(usize, usize)> {
     }
 }
 
+/// 把网络分块追加到 SSE 文本缓冲：按完整 UTF-8 序列解码，跨块的多字节
+/// 字符（中文等）留在 raw 中等下一块补齐，避免逐块 from_utf8_lossy 产生乱码。
+fn append_utf8_chunk(raw: &mut Vec<u8>, out: &mut String, chunk: &[u8]) {
+    raw.extend_from_slice(chunk);
+    loop {
+        match std::str::from_utf8(raw) {
+            Ok(_) => {
+                out.push_str(&String::from_utf8_lossy(raw));
+                raw.clear();
+                break;
+            }
+            Err(e) => {
+                let valid = e.valid_up_to();
+                if valid > 0 {
+                    out.push_str(&String::from_utf8_lossy(&raw[..valid]));
+                    raw.drain(..valid);
+                }
+                if let Some(bad_len) = e.error_len() {
+                    // 真正非法的字节序列：替换一个字符并跳过，避免缓冲永久卡死
+                    out.push('\u{FFFD}');
+                    raw.drain(..bad_len);
+                } else {
+                    // 尾部是不完整的多字节序列，等下一块补齐
+                    break;
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 配置
 // ---------------------------------------------------------------------------
@@ -679,6 +709,7 @@ pub async fn chat_stream(
     let mut stream = resp.bytes_stream();
     use futures_util::StreamExt;
     let mut buffer = String::new();
+    let mut raw_buffer = Vec::<u8>::new();
     let mut full = String::new();
     let mut segments: Vec<Value> = Vec::new();
     let mut usage_in: i64 = -1;
@@ -700,7 +731,7 @@ pub async fn chat_stream(
         }
         let chunk =
             chunk.map_err(|e| marked_error(&format!("连接模型失败: 流式响应中断 ({e})")))?;
-        buffer.push_str(&String::from_utf8_lossy(&chunk));
+        append_utf8_chunk(&mut raw_buffer, &mut buffer, &chunk);
         // SSE 事件分隔符同时兼容 "\n\n" 与 "\r\n\r\n"（部分网关用 CRLF）。
         while let Some((pos, sep_len)) = find_sse_separator(&buffer) {
             let block = buffer[..pos].to_string();
@@ -900,6 +931,7 @@ async fn chat_stream_with_tools(
         use futures_util::StreamExt;
         let mut stream = resp.bytes_stream();
         let mut buffer = String::new();
+        let mut raw_buffer = Vec::<u8>::new();
         let mut round_text = String::new();
         let mut round_reasoning = String::new();
         let mut tool_frags: Vec<Value> = Vec::new();
@@ -921,7 +953,7 @@ async fn chat_stream_with_tools(
             }
             let chunk =
                 chunk.map_err(|e| marked_error(&format!("连接模型失败: 流式响应中断 ({e})")))?;
-            buffer.push_str(&String::from_utf8_lossy(&chunk));
+            append_utf8_chunk(&mut raw_buffer, &mut buffer, &chunk);
             // SSE 事件分隔符同时兼容 "\n\n" 与 "\r\n\r\n"（部分网关用 CRLF）。
             while let Some((pos, sep_len)) = find_sse_separator(&buffer) {
                 let block = buffer[..pos].to_string();
@@ -5279,6 +5311,26 @@ abc123  other.exe
         assert_eq!(find_sse_separator(""), None);
         // 纯 CRLF 流（旧实现 find("\n\n") 会漏掉整个流）
         assert_eq!(find_sse_separator("data: {\"a\":1}\r\n\r\n"), Some((13, 4)));
+    }
+
+    #[test]
+    fn append_utf8_chunk_preserves_split_multibyte_characters() {
+        let text = "数据分析：中文回复 ✅\n\n";
+        let mut raw = Vec::new();
+        let mut out = String::new();
+        // 逐字节送入：模拟中文字符被 TCP 分块拆开的场景
+        for b in text.as_bytes() {
+            append_utf8_chunk(&mut raw, &mut out, &[*b]);
+        }
+        assert_eq!(out, text);
+        assert!(raw.is_empty());
+
+        // 非法字节序列应替换而不卡死后续解析
+        let mut raw = Vec::new();
+        let mut out = String::new();
+        append_utf8_chunk(&mut raw, &mut out, &[0xff, b'a']);
+        assert_eq!(out, "\u{FFFD}a");
+        assert!(raw.is_empty());
     }
 
     #[test]

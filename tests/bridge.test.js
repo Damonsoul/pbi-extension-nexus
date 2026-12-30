@@ -300,6 +300,37 @@ test('chat_stream_v2 返回 Python 形状（success + segments_count，空响应
     assert.ok(empty.msg.includes('The model returned nothing'));
 });
 
+test('chat_stream_v2 在会话尚未创建时也能落盘（默认会话首轮不丢历史）', async () => {
+    const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
+    const listeners = {};
+    let saved = null;
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: {
+            invoke: async (cmd, args) => {
+                if (cmd === 'config_get') return { auto_compact: false };
+                if (cmd === 'conv_get') return null; // 尚未创建 record.json
+                if (cmd === 'conv_save_record') { saved = args.record; return {}; }
+                if (cmd === 'chat_stream') return { success: true, content: '回复', conv_id: 'default' };
+                if (cmd === 'conv_auto_title') return {};
+                return {};
+            },
+        },
+        __TAURI__: { event: { listen: async (name, fn) => { listeners[name] = fn; return () => {}; } } },
+        ShinyChatBridge: { updateCancel() {}, finishStream() {} },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event', code + '\n;return window.appBridge;');
+    const api = fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+    const res = await api.chat_stream_v2('你好', 'default', false, null, 'model');
+    assert.equal(res.success, true);
+    assert.ok(saved, '应写出 record.json');
+    assert.equal(saved.meta.id, 'default');
+    assert.equal(saved.root.turns.length, 2);
+    assert.equal(saved.root.turns[0].content, '你好');
+    assert.equal(saved.root.turns[1].content, '回复');
+});
+
 test('chat-tool-block / chat-siblings / chat-reload-conversation 事件桥接', async () => {
     const code = readFileSync(join(FRONTEND, 'bridge.js'), 'utf-8');
     const listeners = {};
