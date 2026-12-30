@@ -17,6 +17,7 @@
       <a href="index.html" data-i18n="nav.home">首页</a>
       <a href="release.html" data-i18n="nav.release">发布说明</a>
       <a href="docs.html" class="active" data-i18n="nav.docs">功能文档</a>
+      <a href="index.html#latest" data-i18n="nav.latest">最新功能</a>
       <a href="index.html#download" data-i18n="nav.download">下载</a>
     </div>
     <button class="lang-btn" type="button" aria-label="Switch language">EN</button>
@@ -34,6 +35,7 @@
 <div class="wrap doc-layout">
   <aside class="doc-toc">
     <h3 data-i18n="doc.toc">目录</h3>
+    <a href="#s-latest" data-i18n="doc.latest.t">v2.2.12 最新功能</a>
     <a href="#s-get" data-i18n="doc.get.t">入门与连接</a>
     <a href="#s-model" data-i18n="doc.model.t">模型视图</a>
     <a href="#s-dax" data-i18n="doc.dax.t">DAX 编辑器与查询构建器</a>
@@ -49,6 +51,25 @@
 
   <main class="doc-body">
     <div class="doc-notice rv" data-i18n="doc.shot.overview">点击右上角语言按钮切换界面语言后，下方截图与说明会同步切换。</div>
+
+    <div class="doc-block rv" id="s-latest">
+      <h2 data-i18n="doc.latest.t">v2.2.12 最新功能</h2>
+      <p data-i18n="doc.latest.d">云端报表与 HTML 编辑器流程当前没有对应真实截图，因此这里使用文字卡片说明，不生成占位图片。</p>
+      <div class="doc-notice" style="margin-top:14px">
+        <h3 data-i18n="doc.latest.settings.t">设置搜索与统一选择器</h3>
+        <p data-i18n="doc.latest.settings.d">用设置页搜索框按关键词筛选分区；较长的选项列表使用统一的可搜索下拉选择器。</p>
+        <h3 data-i18n="doc.latest.sync.t">同步与备份</h3>
+        <p data-i18n="doc.latest.sync.d">备份可保护配置、会话与项目副本。支持文件夹、WebDAV 与 GitHub 私有仓库通道；开启自动同步前请确认目标位置和凭据。</p>
+        <h3 data-i18n="doc.latest.cloud.t">云端报表与灵枢</h3>
+        <p data-i18n="doc.latest.cloud.d">云端页面支持相应 Power BI 云端环境、工作区/报表浏览，以及带 Nexus Insight（灵枢）侧栏的报表视图。登录、租户和模型可用性会影响实际可打开内容。</p>
+        <p data-i18n="doc.latest.cloud.image">配图位置：建议发布前补一张真实的云端报表 + 灵枢面板截图；当前仓库没有对应截图，因此不生成占位图。</p>
+        <h3 data-i18n="doc.latest.pbip.t">PBIP 实验开关</h3>
+        <p data-i18n="doc.latest.pbip.d">PBIP 项目操作受 `pbip_experimental` 设置保护，默认关闭。只有在理解风险且已有最新备份时才建议开启。</p>
+        <h3 data-i18n="doc.latest.html.t">HTML 编辑器预览</h3>
+        <p data-i18n="doc.latest.html.d">编辑器为 HTML 度量值提供源码区与实时预览区。预览 HTML 属于不可信内容：不要粘贴 API Key、Token 或敏感数据，也不要加载不安全的外部脚本/资源。</p>
+        <p data-i18n="doc.latest.html.image">配图位置：建议发布前补一张真实的 HTML 编辑器源码/预览截图；当前仓库没有对应截图，因此不生成占位图。</p>
+      </div>
+    </div>
 
     <div class="doc-block rv" id="s-get">
       <h2 data-i18n="doc.get.t">入门与连接</h2>
@@ -163,6 +184,21 @@
     </div>
   </main>
 </div>
+
+<section class="support" id="support">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <span class="sec-tag" data-i18n="support.tag">Support</span>
+      <h2 data-i18n="support.title">Support Nexus</h2>
+      <p data-i18n="support.desc">If Nexus helps your Power BI work, you can support its maintenance through Afdian.</p>
+    </div>
+    <div class="support-grid">
+      <div class="support-card rv"><h3>微信支付 / WeChat Pay</h3><img src="assets/wechat-qr.png" alt="微信收款码 / WeChat Pay QR code"></div>
+      <div class="support-card rv"><h3>支付宝 / Alipay</h3><img src="assets/alipay-qr.png" alt="支付宝收款码 / Alipay QR code"></div>
+    </div>
+    <p class="support-contact"><span data-i18n="support.afdian.label">Afdian: </span><a href="https://afdian.com/a/pbi-nexus" data-i18n="support.afdian.link">Sponsor Nexus</a> · 作者邮箱 / Author email：<a href="mailto:chenmaowei96@gmail.com">chenmaowei96@gmail.com</a></p>
+  </div>
+</section>
 
 <footer>
   <div class="wrap foot">

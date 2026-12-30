@@ -17,6 +17,7 @@
       <a href="index.html" data-i18n="nav.home">首页</a>
       <a href="release.html" class="active" data-i18n="nav.release">发布说明</a>
       <a href="docs.html" data-i18n="nav.docs">功能文档</a>
+      <a href="index.html#latest" data-i18n="nav.latest">最新功能</a>
       <a href="index.html#download" data-i18n="nav.download">下载</a>
     </div>
     <button class="lang-btn" type="button" aria-label="Switch language">EN</button>
@@ -35,7 +36,13 @@
   <div class="wrap">
     <div class="release">
 
-      <article class="release-item latest rv" id="v2-1-13">
+      <article class="release-item latest rv" id="v2-2-12">
+        <h2>v2.2.12 <span class="release-date" data-i18n="rel.current">当前 main</span> <span class="badge-new" data-i18n="rel.latest">最新</span></h2>
+        <p class="lead" data-i18n="rel.v2212.t">当前 main：设置搜索、同步备份、云端报表与更安全的实验性编辑</p>
+        <ul class="rich-list" data-rich="v2212"></ul>
+      </article>
+
+      <article class="release-item rv" id="v2-1-13">
         <h2>v2.1.13 <span class="release-date">2026-12-06</span> <span class="badge-new" data-i18n="rel.latest">最新</span></h2>
         <p class="lead" data-i18n="rel.v2113.t">修复轻量版误判 .NET 8 已安装导致模型写入不可用</p>
         <ul class="rich-list" data-rich="v2113"></ul>
@@ -79,6 +86,21 @@
   </div>
 </section>
 
+<section class="support" id="support">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <span class="sec-tag" data-i18n="support.tag">Support</span>
+      <h2 data-i18n="support.title">Support Nexus</h2>
+      <p data-i18n="support.desc">If Nexus helps your Power BI work, you can support its maintenance through Afdian.</p>
+    </div>
+    <div class="support-grid">
+      <div class="support-card rv"><h3>微信支付 / WeChat Pay</h3><img src="assets/wechat-qr.png" alt="微信收款码 / WeChat Pay QR code"></div>
+      <div class="support-card rv"><h3>支付宝 / Alipay</h3><img src="assets/alipay-qr.png" alt="支付宝收款码 / Alipay QR code"></div>
+    </div>
+    <p class="support-contact"><span data-i18n="support.afdian.label">Afdian: </span><a href="https://afdian.com/a/pbi-nexus" data-i18n="support.afdian.link">Sponsor Nexus</a> · 作者邮箱 / Author email：<a href="mailto:chenmaowei96@gmail.com">chenmaowei96@gmail.com</a></p>
+  </div>
+</section>
+
 <footer>
   <div class="wrap foot">
     <div data-i18n="footer.rights">Nexus · Power BI 语义模型工作台</div>
@@ -93,6 +115,14 @@ NexusPagesI18n.init('_relTitle');
 (function () {
   var RICH = {
     en: {
+      v2212: [
+        '<b>Settings</b>: keyword search and consistent searchable dropdowns make larger settings pages easier to navigate.',
+        '<b>Sync and backup</b>: keep encrypted local backups and synchronize supported configuration, conversation and project copies.',
+        '<b>Cloud reports</b>: browse supported workspaces and reports, then open the Nexus Insight side panel beside the report.',
+        '<b>PBIP safety gate</b>: project operations stay disabled until the experimental setting is explicitly enabled; it is off by default.',
+        '<b>HTML editor</b>: source editing and live preview are available; treat previewed HTML as untrusted and keep secrets out of it.',
+        '<b>Documentation</b>: cloud and HTML-editor sections use text cards where no real screenshot is available.'
+      ],
       v2113: [
         '<b>Fixed</b>: the lite installer checked both the 64-bit and 32-bit .NET directories, so a machine with only the <i>32-bit</i> .NET 8 runtime was wrongly treated as ready. Nexus is a 64-bit process and cannot load it, which left model writes (creating tables, measures, TOM/CLR operations) failing.',
         'The check now looks only at the 64-bit runtime, and after installing it verifies the result and tells you clearly if it is still missing.',
@@ -125,6 +155,14 @@ NexusPagesI18n.init('_relTitle');
       ]
     },
     zh: {
+      v2212: [
+        '<b>设置</b>：关键词搜索与统一的可搜索下拉选择器，让设置项更多时也能快速定位。',
+        '<b>同步与备份</b>：保留可选加密的本地备份，并同步支持的配置、会话与项目副本。',
+        '<b>云端报表</b>：浏览支持的工作区与报表，并在报表旁打开灵枢侧栏。',
+        '<b>PBIP 安全开关</b>：在设置中显式开启实验功能前，项目操作保持禁用，默认关闭。',
+        '<b>HTML 编辑器</b>：支持源码编辑与实时预览，并明确提醒将预览 HTML 视为不可信内容。',
+        '<b>文档说明</b>：云端与 HTML 编辑器暂无真实截图的位置使用文字卡片，不生成伪造图片。'
+      ],
       v2113: [
         '<b>修复</b>：轻量版安装器同时检查 64 位与 32 位 .NET 目录，只要任一侧存在 8.x 就判定为已安装。当机器上只有 <b>32 位</b> .NET 8 时会被误判 —— Nexus 是 64 位进程，加载不了 32 位运行时，于是建表、建度量值等模型写入全部失败。',
         '现在只检查 64 位运行时，安装后还会复核结果；仍未装上时会明确提示，而不是静默降级。',

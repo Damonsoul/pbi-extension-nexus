@@ -149,6 +149,13 @@ h2{font-size:clamp(1.7rem,3.5vw,2.4rem);font-weight:800;letter-spacing:-.01em}
 
 /* footer */
 footer{border-top:1px solid var(--line);padding:40px 0;margin-top:20px}
+.support{padding:72px 0 84px;background:linear-gradient(180deg,transparent,rgba(59,130,246,.05))}
+.support-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:18px;max-width:620px}
+.support-card{padding:20px;border:1px solid var(--line);border-radius:16px;background:var(--card);text-align:center}
+.support-card h3{margin:0 0 14px;font-size:1rem}
+.support-card img{display:block;width:min(100%,240px);margin:auto;border-radius:10px;background:#fff}
+.support-contact{margin:24px 0 0;color:var(--sub)}
+.support-contact a{color:var(--brand)}
 .foot{display:flex;justify-content:space-between;align-items:center;gap:20px;flex-wrap:wrap;color:var(--sub);font-size:.86rem}
 .foot .heart{color:#ff5f57}
 

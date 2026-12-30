@@ -17,6 +17,7 @@
       <a href="index.html" class="active" data-i18n="nav.home">首页</a>
       <a href="release.html" data-i18n="nav.release">发布说明</a>
       <a href="docs.html" data-i18n="nav.docs">功能文档</a>
+      <a href="index.html#latest" data-i18n="nav.latest">最新功能</a>
       <a href="index.html#download" data-i18n="nav.download">下载</a>
     </div>
     <button class="lang-btn" type="button" title="Switch language" aria-label="Switch language">EN</button>
@@ -25,7 +26,7 @@
 
 <header id="top">
   <div class="wrap">
-    <div class="hero-badge rv" data-i18n="hero.badge">Rust + Tauri 2 · 本地优先 · v2.1</div>
+    <div class="hero-badge rv" data-i18n="hero.badge">Rust + Tauri 2 · 本地优先 · v2.2.12</div>
     <h1 class="rv"><span data-i18n="hero.title1">Power BI 语义模型的</span><br><span class="grad" data-i18n="hero.title2">全能工作台</span></h1>
     <p class="hero-sub rv" data-i18n="hero.sub">DAX 编辑、模型血缘、PBIP/TMDL 离线编辑、字段参数、函数市场、MCP 服务器与 AI 对话 —— 一个桌面应用全装下，数据不出本机。</p>
     <div class="hero-cta rv">
@@ -57,6 +58,24 @@
       <div class="feat rv"><div class="f-icon">▣</div><h3 data-i18n="f.pbip.t">PBIP / TMDL 离线编辑</h3><p data-i18n="f.pbip.d">不连 Power BI 也能改模型：直接编辑 PBIP 目录里的 TMDL 文件，配合同步备份管理项目。</p><div class="tags"><span data-i18n="t.pbip">PBIP</span><span data-i18n="t.tmdl">TMDL</span><span data-i18n="t.offline">离线</span></div></div>
       <div class="feat rv"><div class="f-icon">⚙</div><h3 data-i18n="f.params.t">字段参数与日期工具</h3><p data-i18n="f.params.d">一键生成字段参数表、日期表、时间智能变体、节假日表 —— 常见建模体力活全部自动化。</p><div class="tags"><span data-i18n="t.params">字段参数</span><span data-i18n="t.date">日期表</span><span data-i18n="t.time">时间智能</span></div></div>
       <div class="feat rv"><div class="f-icon">⇋</div><h3 data-i18n="f.mcp.t">MCP 服务器</h3><p data-i18n="f.mcp.d">内置 Model Context Protocol 服务器，让 Claude 等外部 AI 客户端直接查询与修改你的语义模型。</p><div class="tags"><span data-i18n="t.mcp">MCP</span><span data-i18n="t.extai">外部 AI 接入</span></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="latest">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <span class="sec-tag" data-i18n="sec.latest.tag">What’s new</span>
+      <h2 data-i18n="sec.latest.title">让日常 Power BI 工作更顺手</h2>
+      <p data-i18n="sec.latest.sub">v2.2.12 当前主线补齐设置、恢复、云端报表与更安全编辑所需的实用工具。</p>
+    </div>
+    <div class="feat-grid">
+      <div class="feat rv"><div class="f-icon">⌕</div><h3 data-i18n="f.settings.t">设置搜索与统一 UI</h3><p data-i18n="f.settings.d">按关键词查找设置，应用内下拉选择器统一并支持搜索。</p><div class="tags"><span data-i18n="t.search">可搜索</span><span>UI</span></div></div>
+      <div class="feat rv"><div class="f-icon">↺</div><h3 data-i18n="f.sync.t">同步与备份</h3><p data-i18n="f.sync.d">创建可选口令加密的备份，并通过支持的通道同步配置、会话与项目副本。</p><div class="tags"><span data-i18n="t.backup">可恢复</span><span>WebDAV</span></div></div>
+      <div class="feat rv"><div class="f-icon">☁</div><h3 data-i18n="f.cloud.t">云端报表</h3><p data-i18n="f.cloud.d">登录支持的 Power BI 云端环境，浏览工作区与报表，并在工作区打开报表。</p><div class="tags"><span data-i18n="t.cloud">Power BI 云端</span></div></div>
+      <div class="feat rv"><div class="f-icon">✦</div><h3 data-i18n="f.insight.t">Nexus Insight / 灵枢</h3><p data-i18n="f.insight.d">在报表旁的侧栏询问当前报表。实际可用性取决于已配置的云端环境与模型连接。</p><div class="tags"><span data-i18n="t.ai">AI 侧栏</span></div></div>
+      <div class="feat rv"><div class="f-icon">▣</div><h3 data-i18n="f.pbipgate.t">PBIP 实验开关</h3><p data-i18n="f.pbipgate.d">PBIP 项目操作需要显式开启设置，默认关闭；开启前请先备份项目。</p><div class="tags"><span data-i18n="t.experiment">默认关闭</span><span>PBIP</span></div></div>
+      <div class="feat rv"><div class="f-icon">&lt;/&gt;</div><h3 data-i18n="f.htmleditor.t">HTML 编辑器预览安全</h3><p data-i18n="f.htmleditor.d">可在工作区编辑并预览 HTML 度量值，但要把预览内容当作不可信内容，避免放入密钥或不安全外链。</p><div class="tags"><span data-i18n="t.warning">不可信 HTML</span></div></div>
     </div>
   </div>
 </section>
@@ -165,6 +184,21 @@
       <p class="dl-note" data-i18n="dl.note">安装后自动注册为 Power BI Desktop 外部工具 · 支持 Windows 10/11 x64</p>
       <p class="dl-note" style="margin-top:8px" data-i18n="dl.variant.note">完整版离线可用；轻量版体积小，安装时联网自动获取 .NET 8 运行时。</p>
     </div>
+  </div>
+</section>
+
+<section class="support" id="support">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <span class="sec-tag" data-i18n="support.tag">Support</span>
+      <h2 data-i18n="support.title">Support Nexus</h2>
+      <p data-i18n="support.desc">If Nexus helps your Power BI work, you can support its maintenance through Afdian.</p>
+    </div>
+    <div class="support-grid">
+      <div class="support-card rv"><h3>微信支付 / WeChat Pay</h3><img src="assets/wechat-qr.png" alt="微信收款码 / WeChat Pay QR code"></div>
+      <div class="support-card rv"><h3>支付宝 / Alipay</h3><img src="assets/alipay-qr.png" alt="支付宝收款码 / Alipay QR code"></div>
+    </div>
+    <p class="support-contact"><span data-i18n="support.afdian.label">Afdian: </span><a href="https://afdian.com/a/pbi-nexus" data-i18n="support.afdian.link">Sponsor Nexus</a> · 作者邮箱 / Author email：<a href="mailto:chenmaowei96@gmail.com">chenmaowei96@gmail.com</a></p>
   </div>
 </section>
 

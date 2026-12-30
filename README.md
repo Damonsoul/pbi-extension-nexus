@@ -2,7 +2,7 @@
 
 [English](#english) · [中文](#中文)
 
-Nexus is a local-first Power BI semantic model workbench. It brings model browsing, DAX editing, AI-assisted modelling, PBIP/TMDL editing, a reusable DAX library and an MCP server into one Windows desktop app.
+Nexus is a local-first Power BI semantic model workbench. The current `main` line is `v2.2.12`, bringing model browsing, DAX editing, AI-assisted modelling, PBIP/TMDL editing, a reusable DAX library, cloud reports and an MCP server into one Windows desktop app.
 
 Documentation with screenshots for every feature: [damonsoul.github.io/pbi-extension-nexus](https://damonsoul.github.io/pbi-extension-nexus/)
 
@@ -21,6 +21,11 @@ Documentation with screenshots for every feature: [damonsoul.github.io/pbi-exten
 - **PBIP / TMDL editing** — work on a project folder without starting Power BI Desktop.
 - **Modelling utilities** — field parameters, date tables, time-intelligence measure variants and holiday tables.
 - **MCP server** — let Claude or another MCP client inspect and modify the connected semantic model.
+- **Settings search & unified UI** — search settings by keyword and use consistent, searchable dropdowns across the app.
+- **Sync and backup** — create encrypted local backups and sync configuration, conversations and project copies through the supported channels.
+- **Cloud reports** — sign in to Power BI cloud environments, browse workspaces and reports, and open a report with the **Nexus Insight** (灵枢) panel beside it.
+- **PBIP experimental gate** — PBIP project editing is available behind an explicit setting and is off by default; enable it only after backing up your project.
+- **HTML measure editor** — edit and preview HTML measures in a sandboxed workspace. Treat previewed HTML as untrusted content and avoid loading secrets or unsafe external resources.
 
 Every feature is documented with screenshots on the [documentation site](https://damonsoul.github.io/pbi-extension-nexus/docs.html), with separate captures for the Chinese and English interfaces.
 
@@ -92,7 +97,7 @@ Settings → About has a **Check for updates** button. Set `updater_repo` to `ow
 
 Nexus is released under the [PolyForm Noncommercial License 1.0.0](LICENSE). Noncommercial use, modification and redistribution are permitted under that license; commercial use requires prior written permission from the author at chenmaowei96@gmail.com.
 
-Support the project through [Afdian](https://afdian.com/a/pbi-nexus), or the donation QR code in the app's About tab.
+Support the project through [Afdian](https://afdian.com/a/pbi-nexus), or the WeChat/Alipay QR codes in the app's About tab.
 
 ---
 
@@ -109,6 +114,11 @@ Support the project through [Afdian](https://afdian.com/a/pbi-nexus), or the don
 - **PBIP / TMDL 编辑** — 无需启动 Power BI Desktop，直接编辑项目目录里的 TMDL 文件。
 - **建模工具** — 一键生成字段参数表、日期表、时间智能度量值变体与节假日表。
 - **MCP 服务器** — 让 Claude 等 MCP 客户端查看并修改当前连接的语义模型。
+- **设置搜索与统一 UI** — 在设置页按关键词快速定位选项，应用内下拉选择器保持一致并支持搜索。
+- **同步与备份** — 创建可选口令加密的本地备份，并通过支持的通道同步配置、会话与项目副本。
+- **云端报表** — 登录 Power BI 云端环境，浏览工作区和报表，并在报表旁打开 **灵枢** AI 面板。
+- **PBIP 实验开关** — PBIP 项目编辑必须在设置中显式开启，默认关闭；开启前请先备份项目。
+- **HTML 度量值编辑器** — 在隔离的工作区编辑并预览 HTML 度量值；预览内容应按不可信内容处理，不要加载密钥或不安全的外部资源。
 
 [文档站点](https://damonsoul.github.io/pbi-extension-nexus/docs.html)逐项展示所有功能截图，中文界面和英文界面分别截图说明。
 
@@ -178,6 +188,10 @@ claude mcp list
 
 ### 许可与支持
 
-Nexus 采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 协议。允许按协议进行非商业使用、修改和分发；商业用途需事先获得作者书面许可，邮箱：chenmaowei96@gmail.com。
+Nexus 采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 协议。允许按协议进行非商业使用、修改和分发；商业用途需事先获得作者书面许可，邮箱：`chenmaowei96@gmail.com`。
 
-欢迎通过 [爱发电](https://afdian.com/a/pbi-nexus) 支持项目，也可使用应用“关于”页中的打赏码。
+欢迎通过 [爱发电](https://afdian.com/a/pbi-nexus) 支持项目，也可以使用微信或支付宝扫码赞助，或应用“关于”页中的打赏码。
+
+| 微信支付 / WeChat Pay | 支付宝 / Alipay |
+| --- | --- |
+| ![微信收款码](docs-site/assets/wechat-qr.png) | ![支付宝收款码](docs-site/assets/alipay-qr.png) |
