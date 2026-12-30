@@ -198,9 +198,9 @@
         setVal("cloud-rls-roles", rem.rls_roles || "");
         const cb = $("cloud-remember");
         if (cb) cb.checked = true;
-        // 记住的凭据包含高级项时展开高级设置，便于确认或修改
+        // 记住的凭据包含可选高级项（客户端密钥 / RLS 角色）时展开高级设置，便于确认或修改
         const adv = $("cloud-advanced");
-        if (adv && (rem.client_secret || rem.rls_roles || (rem.tenant_id && rem.tenant_id !== "organizations"))) {
+        if (adv && (rem.client_secret || rem.rls_roles)) {
             adv.classList.remove("d-none");
         }
         return true;

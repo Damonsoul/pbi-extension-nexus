@@ -42,8 +42,8 @@ test('index.html 含左侧云端菜单项与独立页面容器', () => {
 
 test('index.html 加载 powerbi 客户端与 cloud.js/cloud.css', () => {
     assert.match(html, /<script src="lib\/js\/powerbi\.min\.js"><\/script>/);
-    assert.match(html, /<script src="js\/cloud\.js\?v=1\.2"><\/script>/);
-    assert.match(html, /<link href="css\/cloud\.css\?v=1\.2" rel="stylesheet">/);
+    assert.match(html, /<script src="js\/cloud\.js\?v=1\.3"><\/script>/);
+    assert.match(html, /<link href="css\/cloud\.css\?v=1\.3" rel="stylesheet">/);
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/lib/js/powerbi.min.js')), 'powerbi.min.js 必须存在');
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/css/cloud.css')), 'cloud.css 必须存在');
 });
@@ -607,6 +607,41 @@ test('index.html 高级设置包含三个外部跳转图标按钮且无 target=_
     assert.match(coreJs, /open_external_url/);
 });
 
+test('登录主表单依次为账号、密码、租户 ID、客户端 ID，高级设置只保留可选客户端密钥与 RLS 角色', () => {
+    const view = html.slice(html.indexOf('id="cloud-login-view"'), html.indexOf('id="cloud-browse-view"'));
+    const form = view.slice(view.indexOf('<div class="cloud-form">'), view.indexOf('id="cloud-remember"'));
+    const advStart = form.indexOf('id="cloud-advanced"');
+    assert.ok(advStart > 0, '缺少 #cloud-advanced');
+    const mainPart = form.slice(0, advStart);
+    const advPart = form.slice(advStart);
+    // 顺序：账号 → 密码 → 租户 ID → 客户端 ID
+    const order = ['id="cloud-username"', 'id="cloud-password"', 'id="cloud-tenant"', 'id="cloud-client-id"'];
+    let last = -1;
+    for (const id of order) {
+        const idx = mainPart.indexOf(id);
+        assert.ok(idx > last, `${id} 应在主表单中且顺序正确`);
+        last = idx;
+    }
+    // 租户 ID / 客户端 ID 及其门户链接、提示都在高级设置之外
+    for (const id of ['cloud-tenant', 'cloud-tenant-link', 'cloud-client-id', 'cloud-client-id-link', 'cloud-client-hint']) {
+        assert.ok(mainPart.includes(`id="${id}"`), `${id} 应在高级设置之外`);
+        assert.ok(!advPart.includes(`id="${id}"`), `${id} 不应留在高级设置内`);
+    }
+    // 高级设置只保留可选项
+    assert.ok(advPart.includes('id="cloud-client-secret"'));
+    assert.ok(advPart.includes('id="cloud-client-secret-link"'));
+    assert.ok(advPart.includes('id="cloud-rls-roles"'));
+    assert.ok(!advPart.includes('id="cloud-tenant"'));
+    assert.ok(!advPart.includes('id="cloud-client-id"'));
+    // 提示与门户链接按钮保持可用
+    assert.match(mainPart, /<div id="cloud-client-hint" class="small text-muted mb-3"><\/div>/);
+    assert.match(mainPart, /onclick="cloudOpenPortalLink\('cloud-tenant-link'\)"/);
+    assert.match(mainPart, /onclick="cloudOpenPortalLink\('cloud-client-id-link'\)"/);
+    // 客户端密钥与 RLS 角色仍在高级设置内
+    assert.ok(advPart.includes('for="cloud-client-secret"'));
+    assert.ok(advPart.includes('for="cloud-rls-roles"'));
+});
+
 test('登录页提供「记住账号、密码和租户 ID」勾选框（默认不勾选）', () => {
     const m = html.match(/<input[^>]*id="cloud-remember"[^>]*>/);
     assert.ok(m, '缺少 #cloud-remember 勾选框');
@@ -690,6 +725,36 @@ test('进入云端页读取已记住凭据并预填表单、选中云端与勾�
     assert.equal(env.document.getElementById('cloud-advanced').classList.contains('d-none'), false, '含高级项时应展开高级设置');
     assert.equal(env.document.getElementById('cloud-login-view').classList.contains('d-none'), false, '应停留在登录视图');
     assert.equal(env.document.getElementById('cloud-browse-view').classList.contains('d-none'), true);
+});
+
+test('预填时仅 client_secret / rls_roles 展开高级设置，自定义租户 ID 不再触发展开', async () => {
+    const env = makeCloudEnv({
+        get_config: async () => ({}),
+        cloudGetRemembered: async () => ({
+            remembered: true, cloud: 'china', username: 'user@example.com', password: 'pw',
+            tenant_id: 'custom-tenant.onmicrosoft.com', client_id: 'china-cid', client_secret: '', rls_roles: '',
+        }),
+        cloudStatus: async () => ({ logged_in: false }),
+        save_config: async () => {},
+    });
+    env.document.getElementById('cloud-advanced').classList.add('d-none');
+    await env.window.cloudInitPage();
+    assert.equal(env.document.getElementById('cloud-tenant').value, 'custom-tenant.onmicrosoft.com');
+    assert.equal(env.document.getElementById('cloud-client-id').value, 'china-cid');
+    assert.equal(env.document.getElementById('cloud-advanced').classList.contains('d-none'), true, '自定义租户 ID 不应展开高级设置');
+
+    const env2 = makeCloudEnv({
+        get_config: async () => ({}),
+        cloudGetRemembered: async () => ({
+            remembered: true, cloud: 'china', username: 'user@example.com', password: 'pw',
+            tenant_id: 'organizations', client_id: 'china-cid', client_secret: '', rls_roles: 'RoleA',
+        }),
+        cloudStatus: async () => ({ logged_in: false }),
+        save_config: async () => {},
+    });
+    env2.document.getElementById('cloud-advanced').classList.add('d-none');
+    await env2.window.cloudInitPage();
+    assert.equal(env2.document.getElementById('cloud-advanced').classList.contains('d-none'), false, '记住 RLS 角色时应展开高级设置');
 });
 
 test('未记住凭据时表单不被覆盖且不勾选「记住」', async () => {
