@@ -1488,6 +1488,12 @@ test('工具 get_visuals_data：空结果重试一次；仍为空时返回 empty
     assert.equal(r3.visuals[0].error, 'HTTP 400: Export data is not allowed');
     assert.match(r3.visuals[0].rawPreview, /Export data is not allowed/);
     assert.ok(logs.some((l) => l.level === 'warn' && l.fields.statusCode === 400 && /异常/.test(l.message)));
+    // 异常文本里的令牌形态文本同样脱敏
+    const jwt = 'eyJ' + 'a'.repeat(30) + '.' + 'b'.repeat(30) + '.' + 'c'.repeat(20);
+    stub.bar.exportData = async () => { throw { statusCode: 401, body: { message: 'token ' + jwt } }; };
+    const r4 = await exec('get_visuals_data', { visual_names: ['销售额'] });
+    assert.equal(r4.visuals[0].error, 'HTTP 401: token [token]');
+    assert.ok(!r4.visuals[0].error.includes(jwt));
     // 原始响应中的 JWT 形态文本会脱敏
     stub.bar.exportData = async () => ({ data: '' });
     const env2 = makeCloudEnv({});

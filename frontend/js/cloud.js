@@ -1307,8 +1307,9 @@
     // data 是 CSV 文本（首行表头、\r\n 分行、字段按 RFC 4180 引号转义）；同时兼容旧式 { columns, rows } 对象。
     function cloudRedact(text) {
         return String(text == null ? "" : text)
-            .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, "[token]")
-            .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, "Bearer [token]");
+            .replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g, "[token]")
+            .replace(/[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}/g, "[token]")
+            .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [token]");
     }
     function cloudRawPreview(v, max) {
         const limit = max || 300;
@@ -1409,8 +1410,8 @@
             msg = typeof m === "string" ? m : (m ? JSON.stringify(m) : "");
             if (!msg) msg = cloudRawPreview(body);
         }
-        if (e.statusCode) return "HTTP " + e.statusCode + (msg ? ": " + msg : "");
-        return msg || cloudRawPreview(e);
+        if (e.statusCode) return cloudRedact("HTTP " + e.statusCode + (msg ? ": " + msg : ""));
+        return cloudRedact(msg || cloudRawPreview(e));
     }
     function cloudLogExportDiag(message, fields, level) {
         try {
