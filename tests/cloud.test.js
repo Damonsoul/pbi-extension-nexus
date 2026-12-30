@@ -42,8 +42,8 @@ test('index.html 含左侧云端菜单项与独立页面容器', () => {
 
 test('index.html 加载 powerbi 客户端与 cloud.js/cloud.css', () => {
     assert.match(html, /<script src="lib\/js\/powerbi\.min\.js"><\/script>/);
-    assert.match(html, /<script src="js\/cloud\.js\?v=1\.3"><\/script>/);
-    assert.match(html, /<link href="css\/cloud\.css\?v=1\.3" rel="stylesheet">/);
+    assert.match(html, /<script src="js\/cloud\.js\?v=1\.4"><\/script>/);
+    assert.match(html, /<link href="css\/cloud\.css\?v=1\.4" rel="stylesheet">/);
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/lib/js/powerbi.min.js')), 'powerbi.min.js 必须存在');
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/css/cloud.css')), 'cloud.css 必须存在');
 });
@@ -113,6 +113,11 @@ test('bridge cloud wrappers 把参数映射到 Rust snake_case invoke', async ()
     assert.equal(calls[4][1].profileId, 'p2');
     await api.cloudAiChat({ messages: [], context: '' });
     assert.equal(calls[5][1].profileId, '');
+    assert.equal(calls[5][1].stream, false);
+    assert.equal(calls[5][1].requestId, '');
+    await api.cloudAiChat({ messages: [], context: 'c', stream: true, requestId: 'cai-1' });
+    assert.equal(calls[6][1].stream, true);
+    assert.equal(calls[6][1].requestId, 'cai-1');
 });
 
 test('i18n 中英词典覆盖云端页核心文案与新增诊断文案', () => {
@@ -231,6 +236,16 @@ function makeCloudEnv(apiImpl, opts) {
         addEventListener() {},
         dispatchEvent() {},
     };
+    if (opts && opts.events) {
+        const handlers = {};
+        window.__TAURI__ = {
+            event: {
+                listen: async (name, fn) => { (handlers[name] = handlers[name] || []).push(fn); return () => {}; },
+            },
+        };
+        window.__testEvents = handlers;
+    }
+    if (opts && opts.marked) window.marked = opts.marked;
     if (opts && opts.sdk) {
         // 还原 powerbi-client UMD 的真实全局布局：embed 在 window.powerbi，models 在 window["powerbi-client"]
         window.powerbi = {
@@ -880,8 +895,8 @@ function makeStubReport() {
     };
     const bar = {
         name: 'bar1', title: '销售额', type: 'barChart',
-        exportData: async (t) => {
-            calls.push({ op: 'exportData', t });
+        exportData: async (t, rowsArg) => {
+            calls.push({ op: 'exportData', t, rows: rowsArg });
             const rows = [];
             for (let i = 0; i < 260; i++) rows.push(['M' + i, i]);
             return { columns: [{ name: 'Month' }, { name: 'Sales' }], rows };
@@ -891,6 +906,14 @@ function makeStubReport() {
         sortBy: async (req) => { calls.push({ op: 'sortBy', req }); },
     };
     const card = { name: 'card1', title: '总销售额', type: 'card', getFilters: async () => [] };
+    const bar2 = {
+        name: 'bar2', title: '明细表', type: 'tableEx',
+        exportData: async (t, rowsArg) => {
+            calls.push({ op: 'exportData', t, rows: rowsArg, visual: 'bar2' });
+            return { columns: [{ name: 'T.Col', displayName: '地区' }, { name: 'M' }], rows: [['华东', 1]] };
+        },
+        getFilters: async () => [],
+    };
     const page1 = {
         name: 'page1', displayName: '概览', isActive: true,
         getVisuals: async () => [slicer, bar, card],
@@ -899,7 +922,7 @@ function makeStubReport() {
     };
     const page2 = {
         name: 'page2', displayName: '明细', isActive: false,
-        getVisuals: async () => [],
+        getVisuals: async () => [bar2],
         getFilters: async () => [],
         setFilters: async (f) => { calls.push({ op: 'setPageFilters2', f }); },
     };
@@ -911,11 +934,11 @@ function makeStubReport() {
         getBookmarks: async () => [{ name: 'bm1', displayName: '年度视图', state: { pages: [] } }],
         bookmarksManager: { apply: async (n) => { calls.push({ op: 'applyBookmark', n }); } },
     };
-    return { report, calls, slicer, bar, card, page1, page2 };
+    return { report, calls, slicer, bar, card, bar2, page1, page2 };
 }
 
-function envWithTools(apiImpl) {
-    const env = makeCloudEnv(apiImpl || {});
+function envWithTools(apiImpl, opts) {
+    const env = makeCloudEnv(apiImpl || {}, opts);
     const stub = makeStubReport();
     const st = env.window.NexusCloud.state;
     st.embed = stub.report;
@@ -1060,7 +1083,7 @@ test('工具在报表未加载时返回明确错误', async () => {
     await assert.rejects(() => env.window.NexusCloud.cloudExecuteTool('get_report_pages', {}), /报表尚未加载完成/);
 });
 
-test('cloudAiSend 工具循环：执行 tool_calls、回传 role:"tool" 结果并渲染「已调用」状态', async () => {
+test('cloudAiSend 工具循环：执行 tool_calls、回传 role:"tool" 结果并渲染折叠工具卡片', async () => {
     const rounds = [];
     const { env, st } = envWithTools({
         cloudAiChat: async (a) => {
@@ -1077,6 +1100,10 @@ test('cloudAiSend 工具循环：执行 tool_calls、回传 role:"tool" 结果�
     env.document.getElementById('cloud-ai-text').value = '有哪些页面？';
     await env.window.cloudAiSend();
     assert.equal(rounds.length, 2);
+    // 每轮都带 stream + requestId（后端据此推送 cloud-ai-delta）
+    assert.equal(rounds[0].stream, true);
+    assert.ok(rounds[0].requestId && rounds[0].requestId.length > 4);
+    assert.notEqual(rounds[0].requestId, rounds[1].requestId);
     // 第一轮只有用户消息；第二轮带上 assistant tool_calls 与 role:"tool" 结果
     assert.deepEqual(rounds[0].messages, [{ role: 'user', content: '有哪些页面？' }]);
     const m2 = rounds[1].messages;
@@ -1089,15 +1116,21 @@ test('cloudAiSend 工具循环：执行 tool_calls、回传 role:"tool" 结果�
     assert.deepEqual(toolPayload.pages.map((p) => p.name), ['page1', 'page2']);
     // 不泄露访问令牌
     assert.ok(!JSON.stringify(rounds).includes('SECRET-TOKEN-XYZ'));
-    // 最终回复与工具状态行
+    // 最终回复与折叠工具卡片
     const last = st.chat[st.chat.length - 1];
     assert.equal(last.role, 'assistant');
     assert.equal(last.content, '共有 2 个页面：概览、明细。');
-    assert.deepEqual(plain(last.tools), ['get_report_pages']);
+    assert.equal(last.streaming, false);
+    assert.deepEqual(plain(last.toolCalls.map((c) => c.name)), ['get_report_pages']);
+    assert.equal(last.toolCalls[0].status, 'done');
+    assert.equal(last.toolCalls[0].argsText, '{}');
     const htmlOut = env.els['cloud-ai-messages'].innerHTML;
-    assert.match(htmlOut, /cloud-ai-tools/);
-    assert.match(htmlOut, /已调用：get_report_pages/);
+    assert.match(htmlOut, /<details class="cloud-ai-tool" data-status="done">/);
+    assert.match(htmlOut, /cloud-ai-tool-name">get_report_pages</);
+    assert.match(htmlOut, /已完成/);
+    assert.match(htmlOut, /cloud-ai-tool-pre/);
     assert.equal(st.busy, false);
+    assert.equal(st.aiStreamId, '');
     assert.equal(env.els['cloud-ai-send'].disabled, false);
 });
 
@@ -1138,16 +1171,20 @@ test('cloudAiSend 工具循环：最多 6 轮，超出时给出明确提示', as
     assert.equal(last.error, false);
 });
 
-test('i18n 覆盖报表副驾驶工具链新增文案（中英双向）', () => {
-    for (const s of ['已调用：', '正在调用工具...', '工具调用已达到上限（6 轮），请缩小问题范围后重试。', '报表尚未加载完成，请等待报表加载后再试。', '该图表不支持 exportData 数据导出。']) {
+test('i18n 覆盖报表副驾驶工具链与流式/折叠新增文案（中英双向）', () => {
+    for (const s of ['已调用：', '正在调用工具...', '工具调用已达到上限（6 轮），请缩小问题范围后重试。', '报表尚未加载完成，请等待报表加载后再试。', '该图表不支持 exportData 数据导出。',
+        '运行中', '已完成', '失败', '参数', '错误', '无参数',
+        '当前模型接口未接受工具调用，本次回答未读取实时报表数据（已退回纯上下文模式）。']) {
         assert.ok(i18n.includes(`"${s}":`), `缺少中文→英文词条: ${s}`);
     }
-    for (const s of ['Called: ', 'Calling tools...', 'Tool calls reached the limit (6 rounds); please narrow your question and try again.', 'exportData is not supported for this visual.']) {
+    for (const s of ['Called: ', 'Calling tools...', 'Tool calls reached the limit (6 rounds); please narrow your question and try again.', 'exportData is not supported for this visual.',
+        'Running', 'Done', 'Failed', 'Arguments', 'Error', 'No arguments',
+        'The model endpoint did not accept tool calls; this answer used context only and did not read live report data.']) {
         assert.ok(i18n.includes(`'${s}':`), `缺少英文→中文词条: ${s}`);
     }
 });
 
-test('cloud.rs / commands.rs / bridge.js 提供工具定义、tool_results 参数与 400 回退', () => {
+test('cloud.rs / commands.rs / bridge.js 提供工具定义、tool_results 参数、流式输出与 400 回退', () => {
     const rs = read('src/core/cloud.rs');
     const cmds = read('src/commands.rs');
     const bridge = read('frontend/bridge.js');
@@ -1162,9 +1199,175 @@ test('cloud.rs / commands.rs / bridge.js 提供工具定义、tool_results 参�
     assert.match(rs, /pub fn with_copilot_tools/);
     assert.match(rs, /pub fn strip_tools_for_retry/);
     assert.match(rs, /pub fn parse_chat_message/);
+    // 流式增量累加器 + 事件推送
+    assert.match(rs, /pub struct ChatStreamAcc/);
+    assert.match(rs, /pub fn apply\(&mut self, v: &Value\) -> String/);
     assert.match(cmds, /tool_results: Option<Vec<Value>>/);
+    assert.match(cmds, /stream: Option<bool>/);
+    assert.match(cmds, /request_id: Option<String>/);
+    assert.match(cmds, /"cloud-ai-delta"/);
+    assert.match(cmds, /cloudmod::ChatStreamAcc::default\(\)/);
+    assert.match(cmds, /"tools_unsupported": tools_unsupported/);
     assert.match(cmds, /cloudmod::with_copilot_tools\(/);
     assert.match(cmds, /cloudmod::strip_tools_for_retry\(/);
     assert.match(cmds, /"tool_calls": tool_calls/);
     assert.match(bridge, /tool_results: Array\.isArray\(toolResults\) \? toolResults : \[\]/);
+    assert.match(bridge, /stream: !!a\.stream/);
+    assert.match(bridge, /request_id: a\.requestId !== undefined \? a\.requestId/);
+});
+
+test('副驾驶助手回复用 marked 渲染 Markdown，并转义模型输出中的原始 HTML', async () => {
+    // 最小 marked 替身：把 **粗体** 转成 <strong>，原样返回其它文本
+    const fakeMarked = {
+        Renderer: function () {},
+        defaults: { renderer: { html() { return '<b>raw</b>'; } } },
+        parse(src, opts) {
+            assert.equal(opts.breaks, true);
+            assert.equal(typeof opts.renderer.html, 'function');
+            return String(src)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+        },
+    };
+    const env = makeCloudEnv({
+        cloudAiChat: async () => ({ content: '**总销售额**为 100\n<script>alert(1)</script>' }),
+    }, { marked: fakeMarked });
+    env.document.getElementById('cloud-ai-text').value = '总销售额？';
+    await env.window.cloudAiSend();
+    const htmlOut = env.els['cloud-ai-messages'].innerHTML;
+    assert.match(htmlOut, /cloud-ai-md markdown-content/);
+    assert.match(htmlOut, /<strong>总销售额<\/strong>/);
+    assert.ok(!/<script>/.test(htmlOut), '模型输出中的原始 HTML 必须被转义');
+    // 未加载 marked 时退化为转义文本 + 换行
+    const env2 = makeCloudEnv({ cloudAiChat: async () => ({ content: '第一行\n第二行' }) });
+    env2.document.getElementById('cloud-ai-text').value = 'hi';
+    await env2.window.cloudAiSend();
+    assert.match(env2.els['cloud-ai-messages'].innerHTML, /第一行<br>第二行/);
+    // marked 的 html 渲染器把原始 HTML 转义为文本
+    const r = Object.create(fakeMarked.defaults.renderer);
+    r.html = function (h) { return String(h).replace(/</g, '&lt;').replace(/>/g, '&gt;'); };
+    assert.equal(r.html('<b>x</b>'), '&lt;b&gt;x&lt;/b&gt;');
+});
+
+test('cloudAiSend 流式输出：cloud-ai-delta 事件按 request_id 追加到占位消息并实时重渲染', async () => {
+    const seen = [];
+    const { env, st } = envWithTools({
+        cloudAiChat: async (a) => {
+            const handlers = env.window.__testEvents['cloud-ai-delta'] || [];
+            assert.ok(handlers.length > 0, '应已监听 cloud-ai-delta');
+            // 不匹配的 request_id 被忽略
+            handlers.forEach((fn) => fn({ payload: { request_id: 'other', delta: '无关' } }));
+            handlers.forEach((fn) => fn({ payload: { request_id: a.requestId, delta: '第一段' } }));
+            assert.equal(st.chat[st.chat.length - 1].content, '第一段');
+            assert.match(env.els['cloud-ai-messages'].innerHTML, /cloud-ai-cursor/);
+            seen.push(env.els['cloud-ai-messages'].innerHTML);
+            handlers.forEach((fn) => fn({ payload: { request_id: a.requestId, delta: '第二段' } }));
+            return { content: '第一段第二段', tool_calls: null };
+        },
+    }, { events: true });
+    env.document.getElementById('cloud-ai-text').value = '讲个故事';
+    await env.window.cloudAiSend();
+    assert.equal(seen.length, 1);
+    assert.match(seen[0], /第一段/);
+    const last = st.chat[st.chat.length - 1];
+    assert.equal(last.content, '第一段第二段');
+    assert.equal(last.streaming, false);
+    const htmlOut = env.els['cloud-ai-messages'].innerHTML;
+    assert.ok(!/无关/.test(htmlOut), '不匹配 request_id 的增量应被忽略');
+    assert.ok(!/cloud-ai-cursor/.test(htmlOut), '结束后不再显示流式光标');
+});
+
+test('工具卡片：执行中显示运行中，失败显示错误状态与错误信息', async () => {
+    const rounds = [];
+    const { env, st } = envWithTools({
+        cloudAiChat: async (a) => {
+            rounds.push(a);
+            if (rounds.length === 1) {
+                return { content: null, tool_calls: [{ id: 'x1', type: 'function', function: { name: 'navigate_to_page', arguments: '{"page_name":"不存在"}' } }] };
+            }
+            return { content: '没有这个页面。' };
+        },
+    });
+    env.document.getElementById('cloud-ai-text').value = '跳页';
+    await env.window.cloudAiSend();
+    const last = st.chat[st.chat.length - 1];
+    assert.equal(last.toolCalls[0].status, 'error');
+    assert.match(last.toolCalls[0].error, /未找到页面/);
+    assert.match(last.toolCalls[0].argsText, /page_name/);
+    const htmlOut = env.els['cloud-ai-messages'].innerHTML;
+    assert.match(htmlOut, /data-status="error"/);
+    assert.match(htmlOut, /失败/);
+    assert.match(htmlOut, /cloud-ai-tool-pre error/);
+});
+
+test('cloudAiSend：后端 tools_unsupported 时在回复下提示未读取实时报表数据', async () => {
+    const { env, st } = envWithTools({
+        cloudAiChat: async () => ({ content: '根据上下文…', tool_calls: null, tools_unsupported: true }),
+    });
+    env.document.getElementById('cloud-ai-text').value = '总销售额？';
+    await env.window.cloudAiSend();
+    const last = st.chat[st.chat.length - 1];
+    assert.match(last.notice, /未接受工具调用/);
+    assert.match(env.els['cloud-ai-messages'].innerHTML, /cloud-ai-notice/);
+});
+
+test('get_visuals_data 修复：exportData 传 rows 参数、跨页图表先切页再恢复、列名优先 displayName', async () => {
+    const { stub, exec } = envWithTools();
+    const r = await exec('get_visuals_data', { visual_names: ['销售额'] });
+    const exp = stub.calls.find((c) => c.op === 'exportData');
+    assert.equal(exp.t, 0);
+    assert.equal(exp.rows, 200, 'exportData 必须显式传 rows 行数');
+    assert.deepEqual(r.visuals[0].columns, ['Month', 'Sales']);
+    // 非当前页图表：先切到其页面导出，结束后切回原页面
+    stub.calls.length = 0;
+    const other = await exec('get_visuals_data', { visual_names: ['明细表'] });
+    assert.equal(other.visuals[0].name, 'bar2');
+    assert.deepEqual(other.visuals[0].columns, ['地区', 'M'], '列名优先取 displayName');
+    assert.deepEqual(other.visuals[0].rows, [['华东', 1]]);
+    assert.deepEqual(stub.calls.filter((c) => c.op === 'setPage').map((c) => c.n), ['page2', 'page1']);
+    assert.equal(stub.page1.isActive, true, '导出后应恢复原活动页面');
+});
+
+test('get_current_pbi_context 的图表清单包含 card（KPI 卡片），跳过纯装饰性图表', async () => {
+    const { st, exec } = envWithTools();
+    st.embed = {
+        getPages: async () => [{
+            name: 'p', displayName: '首页', isActive: true,
+            getVisuals: async () => [
+                { name: 'card1', title: '总销售额', type: 'card', getSlicerState: async () => { throw new Error('no'); } },
+                { name: 'tb1', title: '', type: 'textbox', getSlicerState: async () => { throw new Error('no'); } },
+                { name: 'sh1', title: '', type: 'shape', getSlicerState: async () => { throw new Error('no'); } },
+            ],
+            getFilters: async () => [],
+        }],
+        getFilters: async () => [],
+    };
+    const ctx = await exec('get_current_pbi_context', {});
+    assert.match(ctx.text, /总销售额/);
+    assert.match(ctx.text, /card1/);
+    assert.ok(!/tb1/.test(ctx.text), 'textbox 不应出现在图表清单');
+    assert.ok(!/sh1/.test(ctx.text), 'shape 不应出现在图表清单');
+});
+
+test('cloudToolResultText：超长时缩行保持 JSON 合法，而不是从中间截断', () => {
+    const env = makeCloudEnv({});
+    const fit = env.window.NexusCloud.cloudToolResultText;
+    const rows = [];
+    for (let i = 0; i < 200; i++) rows.push(['M' + i, i, 'x'.repeat(200)]);
+    const out = { visuals: [{ name: 'v1', columns: ['a', 'b', 'c'], rows, rowCount: 200, truncated: true }] };
+    const full = JSON.stringify(out);
+    assert.ok(full.length > 24000, '测试数据应超过上限');
+    const s = fit(out);
+    assert.ok(s.length <= 24000, '结果应不超过上限');
+    const parsed = JSON.parse(s);
+    assert.equal(parsed.visuals[0].name, 'v1');
+    assert.ok(parsed.visuals[0].rows.length < 200 && parsed.visuals[0].rows.length > 0);
+    assert.equal(parsed.visuals[0].truncated, true);
+    assert.equal(parsed.visuals[0].rowsShown, parsed.visuals[0].rows.length);
+    // 极端情况：非 visuals 结构超长 → 合法 JSON 摘要
+    const huge = { text: 'y'.repeat(500) };
+    const s2 = fit(huge, 200);
+    const p2 = JSON.parse(s2);
+    assert.equal(p2.truncated, true);
+    assert.ok(p2.preview.length > 0);
 });

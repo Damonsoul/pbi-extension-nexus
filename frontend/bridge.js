@@ -2283,6 +2283,8 @@ async function browse_folder() {
             context: a.context || "",
             profile_id: a.profileId !== undefined ? a.profileId : (a.profile_id || ""),
             tool_results: Array.isArray(toolResults) ? toolResults : [],
+            stream: !!a.stream,
+            request_id: a.requestId !== undefined ? a.requestId : (a.request_id || ""),
         });
     }
 

@@ -949,6 +949,87 @@ pub fn parse_chat_message(v: &Value) -> (String, Option<Vec<Value>>) {
     (content, calls)
 }
 
+/// 流式响应增量累加器：拼接文本 delta，并按 index 合并 tool_calls 片段。
+/// 与 chat_stream_with_tools 的流式解析口径一致，供云端副驾驶的流式接口复用。
+#[derive(Default)]
+pub struct ChatStreamAcc {
+    pub content: String,
+    pub tool_frags: Vec<Value>,
+}
+
+impl ChatStreamAcc {
+    /// 消费一个 SSE 事件 JSON，返回本次新增的文本 delta（无文本时为空串）。
+    pub fn apply(&mut self, v: &Value) -> String {
+        let mut out = String::new();
+        let choice = match v.get("choices").and_then(|c| c.get(0)) {
+            Some(c) => c,
+            None => return out,
+        };
+        let delta = choice.get("delta").cloned().unwrap_or_else(|| json!({}));
+        if let Some(c) = delta.get("content").and_then(Value::as_str) {
+            if !c.is_empty() {
+                self.content.push_str(c);
+                out.push_str(c);
+            }
+        }
+        if let Some(calls) = delta.get("tool_calls").and_then(Value::as_array) {
+            for call in calls {
+                let idx = call.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                while self.tool_frags.len() <= idx {
+                    self.tool_frags.push(json!({
+                        "id": "",
+                        "type": "function",
+                        "function": {"name": "", "arguments": ""}
+                    }));
+                }
+                let slot = &mut self.tool_frags[idx];
+                if let Some(tid) = call.get("id").and_then(Value::as_str) {
+                    if !tid.is_empty() {
+                        slot["id"] = json!(tid);
+                    }
+                }
+                if let Some(f) = call.get("function") {
+                    if let Some(name) = f.get("name").and_then(Value::as_str) {
+                        let existing = slot["function"]["name"].as_str().unwrap_or("");
+                        if !name.is_empty() && existing.is_empty() {
+                            slot["function"]["name"] = json!(name);
+                        }
+                    }
+                    if let Some(a) = f.get("arguments").and_then(Value::as_str) {
+                        let prev = slot["function"]["arguments"]
+                            .as_str()
+                            .unwrap_or("")
+                            .to_owned();
+                        slot["function"]["arguments"] = json!(format!("{prev}{a}"));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// 组装好的 tool_calls（只保留有函数名的调用）；没有时返回 None。
+    pub fn tool_calls(&self) -> Option<Vec<Value>> {
+        let calls: Vec<Value> = self
+            .tool_frags
+            .iter()
+            .filter(|f| {
+                f.get("function")
+                    .and_then(|x| x.get("name"))
+                    .and_then(Value::as_str)
+                    .map(|n| !n.is_empty())
+                    .unwrap_or(false)
+            })
+            .cloned()
+            .collect();
+        if calls.is_empty() {
+            None
+        } else {
+            Some(calls)
+        }
+    }
+}
+
 /// 从一条 SSE 事件 JSON 中取增量文本。
 pub fn sse_delta(v: &Value) -> &str {
     v.get("choices")
@@ -1543,6 +1624,37 @@ mod tests {
             ),
             ("x".to_string(), None)
         );
+    }
+
+    #[test]
+    fn chat_stream_acc_concatenates_text_and_merges_tool_call_fragments() {
+        let mut acc = ChatStreamAcc::default();
+        let d1 = acc.apply(&json!({"choices": [{"delta": {"content": "你"}}]}));
+        let d2 = acc.apply(&json!({"choices": [{"delta": {"content": "好"}}]}));
+        assert_eq!(d1, "你");
+        assert_eq!(d2, "好");
+        assert_eq!(acc.content, "你好");
+        assert!(acc.tool_calls().is_none());
+        // tool_calls 分片：第一片带 id/name，后续片只追加 arguments
+        let d3 = acc.apply(&json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "call_a", "type": "function", "function": {"name": "get_visuals_data", "arguments": "{\"visual_"}}]}}]}));
+        assert_eq!(d3, "");
+        acc.apply(&json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "names\":[\"bar1\"]}"}}]}}]}));
+        acc.apply(&json!({"choices": [{"delta": {"tool_calls": [{"index": 1, "id": "call_b", "function": {"name": "get_report_pages", "arguments": "{}"}}]}}]}));
+        let calls = acc.tool_calls().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0]["id"], "call_a");
+        assert_eq!(calls[0]["type"], "function");
+        assert_eq!(calls[0]["function"]["name"], "get_visuals_data");
+        assert_eq!(
+            calls[0]["function"]["arguments"],
+            "{\"visual_names\":[\"bar1\"]}"
+        );
+        assert_eq!(calls[1]["function"]["name"], "get_report_pages");
+        // 无名片段被过滤；空事件不报错
+        let mut empty = ChatStreamAcc::default();
+        assert_eq!(empty.apply(&json!({})), "");
+        empty.apply(&json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": "{}"}}]}}]}));
+        assert!(empty.tool_calls().is_none());
     }
 
     #[test]

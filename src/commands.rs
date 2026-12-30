@@ -1768,11 +1768,14 @@ pub async fn cloud_open_report(
 
 #[tauri::command]
 pub async fn cloud_ai_chat(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     messages: Vec<Value>,
     context: String,
     profile_id: Option<String>,
     tool_results: Option<Vec<Value>>,
+    stream: Option<bool>,
+    request_id: Option<String>,
 ) -> Result<Value, String> {
     let cfg = state.snapshot_config();
     let profiles = cfg
@@ -1826,7 +1829,9 @@ pub async fn cloud_ai_chat(
     let url = format!("{}/chat/completions", api_base.trim_end_matches('/'));
     let full_messages =
         cloudmod::build_cloud_chat_messages(&context, &messages, tool_results.as_deref());
-    let base_body = cloudmod::build_chat_request(
+    let streaming = stream.unwrap_or(false);
+    let req_id = request_id.unwrap_or_default();
+    let mut base_body = cloudmod::build_chat_request(
         model,
         &full_messages,
         profile
@@ -1835,48 +1840,129 @@ pub async fn cloud_ai_chat(
             .unwrap_or(0.7),
         profile.get("extra_body"),
     );
-    let body = cloudmod::with_copilot_tools(base_body.clone(), &cloudmod::cloud_copilot_tools());
-    let (mut status, mut text) = cloud_chat_post(&state, &url, api_key, &body).await?;
-    if status == 400 {
-        // 部分供应商不支持 function calling（带 tools 直接 400）：去掉工具后重试一次，退回纯上下文模式。
-        let retry_body = cloudmod::strip_tools_for_retry(base_body);
-        let (retry_status, retry_text) =
-            cloud_chat_post(&state, &url, api_key, &retry_body).await?;
-        status = retry_status;
-        text = retry_text;
+    if streaming {
+        base_body["stream"] = json!(true);
     }
+    let body = cloudmod::with_copilot_tools(base_body.clone(), &cloudmod::cloud_copilot_tools());
+    let mut tools_unsupported = false;
+    let mut resp = cloud_chat_send(&state, &url, api_key, &body).await?;
+    if resp.status().as_u16() == 400 {
+        // 部分供应商不支持 function calling（带 tools 直接 400）：去掉工具后重试一次，退回纯上下文模式。
+        tools_unsupported = true;
+        let retry_body = cloudmod::strip_tools_for_retry(base_body);
+        resp = cloud_chat_send(&state, &url, api_key, &retry_body).await?;
+    }
+    let status = resp.status().as_u16();
     if status >= 400 {
+        let text = resp.text().await.unwrap_or_default();
         return Err(truncate_tool_output(
             &format!("模型返回 {status}: {text}"),
             300,
         ));
     }
-    let v: Value = serde_json::from_str(&text).map_err(|e| format!("解析模型响应失败: {e}"))?;
-    if let Some(err) = sse_inband_error(&v) {
+    if !streaming {
+        let text = resp.text().await.unwrap_or_default();
+        let v: Value = serde_json::from_str(&text).map_err(|e| format!("解析模型响应失败: {e}"))?;
+        if let Some(err) = sse_inband_error(&v) {
+            return Err(format!("模型返回错误: {err}"));
+        }
+        let (content, tool_calls) = cloudmod::parse_chat_message(&v);
+        return Ok(json!({
+            "content": content,
+            "tool_calls": tool_calls,
+            "tools_unsupported": tools_unsupported,
+        }));
+    }
+    // 流式：逐 delta 通过 cloud-ai-delta 事件推给前端，同时按 index 合并 tool_calls 片段。
+    use futures_util::StreamExt;
+    let mut bytes = resp.bytes_stream();
+    let mut acc = cloudmod::ChatStreamAcc::default();
+    let mut buf = String::new();
+    let mut raw = String::new();
+    let mut saw_sse = false;
+    let mut sse_error: Option<String> = None;
+    while let Some(chunk) = bytes.next().await {
+        if sse_error.is_some() {
+            break;
+        }
+        let chunk = chunk.map_err(|e| format!("连接模型失败: 流式响应中断 ({e})"))?;
+        let piece = String::from_utf8_lossy(&chunk);
+        raw.push_str(&piece);
+        buf.push_str(&piece);
+        while let Some((pos, sep_len)) = find_sse_separator(&buf) {
+            let block = buf[..pos].to_string();
+            buf = buf[pos + sep_len..].to_string();
+            for line in block.lines() {
+                let line = line.strip_prefix("data:").unwrap_or(line).trim();
+                if line.is_empty() || line == "[DONE]" {
+                    continue;
+                }
+                if let Ok(v) = serde_json::from_str::<Value>(line) {
+                    saw_sse = true;
+                    if let Some(err) = sse_inband_error(&v) {
+                        sse_error = Some(err);
+                        break;
+                    }
+                    let delta = acc.apply(&v);
+                    if !delta.is_empty() && !req_id.is_empty() {
+                        let _ = app.emit(
+                            "cloud-ai-delta",
+                            json!({"request_id": req_id, "delta": delta}),
+                        );
+                    }
+                }
+            }
+            if sse_error.is_some() {
+                break;
+            }
+        }
+    }
+    if let Some(err) = sse_error {
         return Err(format!("模型返回错误: {err}"));
     }
-    let (content, tool_calls) = cloudmod::parse_chat_message(&v);
-    Ok(json!({"content": content, "tool_calls": tool_calls}))
+    if !saw_sse {
+        // 供应商忽略 stream，直接返回完整 JSON：按非流式解析并补发一次 delta。
+        if let Ok(v) = serde_json::from_str::<Value>(raw.trim()) {
+            if let Some(err) = sse_inband_error(&v) {
+                return Err(format!("模型返回错误: {err}"));
+            }
+            let (content, tool_calls) = cloudmod::parse_chat_message(&v);
+            if !content.is_empty() && !req_id.is_empty() {
+                let _ = app.emit(
+                    "cloud-ai-delta",
+                    json!({"request_id": req_id, "delta": content}),
+                );
+            }
+            return Ok(json!({
+                "content": content,
+                "tool_calls": tool_calls,
+                "tools_unsupported": tools_unsupported,
+            }));
+        }
+    }
+    let tool_calls = acc.tool_calls();
+    Ok(json!({
+        "content": acc.content,
+        "tool_calls": tool_calls,
+        "tools_unsupported": tools_unsupported,
+    }))
 }
 
-/// 向 OpenAI 兼容的 chat/completions 端点发起一次非流式请求，返回 (状态码, 响应文本)。
-async fn cloud_chat_post(
+/// 向 OpenAI 兼容的 chat/completions 端点发起一次请求，返回原始响应（流式/非流式由调用方读取）。
+async fn cloud_chat_send(
     state: &State<'_, Arc<AppState>>,
     url: &str,
     api_key: &str,
     body: &Value,
-) -> Result<(u16, String), String> {
-    let resp = state
+) -> Result<reqwest::Response, String> {
+    state
         .http
         .post(url)
         .header("Authorization", format!("Bearer {api_key}"))
         .json(body)
         .send()
         .await
-        .map_err(|e| format!("连接模型服务失败: {e}"))?;
-    let status = resp.status().as_u16();
-    let text = resp.text().await.unwrap_or_default();
-    Ok((status, text))
+        .map_err(|e| format!("连接模型服务失败: {e}"))
 }
 
 // ---------------------------------------------------------------------------

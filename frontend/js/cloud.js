@@ -39,6 +39,7 @@
         aiOpen: true,
         profiles: [],
         profileId: "",
+        aiStreamId: "",
     };
 
     function api() {
@@ -872,7 +873,7 @@
                 const title = v.title || (st && st.targets && st.targets[0] && st.targets[0].column) || "无标题";
                 slicerLines.push("- 标题: '" + title + "' | 当前选中: " + JSON.stringify(cv) + " | 唯一Name: '" + v.name + "'");
                 slicerList.push({ name: v.name, title: v.title || "", values: cv });
-            } else if (!["card", "shape", "image"].includes(v.type)) {
+            } else if (!["textbox", "shape", "image", "actionButton", "pageNavigator", "bookmarkNavigator"].includes(v.type)) {
                 visLines.push("- 标题: '" + (v.title || "无标题") + "' | 类型: " + v.type + " | 唯一Name: '" + v.name + "'");
             }
             visualList.push({ name: v.name, title: v.title || "", type: v.type || "", page: active.displayName || active.name });
@@ -952,15 +953,59 @@
     }
     function cloudClearChat() {
         state.chat = [];
+        state.aiStreamId = "";
         cloudRenderChat();
     }
-    // 工具调用状态行（紧凑小标签，显示在助手回复上方）
-    function cloudToolsLine(m) {
-        if (!m || !Array.isArray(m.tools) || !m.tools.length) return "";
-        const names = [];
-        m.tools.forEach(function (n) { if (n && names.indexOf(n) < 0) names.push(n); });
-        if (!names.length) return "";
-        return '<div class="cloud-ai-tools">' + esc(cloudTr("已调用：", "Called: ")) + esc(names.join(cloudTr("、", ", "))) + '</div>';
+    // 助手回复的 Markdown 渲染：复用「智能对话」已配置好的全局 marked（代码块复制按钮 / 表格样式），
+    // 未加载时退化为转义文本 + 换行；模型输出中的原始 HTML 一律转义为文本显示。
+    function cloudRenderMarkdown(text) {
+        const src = String(text == null ? "" : text);
+        const m = window.marked;
+        if (m && typeof m.parse === "function") {
+            try {
+                let renderer = null;
+                try {
+                    const base = m.defaults && m.defaults.renderer;
+                    renderer = base ? Object.create(base) : (typeof m.Renderer === "function" ? new m.Renderer() : null);
+                    if (renderer) {
+                        renderer.html = function (html) {
+                            return esc(typeof html === "string" ? html : (html && html.text) || "");
+                        };
+                    }
+                } catch (_) { renderer = null; }
+                const html = renderer ? m.parse(src, { renderer: renderer, breaks: true, gfm: true }) : m.parse(src);
+                if (typeof html === "string") return html;
+            } catch (_) { /* 回退纯文本 */ }
+        }
+        return esc(src).replace(/\n/g, "<br>");
+    }
+    // 工具调用折叠卡片：每次调用一个 <details>，摘要行显示工具名与状态，展开看参数 / 错误
+    function cloudToolCallsHtml(m) {
+        const calls = (m && Array.isArray(m.toolCalls)) ? m.toolCalls : [];
+        if (!calls.length) return "";
+        const items = calls.map(function (c) {
+            const status = c.status || "done";
+            const label = status === "running" ? cloudTr("运行中", "Running")
+                : (status === "error" ? cloudTr("失败", "Failed") : cloudTr("已完成", "Done"));
+            const icon = status === "running" ? "bi-hourglass-split"
+                : (status === "error" ? "bi-exclamation-circle" : "bi-check-circle");
+            let body = "";
+            if (c.argsText) {
+                body += '<div class="cloud-ai-tool-label">' + esc(cloudTr("参数", "Arguments")) + '</div>' +
+                    '<pre class="cloud-ai-tool-pre">' + esc(c.argsText) + '</pre>';
+            }
+            if (c.error) {
+                body += '<div class="cloud-ai-tool-label">' + esc(cloudTr("错误", "Error")) + '</div>' +
+                    '<pre class="cloud-ai-tool-pre error">' + esc(c.error) + '</pre>';
+            }
+            if (!body) body = '<div class="cloud-ai-tool-label">' + esc(cloudTr("无参数", "No arguments")) + '</div>';
+            return '<details class="cloud-ai-tool" data-status="' + esc(status) + '">' +
+                '<summary class="cloud-ai-tool-summary"><i class="bi ' + icon + '"></i>' +
+                '<span class="cloud-ai-tool-name">' + esc(c.name || "") + '</span>' +
+                '<span class="cloud-ai-tool-status">' + esc(label) + '</span></summary>' +
+                '<div class="cloud-ai-tool-body">' + body + '</div></details>';
+        }).join("");
+        return '<div class="cloud-ai-tools">' + items + '</div>';
     }
     function cloudRenderChat() {
         const box = $("cloud-ai-messages");
@@ -972,9 +1017,19 @@
             if (m.role === "user") {
                 return '<div class="cloud-ai-row user"><div class="cloud-ai-bubble">' + esc(m.content) + '</div></div>';
             }
+            const tools = cloudToolCallsHtml(m);
+            const hasContent = !!(m.content && String(m.content).trim());
+            let contentHtml = "";
+            if (hasContent) {
+                contentHtml = '<div class="cloud-ai-md markdown-content">' + cloudRenderMarkdown(m.content) + '</div>';
+            } else if (m.streaming && !tools) {
+                contentHtml = '<div class="cloud-ai-thinking">' + esc(t("思考中...", "Thinking...")) + '</div>';
+            }
+            if (m.streaming && hasContent) contentHtml += '<span class="cloud-ai-cursor"></span>';
+            const notice = m.notice ? '<div class="cloud-ai-notice">' + esc(m.notice) + '</div>' : '';
             return '<div class="cloud-ai-row assistant">' +
                 '<div class="cloud-ai-avatar"><i class="bi bi-robot"></i></div>' +
-                '<div class="cloud-ai-body' + (m.error ? ' error' : '') + '">' + cloudToolsLine(m) + esc(m.content) + '</div>' +
+                '<div class="cloud-ai-body' + (m.error ? ' error' : '') + '">' + tools + contentHtml + notice + '</div>' +
                 '</div>';
         }).join("");
         box.scrollTop = box.scrollHeight;
@@ -1080,6 +1135,9 @@
         return { success: true, page: { name: target.name, displayName: target.displayName || target.name } };
     }
 
+    // 无数据可导出的装饰性图表类型（读取数据时跳过）
+    const CLOUD_NON_DATA_VISUALS = ["textbox", "shape", "image", "actionButton", "pageNavigator", "bookmarkNavigator"];
+
     async function cloudToolGetVisualsData(args) {
         const rep = cloudRequireReport();
         const a = args || {};
@@ -1096,6 +1154,15 @@
             const visuals = (await active.getVisuals()) || [];
             visuals.forEach(function (v) { targets.push({ page: active, visual: v }); });
         }
+        // 非当前页的图表未渲染，exportData 会失败：先切到其所在页导出，结束后切回原页面
+        let startPage = null;
+        let currentPage = null;
+        try {
+            const pages = (await rep.getPages()) || [];
+            const act = pages.find(function (p) { return p && p.isActive; });
+            startPage = act ? act.name : null;
+            currentPage = startPage;
+        } catch (_) {}
         const results = [];
         for (const t of targets) {
             const v = t.visual;
@@ -1105,15 +1172,22 @@
                 type: v.type || "",
                 page: t.page ? (t.page.displayName || t.page.name) : "",
             };
+            if (CLOUD_NON_DATA_VISUALS.indexOf(v.type) >= 0) continue;
             if (typeof v.exportData !== "function") {
                 item.error = cloudTr("该图表不支持 exportData 数据导出。", "exportData is not supported for this visual.");
                 results.push(item);
                 continue;
             }
             try {
-                const data = await v.exportData(exportType);
+                const targetPage = t.page && t.page.name ? t.page.name : "";
+                if (targetPage && targetPage !== currentPage && typeof rep.setPage === "function") {
+                    await rep.setPage(targetPage);
+                    currentPage = targetPage;
+                }
+                // rows 必须显式传数值：SDK 以 {rows, exportDataType} 发给服务端，省略 rows 会被拒
+                const data = await v.exportData(exportType, CLOUD_VISUAL_ROW_LIMIT);
                 const rows = (data && Array.isArray(data.rows)) ? data.rows : [];
-                item.columns = ((data && data.columns) || []).map(function (c) { return (c && (c.name || c.displayName)) || ""; });
+                item.columns = ((data && data.columns) || []).map(function (c) { return (c && (c.displayName || c.name)) || ""; });
                 item.rows = rows.slice(0, CLOUD_VISUAL_ROW_LIMIT);
                 item.rowCount = rows.length;
                 if (rows.length > CLOUD_VISUAL_ROW_LIMIT) item.truncated = true;
@@ -1121,6 +1195,10 @@
                 item.error = errText(e);
             }
             results.push(item);
+        }
+        // 恢复到最初的页面，避免副驾驶在后台悄悄切走用户正在看的页面
+        if (currentPage && startPage && currentPage !== startPage && typeof rep.setPage === "function") {
+            try { await rep.setPage(startPage); } catch (_) {}
         }
         return { visuals: results };
     }
@@ -1314,12 +1392,57 @@
         return await fn(a && typeof a === "object" ? a : {});
     }
 
-    // 把一条工具结果裁剪为可回传模型的字符串（避免超大结果撑爆上下文）
-    function cloudToolResultText(out) {
+    // 把一条工具结果裁剪为可回传模型的字符串：超长时优先减少各图表的行数（保持 JSON 合法），
+    // 而不是从字符串中间截断（半截 JSON 会让模型读错数据）
+    function cloudToolResultText(out, maxLen) {
+        const limit = maxLen || 24000;
         let s = "";
         try { s = JSON.stringify(out); } catch (_) { s = JSON.stringify({ error: String(out) }); }
-        if (s.length > 24000) s = s.slice(0, 24000) + "...(truncated)";
-        return s;
+        if (s.length <= limit) return s;
+        if (out && Array.isArray(out.visuals)) {
+            try {
+                const copy = JSON.parse(JSON.stringify({ visuals: out.visuals }));
+                const vis = copy.visuals;
+                let guard = 0;
+                while (JSON.stringify(copy).length > limit && guard < 64) {
+                    guard++;
+                    // 每次把行数最多的图表行数减半，并标注已截断
+                    let best = null;
+                    let bestRows = 1;
+                    vis.forEach(function (v) {
+                        if (v && Array.isArray(v.rows) && v.rows.length > bestRows) { best = v; bestRows = v.rows.length; }
+                    });
+                    if (!best) break;
+                    best.rows = best.rows.slice(0, Math.floor(best.rows.length / 2));
+                    best.truncated = true;
+                    best.rowsShown = best.rows.length;
+                }
+                s = JSON.stringify(copy);
+                if (s.length <= limit) return s;
+            } catch (_) { /* 回退摘要 */ }
+        }
+        // 仍然超长：返回合法的 JSON 摘要，保留开头预览
+        return JSON.stringify({ truncated: true, preview: s.slice(0, Math.max(0, limit - 80)) });
+    }
+
+    // 监听后端流式事件 cloud-ai-delta：按 request_id 匹配当前轮次，把增量文本拼进占位消息并重渲染
+    let _aiDeltaBound = false;
+    function cloudBindAiStreamEvents() {
+        if (_aiDeltaBound) return;
+        const ev = (window.__TAURI__ && window.__TAURI__.event) || null;
+        if (!ev || typeof ev.listen !== "function") return;
+        _aiDeltaBound = true;
+        try {
+            const p = ev.listen("cloud-ai-delta", function (e) {
+                const payload = (e && e.payload) || {};
+                if (!payload.request_id || payload.request_id !== state.aiStreamId) return;
+                const m = state.chat[state.chat.length - 1];
+                if (!m || m.role !== "assistant" || !m.streaming) return;
+                m.content = (m.content || "") + (payload.delta || "");
+                cloudRenderChat();
+            });
+            if (p && typeof p.catch === "function") p.catch(function () { _aiDeltaBound = false; });
+        } catch (_) { _aiDeltaBound = false; }
     }
 
     async function cloudAiSend() {
@@ -1331,10 +1454,12 @@
         state.busy = true;
         const send = $("cloud-ai-send");
         if (send) send.disabled = true;
+        cloudBindAiStreamEvents();
         cloudAppendMessage("user", text, false);
-        cloudAppendMessage("assistant", t("思考中...", "Thinking..."), false);
+        state.chat.push({ role: "assistant", content: "", error: false, streaming: true, toolCalls: [] });
         const placeholderIdx = state.chat.length - 1;
-        const calledTools = [];
+        const allToolCalls = [];
+        let toolsUnsupported = false;
         try {
             const msgs = state.chat.filter(function (m, i) {
                 return m.role !== "assistant" || (i !== placeholderIdx && !m.error);
@@ -1342,29 +1467,45 @@
               .map(function (m) { return { role: m.role, content: m.content }; });
             let finalText = "";
             for (let round = 0; round < CLOUD_AI_MAX_ROUNDS; round++) {
-                const res = await api().cloudAiChat({ messages: msgs, context: state.context, profileId: state.profileId || "" });
+                const reqId = "cai-" + Date.now().toString(36) + "-" + round + "-" + Math.random().toString(36).slice(2, 8);
+                state.aiStreamId = reqId;
+                const res = await api().cloudAiChat({
+                    messages: msgs, context: state.context, profileId: state.profileId || "",
+                    stream: true, requestId: reqId,
+                });
+                state.aiStreamId = "";
+                if (res && res.tools_unsupported) toolsUnsupported = true;
                 const calls = (res && Array.isArray(res.tool_calls)) ? res.tool_calls : [];
-                if (!calls.length) { finalText = (res && res.content) || ""; break; }
+                if (!calls.length) { finalText = (res && res.content) || state.chat[placeholderIdx].content || ""; break; }
                 // 记录 assistant 的 tool_calls 消息，再追加每个工具的真实结果
                 msgs.push({ role: "assistant", content: (res && res.content) || "", tool_calls: calls });
+                state.chat[placeholderIdx].content = "";
                 for (const tc of calls) {
                     const fn = (tc && tc.function) || {};
                     const name = fn.name || "";
                     let args = {};
-                    try { args = fn.arguments ? (typeof fn.arguments === "string" ? JSON.parse(fn.arguments) : fn.arguments) : {}; } catch (_) { args = {}; }
+                    let argsText = "{}";
+                    try {
+                        if (fn.arguments) {
+                            argsText = typeof fn.arguments === "string" ? fn.arguments : JSON.stringify(fn.arguments);
+                            args = typeof fn.arguments === "string" ? JSON.parse(fn.arguments) : fn.arguments;
+                        }
+                    } catch (_) { args = {}; }
+                    if (argsText.length > 600) argsText = argsText.slice(0, 600) + "...";
+                    const rec = { name: name, argsText: argsText, status: "running" };
+                    allToolCalls.push(rec);
+                    state.chat[placeholderIdx].toolCalls = allToolCalls.slice();
+                    cloudRenderChat();
                     let out;
                     try {
                         out = await cloudExecuteTool(name, args);
+                        rec.status = "done";
                     } catch (e) {
                         out = { error: errText(e) };
+                        rec.status = "error";
+                        rec.error = errText(e);
                     }
-                    if (name) calledTools.push(name);
-                    state.chat[placeholderIdx] = {
-                        role: "assistant",
-                        content: cloudTr("正在调用工具...", "Calling tools..."),
-                        error: false,
-                        tools: calledTools.slice(),
-                    };
+                    state.chat[placeholderIdx].toolCalls = allToolCalls.slice();
                     cloudRenderChat();
                     msgs.push({ role: "tool", tool_call_id: (tc && tc.id) || "", name: name, content: cloudToolResultText(out) });
                 }
@@ -1375,20 +1516,28 @@
                         "Tool calls reached the limit (6 rounds); please narrow your question and try again.");
                 }
             }
+            state.aiStreamId = "";
             state.chat[placeholderIdx] = {
                 role: "assistant",
                 content: finalText,
                 error: false,
-                tools: calledTools.length ? calledTools.slice() : undefined,
+                streaming: false,
+                toolCalls: allToolCalls.length ? allToolCalls.slice() : undefined,
+                notice: toolsUnsupported ? cloudTr(
+                    "当前模型接口未接受工具调用，本次回答未读取实时报表数据（已退回纯上下文模式）。",
+                    "The model endpoint did not accept tool calls; this answer used context only and did not read live report data.") : undefined,
             };
         } catch (e) {
+            state.aiStreamId = "";
             state.chat[placeholderIdx] = {
                 role: "assistant",
                 content: errText(e),
                 error: true,
-                tools: calledTools.length ? calledTools.slice() : undefined,
+                streaming: false,
+                toolCalls: allToolCalls.length ? allToolCalls.slice() : undefined,
             };
         } finally {
+            state.aiStreamId = "";
             state.busy = false;
             if (send) send.disabled = false;
             cloudRenderChat();
@@ -1428,11 +1577,14 @@
     window.cloudAiAutoGrow = cloudAiAutoGrow;
     window.cloudAiSend = cloudAiSend;
     window.cloudExecuteTool = cloudExecuteTool;
+    cloudBindAiStreamEvents();
     window.NexusCloud = {
         state: state,
         cloudSyncContext: cloudSyncContext,
         cloudRenderChat: cloudRenderChat,
         cloudExecuteTool: cloudExecuteTool,
         cloudCollectContext: cloudCollectContext,
+        cloudToolResultText: cloudToolResultText,
+        cloudRenderMarkdown: cloudRenderMarkdown,
     };
 })();
