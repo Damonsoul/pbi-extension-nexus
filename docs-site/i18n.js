@@ -35,7 +35,6 @@
   pair('footer.rights', 'Nexus · Power BI semantic model workbench', 'Nexus · Power BI 语义模型工作台');
 
   // ---- 首页 hero ----
-  pair('hero.badge', 'Rust + Tauri 2 · Local-first · v2.1', 'Rust + Tauri 2 · 本地优先 · v2.1');
   pair('hero.title1', 'The all-in-one workbench for', 'Power BI 语义模型的');
   pair('hero.title2', 'Power BI semantic models', '全能工作台');
   pair('hero.sub', 'DAX editing, model lineage, PBIP/TMDL offline editing, field parameters, function marketplace, MCP server and AI chat — one desktop app. Your data stays local.', 'DAX 编辑、模型血缘、PBIP/TMDL 离线编辑、字段参数、函数市场、MCP 服务器与 AI 对话 —— 一个桌面应用全装下，数据不出本机。');
@@ -147,6 +146,63 @@
   pair('dl.repo', 'GitHub repository', 'GitHub 仓库');
   pair('dl.note', 'Registers as a Power BI Desktop external tool on install · Windows 10/11 x64', '安装后自动注册为 Power BI Desktop 外部工具 · 支持 Windows 10/11 x64');
   pair('dl.variant.note', 'The full version works offline. The lite version is smaller and fetches the .NET 8 runtime during installation.', '完整版离线可用；轻量版体积小，安装时联网自动获取 .NET 8 运行时。');
+
+  pair('nav.latest', 'What’s new', '最新功能');
+  pair('nav.support', 'Sponsor', '赞助支持');
+  pair('hero.badge', 'Rust + Tauri 2 · Local-first · v2.2.12', 'Rust + Tauri 2 · 本地优先 · v2.2.12');
+  pair('sec.latest.tag', 'What’s new', '最新功能');
+  pair('sec.latest.title', 'More control for daily Power BI work', '让日常 Power BI 工作更顺手');
+  pair('sec.latest.sub', 'The v2.2.12 main line adds focused tools for setup, recovery, cloud reports and safer editing.', 'v2.2.12 当前主线补齐设置、恢复、云端报表与更安全编辑所需的实用工具。');
+  pair('f.settings.t', 'Settings search & unified UI', '设置搜索与统一 UI');
+  pair('f.settings.d', 'Find settings by keyword and use consistent searchable dropdowns throughout the app.', '按关键词查找设置，应用内下拉选择器统一并支持搜索。');
+  pair('f.sync.t', 'Sync and backup', '同步与备份');
+  pair('f.sync.d', 'Create optional encrypted backups and sync configuration, conversations and project copies through supported channels.', '创建可选口令加密的备份，并通过支持的通道同步配置、会话与项目副本。');
+  pair('f.cloud.t', 'Cloud reports', '云端报表');
+  pair('f.cloud.d', 'Sign in to supported Power BI cloud environments, browse workspaces and reports, and open a report in the work area.', '登录支持的 Power BI 云端环境，浏览工作区与报表，并在工作区打开报表。');
+  pair('f.insight.t', 'Nexus Insight / 灵枢', 'Nexus Insight / 灵枢');
+  pair('f.insight.d', 'Ask questions about the current report in the side panel. Availability depends on the configured cloud and model connection.', '在报表旁的侧栏询问当前报表。实际可用性取决于已配置的云端环境与模型连接。');
+  pair('f.pbipgate.t', 'PBIP experimental gate', 'PBIP 实验开关');
+  pair('f.pbipgate.d', 'PBIP project operations require an explicit setting and remain off by default. Back up your project before enabling it.', 'PBIP 项目操作需要显式开启设置，默认关闭；开启前请先备份项目。');
+  pair('f.htmleditor.t', 'HTML editor preview safety', 'HTML 编辑器预览安全');
+  pair('f.htmleditor.d', 'Edit and preview HTML measures in the workspace, but treat previewed HTML as untrusted and avoid secrets or unsafe external resources.', '可在工作区编辑并预览 HTML 度量值，但要把预览内容当作不可信内容，避免放入密钥或不安全外链。');
+  pair('t.search', 'Searchable', '可搜索');
+  pair('t.backup', 'Recovery', '可恢复');
+  pair('t.cloud', 'Power BI cloud', 'Power BI 云端');
+  pair('t.ai', 'AI side panel', 'AI 侧栏');
+  pair('t.experiment', 'Off by default', '默认关闭');
+  pair('t.warning', 'Untrusted HTML', '不可信 HTML');
+  pair('sec.support.tag', 'Support', '支持项目');
+  pair('sec.support.title', 'Help keep Nexus moving', '支持 Nexus 持续更新');
+  pair('sec.support.d', 'If Nexus helps your Power BI work, you can support development through the GitHub Sponsors account listed in the repository funding file.', '如果 Nexus 对你的 Power BI 工作有帮助，可以通过仓库资助文件中列出的 GitHub Sponsors 支持开发。');
+  pair('sec.support.btn', 'GitHub Sponsors', 'GitHub Sponsors');
+  pair('sec.support.note', 'No Buy Me a Coffee account is configured for this repository.', '本仓库未配置 Buy Me a Coffee 账户。');
+
+  // 发布说明
+  pair('rel.head.t', 'Release notes', '发布说明');
+  pair('rel.current', 'current main', '当前 main');
+  pair('rel.v2212.t', 'Current main: settings search, sync/backup, cloud reports and safer experimental editing', '当前 main：设置搜索、同步备份、云端报表与更安全的实验性编辑');
+  pair('rel.v2212.1', '<b>Settings</b>: keyword search and consistent searchable dropdowns make larger settings pages easier to navigate.', '<b>设置</b>：关键词搜索与统一的可搜索下拉选择器，让设置项更多时也能快速定位。');
+  pair('rel.v2212.2', '<b>Sync and backup</b>: keep encrypted local backups and synchronize supported configuration, conversation and project copies.', '<b>同步与备份</b>：保留可选加密的本地备份，并同步支持的配置、会话与项目副本。');
+  pair('rel.v2212.3', '<b>Cloud reports</b>: browse supported workspaces and reports, then open the Nexus Insight side panel beside the report.', '<b>云端报表</b>：浏览支持的工作区与报表，并在报表旁打开灵枢侧栏。');
+  pair('rel.v2212.4', '<b>PBIP safety gate</b>: project operations stay disabled until the experimental setting is explicitly enabled.', '<b>PBIP 安全开关</b>：在设置中显式开启实验功能前，项目操作保持禁用。');
+  pair('rel.v2212.5', '<b>HTML editor</b>: source editing and live preview are available, with a reminder to treat previewed HTML as untrusted.', '<b>HTML 编辑器</b>：支持源码编辑与实时预览，并明确提醒将预览 HTML 视为不可信内容。');
+  pair('rel.v2212.6', '<b>No fabricated screenshots</b>: the docs use text cards where current cloud or HTML-editor captures are not available.', '<b>文档说明</b>：云端与 HTML 编辑器暂无真实截图的位置使用文字卡片，不生成伪造图片。');
+
+  // 功能文档
+  pair('doc.latest.t', 'Latest features in v2.2.12', 'v2.2.12 最新功能');
+  pair('doc.latest.d', 'These capabilities are documented as text cards because the repository does not currently contain screenshots for the cloud report and HTML editor flows.', '云端报表与 HTML 编辑器流程当前没有对应真实截图，因此这里使用文字卡片说明，不生成占位图片。');
+  pair('doc.latest.settings.t', 'Settings search and unified selectors', '设置搜索与统一选择器');
+  pair('doc.latest.settings.d', 'Use the settings search box to filter sections by keyword. The app also uses a consistent searchable dropdown for longer lists.', '用设置页搜索框按关键词筛选分区；较长的选项列表使用统一的可搜索下拉选择器。');
+  pair('doc.latest.sync.t', 'Sync and backup', '同步与备份');
+  pair('doc.latest.sync.d', 'Backups can protect configuration, conversations and project copies. Supported remote channels include a folder, WebDAV and a private GitHub repository; review the target and credentials before enabling automatic sync.', '备份可保护配置、会话与项目副本。支持文件夹、WebDAV 与 GitHub 私有仓库通道；开启自动同步前请确认目标位置和凭据。');
+  pair('doc.latest.cloud.t', 'Cloud reports and Nexus Insight', '云端报表与灵枢');
+  pair('doc.latest.cloud.d', 'The cloud page supports supported Power BI cloud environments, workspace/report browsing and a report view with the Nexus Insight (灵枢) side panel. Login, tenant and model availability affect what can be opened.', '云端页面支持相应 Power BI 云端环境、工作区/报表浏览，以及带 Nexus Insight（灵枢）侧栏的报表视图。登录、租户和模型可用性会影响实际可打开内容。');
+  pair('doc.latest.pbip.t', 'PBIP experimental switch', 'PBIP 实验开关');
+  pair('doc.latest.pbip.d', 'PBIP project operations are guarded by the `pbip_experimental` setting and are off by default. Enable only when you understand the risk and have a recent backup.', 'PBIP 项目操作受 `pbip_experimental` 设置保护，默认关闭。只有在理解风险且已有最新备份时才建议开启。');
+  pair('doc.latest.html.t', 'HTML editor preview', 'HTML 编辑器预览');
+  pair('doc.latest.html.d', 'The editor exposes source and live-preview areas for HTML measures. Preview HTML is untrusted content: do not paste API keys, tokens or sensitive data, and avoid unsafe external scripts/resources.', '编辑器为 HTML 度量值提供源码区与实时预览区。预览 HTML 属于不可信内容：不要粘贴 API Key、Token 或敏感数据，也不要加载不安全的外部脚本/资源。');
+  pair('doc.latest.cloud.image', 'Suggested image: add a real cloud-report + Nexus Insight screenshot before publishing. No placeholder image is generated.', '配图位置：建议发布前补一张真实的云端报表 + 灵枢面板截图；当前仓库没有对应截图，因此不生成占位图。');
+  pair('doc.latest.html.image', 'Suggested image: add a real HTML editor source/preview screenshot before publishing. No placeholder image is generated.', '配图位置：建议发布前补一张真实的 HTML 编辑器源码/预览截图；当前仓库没有对应截图，因此不生成占位图。');
 
   // 发布说明
   pair('rel.head.t', 'Release notes', '发布说明');
