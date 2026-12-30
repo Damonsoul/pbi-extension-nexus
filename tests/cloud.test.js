@@ -42,8 +42,8 @@ test('index.html 含左侧云端菜单项与独立页面容器', () => {
 
 test('index.html 加载 powerbi 客户端与 cloud.js/cloud.css', () => {
     assert.match(html, /<script src="lib\/js\/powerbi\.min\.js"><\/script>/);
-    assert.match(html, /<script src="js\/cloud\.js\?v=1\.5"><\/script>/);
-    assert.match(html, /<link href="css\/cloud\.css\?v=1\.5" rel="stylesheet">/);
+    assert.match(html, /<script src="js\/cloud\.js\?v=1\.6"><\/script>/);
+    assert.match(html, /<link href="css\/cloud\.css\?v=1\.6" rel="stylesheet">/);
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/lib/js/powerbi.min.js')), 'powerbi.min.js 必须存在');
     assert.ok(fs.existsSync(path.join(ROOT, 'frontend/css/cloud.css')), 'cloud.css 必须存在');
 });
@@ -121,10 +121,10 @@ test('bridge cloud wrappers 把参数映射到 Rust snake_case invoke', async ()
 });
 
 test('i18n 中英词典覆盖云端页核心文案与新增诊断文案', () => {
-    for (const s of ['云端报表', '登录云端 Power BI', '世纪互联', '国际版', '工作区', '报表副驾驶', '退出登录']) {
+    for (const s of ['云端报表', '登录云端 Power BI', '世纪互联', '国际版', '工作区', '报表灵犀', '退出登录']) {
         assert.ok(i18n.includes(`"${s}":`), `缺少中文→英文词条: ${s}`);
     }
-    for (const s of ['Cloud Reports', 'Sign in to Cloud Power BI', '21Vianet (China)', 'Report Copilot']) {
+    for (const s of ['Cloud Reports', 'Sign in to Cloud Power BI', '21Vianet (China)', 'Report Muse']) {
         assert.ok(i18n.includes(`'${s}':`), `缺少英文→中文词条: ${s}`);
     }
     for (const s of [
@@ -1151,7 +1151,7 @@ test('cloudAiSend 工具循环：执行 tool_calls、回传 role:"tool" 结果�
     assert.equal(last.toolCalls[0].status, 'done');
     assert.equal(last.toolCalls[0].argsText, '{}');
     const htmlOut = env.els['cloud-ai-messages'].innerHTML;
-    assert.match(htmlOut, /<details class="cloud-ai-tool" data-status="done">/);
+    assert.match(htmlOut, /<details class="cloud-ai-tool" data-status="done" open>/);
     assert.match(htmlOut, /cloud-ai-tool-name">get_report_pages</);
     assert.match(htmlOut, /已完成/);
     assert.match(htmlOut, /cloud-ai-tool-pre/);
@@ -1197,14 +1197,181 @@ test('cloudAiSend 工具循环：最多 6 轮，超出时给出明确提示', as
     assert.equal(last.error, false);
 });
 
-test('i18n 覆盖报表副驾驶工具链与流式/折叠新增文案（中英双向）', () => {
+test('工具卡片渲染 get_visuals_data：表格列名/行、20 行截断、空结果与错误原因、全部转义', async () => {
+    // 1) 真实 stub：bar1 有 260 行 → 只显示前 20 行并标注「共 260 行，已截断」
+    const { env } = envWithTools({
+        cloudAiChat: async (a) => {
+            if (a.messages.length === 1) {
+                return { content: null, tool_calls: [{ id: 'c1', type: 'function', function: { name: 'get_visuals_data', arguments: '{"visual_names":["销售额"]}' } }] };
+            }
+            return { content: '好的' };
+        },
+    });
+    env.document.getElementById('cloud-ai-text').value = '销售额是多少？';
+    await env.window.cloudAiSend();
+    const out = env.els['cloud-ai-messages'].innerHTML;
+    assert.match(out, /<details class="cloud-ai-tool" data-status="done" open>/);
+    assert.match(out, /cloud-ai-tool-label">参数</);
+    assert.match(out, /cloud-ai-tool-label">结果</);
+    assert.match(out, /cloud-ai-tool-visual-title">销售额</);
+    assert.match(out, /cloud-ai-tool-visual-meta">barChart/);
+    assert.match(out, /<table class="cloud-ai-tool-table"><thead><tr><th>Month<\/th><th>Sales<\/th><\/tr><\/thead>/);
+    assert.match(out, /<td>M0<\/td><td>0<\/td>/);
+    assert.match(out, /<td>M19<\/td><td>19<\/td>/);
+    assert.ok(!out.includes('<td>M20</td>'), '第 21 行不应展示');
+    const tbody = out.slice(out.indexOf('<tbody>'), out.indexOf('</tbody>'));
+    assert.equal((tbody.match(/<tr>/g) || []).length, 20, '最多展示 20 行');
+    assert.equal((tbody.match(/<td>/g) || []).length, 40, '20 行 × 2 列');
+    assert.match(out, /共 260 行，已截断（显示前 20 行）/);
+    // 工具循环把结果对象存进卡片记录，便于重渲染
+    const last = env.window.NexusCloud.state.chat[env.window.NexusCloud.state.chat.length - 1];
+    assert.equal(last.toolCalls[0].result.visuals[0].name, 'bar1');
+
+    // 2) 空结果 / 错误 / 不可信文本：原因可见且全部转义
+    const emptyVisual = { name: 'empty1', title: '空图表', type: 'barChart', exportData: async () => null };
+    const xssVisual = {
+        name: 'x1', title: '<img src=x onerror=alert(1)>', type: 'barChart',
+        exportData: async () => ({ columns: [{ name: '<b>列</b>' }, { name: 'Sales' }], rows: [['<script>alert(1)</script>', 5]] }),
+    };
+    const badVisual = { name: 'bad1', title: '坏图表', type: 'card' }; // 无 exportData → 明确错误
+    const rep = {
+        getPages: async () => [{ name: 'p1', displayName: '页', isActive: true, getVisuals: async () => [emptyVisual, xssVisual, badVisual] }],
+        getFilters: async () => [],
+    };
+    const env2 = envWithTools({ cloudAiChat: async () => ({ content: 'x' }) });
+    env2.st.embed = rep;
+    env2.env.window.NexusCloud.state.chat.push({
+        role: 'assistant', content: '', streaming: false,
+        toolCalls: [{ name: 'get_visuals_data', argsText: '{}', status: 'done', result: await env2.exec('get_visuals_data', {}) }],
+    });
+    env2.env.window.NexusCloud.cloudRenderChat();
+    const out2 = env2.env.els['cloud-ai-messages'].innerHTML;
+    assert.match(out2, /无数据|exportData 返回了空数据/, '空结果应显示原因');
+    assert.match(out2, /原始响应：null/);
+    assert.match(out2, /该图表不支持 exportData 数据导出。/);
+    assert.match(out2, /&lt;img src=x onerror=alert\(1\)&gt;/, '图表标题必须转义');
+    assert.ok(!/<img\b/i.test(out2), '不得输出未转义的 <img>');
+    assert.ok(!/<script>/i.test(out2), '不得输出未转义的 <script>');
+    assert.match(out2, /<th>&lt;b&gt;列&lt;\/b&gt;<\/th>/);
+    assert.match(out2, /<td>&lt;script&gt;alert\(1\)&lt;\/script&gt;<\/td>/);
+});
+
+test('工具卡片渲染 get_filter_state / get_report_pages：筛选器标签、切片器选中值、页面列表与当前页标记', () => {
+    const { env } = envWithTools();
+    env.window.NexusCloud.state.chat.push({
+        role: 'assistant', content: '', streaming: false,
+        toolCalls: [
+            {
+                name: 'get_filter_state', argsText: '{"scope":"report"}', status: 'done',
+                result: { scope: 'report', filters: [{ filterType: 1, values: ['华东', '华南'], targets: [{ table: 'Sales', column: 'Region' }] }] },
+            },
+            {
+                name: 'get_filter_state', argsText: '{"scope":"visual","visual_name":"年份"}', status: 'done',
+                result: { scope: 'visual', visual: { name: 'slicer1', title: '年份' }, filters: [], slicerValues: ['2025'] },
+            },
+            {
+                name: 'get_filter_state', argsText: '{"scope":"page"}', status: 'done',
+                result: { scope: 'page', page: { name: 'page1', displayName: '概览' }, filters: [] },
+            },
+            {
+                name: 'get_report_pages', argsText: '{}', status: 'done',
+                result: { pages: [{ name: 'page1', displayName: '概览', isActive: true }, { name: 'page2', displayName: '明细', isActive: false }] },
+            },
+        ],
+    });
+    env.window.NexusCloud.cloudRenderChat();
+    const out = env.els['cloud-ai-messages'].innerHTML;
+    // 筛选器：表名.列名 + 条件 + 值 标签
+    assert.match(out, /cloud-ai-tool-tag">Sales\.Region</);
+    assert.match(out, /cloud-ai-tool-op">=</);
+    assert.match(out, /cloud-ai-tool-tag cloud-ai-tool-tag-val">华东、华南</);
+    assert.match(out, /作用域：报表/);
+    // 切片器：作用域 + 选中值
+    assert.match(out, /作用域：图表 · 年份/);
+    assert.match(out, /选中值：/);
+    assert.match(out, /cloud-ai-tool-tag cloud-ai-tool-tag-val">2025</);
+    assert.equal((out.match(/无筛选器/g) || []).length, 1, '仅页面级空筛选器显示一次「无筛选器」，切片器不重复');
+    // 页面列表：当前页高亮 + 徽标
+    assert.match(out, /作用域：页面 · 概览/);
+    assert.match(out, /<li class="cloud-ai-tool-list-item is-active"><i class="bi bi-record-circle"><\/i><span class="cloud-ai-tool-list-name">概览<\/span><span class="cloud-ai-tool-list-sub">page1<\/span><span class="cloud-ai-tool-badge">当前页面<\/span><\/li>/);
+    assert.match(out, /<li class="cloud-ai-tool-list-item"><i class="bi bi-circle"><\/i><span class="cloud-ai-tool-list-name">明细<\/span><span class="cloud-ai-tool-list-sub">page2<\/span><\/li>/);
+});
+
+test('工具卡片渲染其它工具摘要、失败错误文本与 JSON 兜底', () => {
+    const { env } = envWithTools();
+    env.window.NexusCloud.state.chat.push({
+        role: 'assistant', content: '', streaming: false,
+        toolCalls: [
+            { name: 'navigate_to_page', argsText: '{"page_name":"明细"}', status: 'done', result: { success: true, page: { name: 'page2', displayName: '明细' } } },
+            { name: 'set_pbi_filter', argsText: '{}', status: 'done', result: { success: true, scope: 'report', applied: 2 } },
+            { name: 'set_pbi_slicer', argsText: '{}', status: 'done', result: { success: true, visual: 'slicer1', values: ['2026', '2025'] } },
+            { name: 'get_bookmarks', argsText: '{}', status: 'done', result: { bookmarks: [{ name: 'bm1', displayName: '年度视图' }] } },
+            { name: 'apply_bookmark', argsText: '{}', status: 'done', result: { success: true, bookmark: 'bm1' } },
+            { name: 'sort_visual', argsText: '{}', status: 'done', result: { success: true, visual: 'bar1', sort_by: 'Sales', direction: 'desc' } },
+            { name: 'get_current_pbi_context', argsText: '{}', status: 'done', result: { report: '经营分析', activePage: { name: 'page1', displayName: '概览' }, visuals: [{}, {}, {}] } },
+            { name: 'unknown_tool', argsText: '{}', status: 'done', result: { foo: 'bar' } },
+            { name: 'navigate_to_page', argsText: '{"page_name":"不存在"}', status: 'error', error: '未找到页面「不存在」', result: { error: '未找到页面「不存在」' } },
+        ],
+    });
+    env.window.NexusCloud.cloudRenderChat();
+    const out = env.els['cloud-ai-messages'].innerHTML;
+    assert.match(out, /已跳转到页面：明细/);
+    assert.match(out, /已设置筛选器：报表（共 2 个）/);
+    assert.match(out, /已设置切片器「slicer1」：2026、2025/);
+    assert.match(out, /共 1 个书签：年度视图（bm1）/);
+    assert.match(out, /已应用书签：bm1/);
+    assert.match(out, /已将图表「bar1」按 Sales 降序 排序/);
+    assert.match(out, /已读取当前报表上下文：经营分析 · 页面 概览 · 3 个图表/);
+    assert.match(out, /<pre class="cloud-ai-tool-pre cloud-ai-tool-json">[\s\S]*&quot;foo&quot;: &quot;bar&quot;[\s\S]*<\/pre>/);
+    assert.match(out, /data-status="error"/);
+    assert.match(out, /<pre class="cloud-ai-tool-pre error">未找到页面「不存在」<\/pre>/);
+    // 空书签列表给出明确空态而不是伪造摘要
+    env.window.NexusCloud.state.chat.push({
+        role: 'assistant', content: '', streaming: false,
+        toolCalls: [{ name: 'get_bookmarks', argsText: '{}', status: 'done', result: { bookmarks: [] } }],
+    });
+    env.window.NexusCloud.cloudRenderChat();
+    assert.match(env.els['cloud-ai-messages'].innerHTML, /没有书签。/);
+});
+
+test('更名：界面与 i18n 统一为「报表灵犀 / Report Muse」，不再残留旧名称', () => {
+    for (const f of ['frontend/index.html', 'frontend/js/cloud.js', 'frontend/nexus-i18n.js']) {
+        const code = read(f).split('\n').filter((l) => !/^\s*(\/\/|\/\*|\*)/.test(l)).join('\n');
+        assert.ok(!/报表副驾驶|Report Copilot|AI Copilot|AI 副驾驶/.test(code), `${f} 仍残留旧名称`);
+    }
+    assert.match(html, /data-i18n="Report Muse">Report Muse<\/span>/);
+    assert.match(html, /title="报表灵犀" data-i18n-title="Report Muse" aria-label="Report Muse"/);
+    assert.match(html, /aria-label="调整报表灵犀面板宽度"/);
+    assert.ok(i18n.includes('"报表灵犀": "Report Muse"'));
+    assert.ok(i18n.includes('"调整报表灵犀面板宽度": "Resize Report Muse panel"'));
+    assert.ok(i18n.includes("'Report Muse': '报表灵犀'"));
+    assert.ok(i18n.includes("'Resize Report Muse panel': '调整报表灵犀面板宽度'"));
+    assert.ok(!i18n.includes('报表副驾驶') && !i18n.includes('Report Copilot'));
+    assert.match(read('src/core/cloud.rs'), /你是「报表灵犀」（Report Muse）/);
+});
+
+test('i18n 覆盖报表灵犀工具链与流式/折叠新增文案（中英双向）', () => {
     for (const s of ['已调用：', '正在调用工具...', '工具调用已达到上限（6 轮），请缩小问题范围后重试。', '报表尚未加载完成，请等待报表加载后再试。', '该图表不支持 exportData 数据导出。',
         '运行中', '已完成', '失败', '参数', '错误', '无参数',
+        '结果', '正在执行...', '无返回', '没有可显示的图表数据。', '无数据（空结果）。', '原始响应：',
+        '共 {n} 行，已截断（显示前 {shown} 行）', '没有页面。', '页面', '图表', '条件',
+        '无筛选器', '选中值：', '未选择（已清空）', '作用域：{scope}',
+        '已跳转到页面：{page}', '已设置筛选器：{where}（共 {n} 个）', '已设置切片器「{name}」：{values}',
+        '已清空切片器「{name}」', '共 {n} 个书签：{list}', '没有书签。', '已应用书签：{name}',
+        '已将图表「{visual}」按 {field} {dir} 排序', '升序', '降序',
+        '已读取当前报表上下文：{report} · 页面 {page} · {n} 个图表',
         '当前模型接口未接受工具调用，本次回答未读取实时报表数据（已退回纯上下文模式）。']) {
         assert.ok(i18n.includes(`"${s}":`), `缺少中文→英文词条: ${s}`);
     }
     for (const s of ['Called: ', 'Calling tools...', 'Tool calls reached the limit (6 rounds); please narrow your question and try again.', 'exportData is not supported for this visual.',
         'Running', 'Done', 'Failed', 'Arguments', 'Error', 'No arguments',
+        'Result', 'Running...', 'No result', 'No visual data to display.', 'No data (empty result).', 'Raw response: ',
+        '{n} rows in total, truncated (showing first {shown})', 'No pages.', 'Page', 'condition',
+        'No filters', 'Selected values: ', 'Nothing selected (cleared)', 'Scope: {scope}',
+        'Navigated to page: {page}', 'Filters applied: {where} ({n})', 'Slicer "{name}" set to: {values}',
+        'Slicer "{name}" cleared', '{n} bookmark(s): {list}', 'No bookmarks.', 'Bookmark applied: {name}',
+        'Sorted visual "{visual}" by {field} ({dir})', 'ascending', 'descending',
+        'Report context refreshed: {report} · page {page} · {n} visuals',
         'The model endpoint did not accept tool calls; this answer used context only and did not read live report data.']) {
         assert.ok(i18n.includes(`'${s}':`), `缺少英文→中文词条: ${s}`);
     }
@@ -1526,8 +1693,8 @@ test('副驾驶面板宽度拖拽：index.html 含左边缘手柄、cloud.css �
     assert.match(css, /\.cloud-ai-resizer[\s\S]*?cursor:\s*col-resize/);
     assert.match(css, /\.cloud-ai-resizer[\s\S]*?touch-action:\s*none/);
     assert.match(css, /#3B82F6/);
-    for (const s of ['调整副驾驶面板宽度', '拖动调整宽度，双击恢复默认']) assert.ok(i18n.includes(`"${s}":`), `缺少中文→英文词条: ${s}`);
-    for (const s of ['Resize copilot panel', 'Drag to resize, double-click to reset']) assert.ok(i18n.includes(`'${s}':`), `缺少英文→中文词条: ${s}`);
+    for (const s of ['调整报表灵犀面板宽度', '拖动调整宽度，双击恢复默认']) assert.ok(i18n.includes(`"${s}":`), `缺少中文→英文词条: ${s}`);
+    for (const s of ['Resize Report Muse panel', 'Drag to resize, double-click to reset']) assert.ok(i18n.includes(`'${s}':`), `缺少英文→中文词条: ${s}`);
 });
 
 test('副驾驶面板宽度：clamp 360~窗口70%、拖动时 resize、松手持久化、双击恢复默认 450、键盘微调', () => {

@@ -1143,7 +1143,222 @@
         }
         return esc(src).replace(/\n/g, "<br>");
     }
-    // 工具调用折叠卡片：每次调用一个 <details>，摘要行显示工具名与状态，展开看参数 / 错误
+    // 工具调用折叠卡片：每次调用一个 <details>，摘要行显示工具名与状态，
+    // 展开后分区展示「参数」「结果」；结果按工具类型渲染（表格 / 标签 / 列表 / 摘要），
+    // 工具返回值一律视为不可信文本，全部经 esc() 转义后再拼入 HTML。
+    const CLOUD_TOOL_PREVIEW_ROWS = 20;
+    function cloudToolFmt(tpl, vars) {
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, k) {
+            return vars && vars[k] !== undefined ? String(vars[k]) : "";
+        });
+    }
+    function cloudToolValText(v) {
+        if (v === null || v === undefined) return "";
+        if (typeof v === "object") { try { return JSON.stringify(v); } catch (_) { return String(v); } }
+        return String(v);
+    }
+    function cloudToolJsonPre(v) {
+        let s = "";
+        try { s = JSON.stringify(v, null, 2); } catch (_) { s = String(v); }
+        if (s === undefined) s = String(v);
+        if (s.length > 4000) s = s.slice(0, 4000) + "\n…";
+        return '<pre class="cloud-ai-tool-pre cloud-ai-tool-json">' + esc(s) + '</pre>';
+    }
+    function cloudToolSummaryLine(text) {
+        return '<div class="cloud-ai-tool-summary-text"><i class="bi bi-check2"></i>' + esc(text) + '</div>';
+    }
+    // get_visuals_data：每张图一个标题 + 表格（列名取 columns，行取 rows，超过 20 行截断并标注）
+    function cloudVisualsResultHtml(r) {
+        const visuals = (r && Array.isArray(r.visuals)) ? r.visuals : [];
+        if (!visuals.length) {
+            return '<div class="cloud-ai-tool-empty">' + esc(cloudTr("没有可显示的图表数据。", "No visual data to display.")) + '</div>';
+        }
+        return visuals.map(function (v) {
+            v = v && typeof v === "object" ? v : {};
+            const title = v.title || v.name || "";
+            const meta = [v.type, v.page].filter(Boolean).join(" · ");
+            let h = '<div class="cloud-ai-tool-visual">' +
+                '<div class="cloud-ai-tool-visual-head">' +
+                '<span class="cloud-ai-tool-visual-title">' + esc(title) + '</span>' +
+                (meta ? '<span class="cloud-ai-tool-visual-meta">' + esc(meta) + '</span>' : '') +
+                '</div>';
+            const rows = Array.isArray(v.rows) ? v.rows : [];
+            const cols = Array.isArray(v.columns) ? v.columns : [];
+            if (v.error) {
+                h += '<pre class="cloud-ai-tool-pre error">' + esc(v.error) + '</pre>';
+            } else if (v.empty || !rows.length) {
+                h += '<div class="cloud-ai-tool-empty">' + esc(v.note || cloudTr("无数据（空结果）。", "No data (empty result).")) + '</div>';
+                if (v.rawPreview) {
+                    h += '<div class="cloud-ai-tool-raw">' + esc(cloudTr("原始响应：", "Raw response: ")) + esc(v.rawPreview) + '</div>';
+                }
+            } else {
+                const shown = rows.slice(0, CLOUD_TOOL_PREVIEW_ROWS);
+                const total = Math.max(typeof v.rowCount === "number" ? v.rowCount : 0, rows.length);
+                h += '<div class="cloud-ai-tool-table-wrap"><table class="cloud-ai-tool-table"><thead><tr>';
+                cols.forEach(function (c) { h += '<th>' + esc(cloudToolValText(c)) + '</th>'; });
+                h += '</tr></thead><tbody>';
+                shown.forEach(function (row) {
+                    const arr = Array.isArray(row) ? row : cols.map(function (c) { return row ? row[c] : ""; });
+                    const n = Math.max(cols.length, arr.length);
+                    h += '<tr>';
+                    for (let i = 0; i < n; i++) h += '<td>' + esc(cloudToolValText(arr[i])) + '</td>';
+                    h += '</tr>';
+                });
+                h += '</tbody></table></div>';
+                if (total > shown.length) {
+                    h += '<div class="cloud-ai-tool-note">' + esc(cloudToolFmt(
+                        cloudTr("共 {n} 行，已截断（显示前 {shown} 行）", "{n} rows in total, truncated (showing first {shown})"),
+                        { n: total, shown: shown.length })) + '</div>';
+                }
+            }
+            return h + '</div>';
+        }).join("");
+    }
+    // 单个筛选器 → { target: 表名.列名, op: 条件, value: 值 }（其它形态兜底为紧凑 JSON）
+    function cloudFilterDisplay(f) {
+        if (!f || typeof f !== "object") return { target: "", op: "", value: cloudToolValText(f) };
+        const target = Array.isArray(f.targets) ? f.targets.map(function (t) {
+            const tbl = (t && t.table) || "";
+            const col = (t && t.column) || "";
+            return tbl && col ? tbl + "." + col : (col || tbl);
+        }).filter(Boolean).join(", ") : "";
+        if (Array.isArray(f.conditions) && f.conditions.length) {
+            const parts = f.conditions.map(function (c) {
+                if (!c || typeof c !== "object") return cloudToolValText(c);
+                const op = c.operator || "";
+                if (c.value !== undefined && c.value !== null) return (op + " " + cloudToolValText(c.value)).trim();
+                if (c.min !== undefined || c.max !== undefined) {
+                    return (op + " [" + (c.min !== undefined ? c.min : "") + ", " + (c.max !== undefined ? c.max : "") + "]").trim();
+                }
+                return cloudToolValText(c);
+            });
+            return { target: target, op: cloudTr("条件", "condition"), value: parts.join(cloudTr("；", "; ")) };
+        }
+        if (Array.isArray(f.values)) {
+            return { target: target, op: "=", value: f.values.map(cloudToolValText).join(cloudTr("、", ", ")) };
+        }
+        if (f.expression !== undefined) {
+            return { target: target, op: "expr", value: typeof f.expression === "string" ? f.expression : cloudToolValText(f.expression) };
+        }
+        return { target: target, op: "", value: cloudRawPreview(f, 160) };
+    }
+    function cloudFilterListHtml(filters) {
+        return '<div class="cloud-ai-tool-filters">' + filters.map(function (f) {
+            const d = cloudFilterDisplay(f);
+            let row = '<div class="cloud-ai-tool-filter">';
+            if (d.target) row += '<span class="cloud-ai-tool-tag">' + esc(d.target) + '</span>';
+            if (d.op) row += '<span class="cloud-ai-tool-op">' + esc(d.op) + '</span>';
+            if (d.value !== "") row += '<span class="cloud-ai-tool-tag cloud-ai-tool-tag-val">' + esc(d.value) + '</span>';
+            return row + '</div>';
+        }).join("") + '</div>';
+    }
+    // get_filter_state：作用域说明 + 筛选器标签列表 + 切片器选中值
+    function cloudFilterStateHtml(r) {
+        if (!r || typeof r !== "object") return cloudToolJsonPre(r);
+        const scope = r.scope === "page" ? cloudTr("页面", "Page")
+            : (r.scope === "visual" ? cloudTr("图表", "Visual") : cloudTr("报表", "Report"));
+        const where = r.page ? (r.page.displayName || r.page.name || "")
+            : (r.visual ? (r.visual.title || r.visual.name || "") : "");
+        let h = '<div class="cloud-ai-tool-note">' + esc(cloudToolFmt(
+            cloudTr("作用域：{scope}", "Scope: {scope}"),
+            { scope: [scope, where].filter(Boolean).join(" · ") })) + '</div>';
+        const filters = Array.isArray(r.filters) ? r.filters : [];
+        const slicerValues = r.scope === "visual"
+            ? (Array.isArray(r.slicerValues) ? r.slicerValues : (r.slicerState ? cloudSlicerValues(r.slicerState) : null))
+            : null;
+        if (filters.length) h += cloudFilterListHtml(filters);
+        else if (!slicerValues) h += '<div class="cloud-ai-tool-empty">' + esc(cloudTr("无筛选器", "No filters")) + '</div>';
+        if (slicerValues) {
+            h += '<div class="cloud-ai-tool-slicer"><span class="cloud-ai-tool-note">' + esc(cloudTr("选中值：", "Selected values: ")) + '</span>';
+            if (slicerValues.length) {
+                h += slicerValues.map(function (v) {
+                    return '<span class="cloud-ai-tool-tag cloud-ai-tool-tag-val">' + esc(cloudToolValText(v)) + '</span>';
+                }).join(" ");
+            } else {
+                h += '<span class="cloud-ai-tool-note">' + esc(cloudTr("未选择（已清空）", "Nothing selected (cleared)")) + '</span>';
+            }
+            h += '</div>';
+        }
+        return h;
+    }
+    // get_report_pages：页面列表，当前页高亮并标注
+    function cloudPagesResultHtml(r) {
+        const pages = (r && Array.isArray(r.pages)) ? r.pages : [];
+        if (!pages.length) return '<div class="cloud-ai-tool-empty">' + esc(cloudTr("没有页面。", "No pages.")) + '</div>';
+        return '<ul class="cloud-ai-tool-list">' + pages.map(function (p) {
+            p = p && typeof p === "object" ? p : {};
+            const name = p.displayName || p.name || "";
+            let h = '<li class="cloud-ai-tool-list-item' + (p.isActive ? ' is-active' : '') + '">' +
+                '<i class="bi ' + (p.isActive ? 'bi-record-circle' : 'bi-circle') + '"></i>' +
+                '<span class="cloud-ai-tool-list-name">' + esc(name) + '</span>';
+            if (p.name && p.name !== name) h += '<span class="cloud-ai-tool-list-sub">' + esc(p.name) + '</span>';
+            if (p.isActive) h += '<span class="cloud-ai-tool-badge">' + esc(cloudTr("当前页面", "Current page")) + '</span>';
+            return h + '</li>';
+        }).join("") + '</ul>';
+    }
+    // 其它工具：把成功结果概括成一句可读摘要
+    function cloudToolSummaryText(name, r) {
+        r = r && typeof r === "object" ? r : {};
+        if (name === "navigate_to_page") {
+            const page = r.page ? (r.page.displayName || r.page.name || "") : "";
+            return cloudToolFmt(cloudTr("已跳转到页面：{page}", "Navigated to page: {page}"), { page: page });
+        }
+        if (name === "set_pbi_filter") {
+            const scope = r.scope === "page" ? cloudTr("页面", "Page")
+                : (r.scope === "visual" ? cloudTr("图表", "Visual") : cloudTr("报表", "Report"));
+            const where = [scope, r.page || r.visual || ""].filter(Boolean).join(" · ");
+            return cloudToolFmt(cloudTr("已设置筛选器：{where}（共 {n} 个）", "Filters applied: {where} ({n})"),
+                { where: where, n: r.applied || 0 });
+        }
+        if (name === "set_pbi_slicer") {
+            const vis = r.visual || "";
+            const vals = Array.isArray(r.values) ? r.values : [];
+            if (!vals.length) return cloudToolFmt(cloudTr("已清空切片器「{name}」", "Slicer \"{name}\" cleared"), { name: vis });
+            return cloudToolFmt(cloudTr("已设置切片器「{name}」：{values}", "Slicer \"{name}\" set to: {values}"),
+                { name: vis, values: vals.map(cloudToolValText).join(cloudTr("、", ", ")) });
+        }
+        if (name === "get_bookmarks") {
+            const list = (Array.isArray(r.bookmarks) ? r.bookmarks : []).map(function (b) {
+                const dn = (b && (b.displayName || b.name)) || "";
+                if (dn && b.name && dn !== b.name) return dn + cloudTr("（", " (") + b.name + cloudTr("）", ")");
+                return dn;
+            }).filter(Boolean);
+            if (!list.length) return cloudTr("没有书签。", "No bookmarks.");
+            return cloudToolFmt(cloudTr("共 {n} 个书签：{list}", "{n} bookmark(s): {list}"),
+                { n: list.length, list: list.join(cloudTr("、", ", ")) });
+        }
+        if (name === "apply_bookmark") {
+            return cloudToolFmt(cloudTr("已应用书签：{name}", "Bookmark applied: {name}"), { name: r.bookmark || "" });
+        }
+        if (name === "sort_visual") {
+            const dir = r.direction === "asc" ? cloudTr("升序", "ascending") : cloudTr("降序", "descending");
+            return cloudToolFmt(cloudTr("已将图表「{visual}」按 {field} {dir} 排序", "Sorted visual \"{visual}\" by {field} ({dir})"),
+                { visual: r.visual || "", field: r.sort_by || "", dir: dir });
+        }
+        if (name === "get_current_pbi_context") {
+            const page = r.activePage ? (r.activePage.displayName || r.activePage.name || "") : "";
+            const n = Array.isArray(r.visuals) ? r.visuals.length : 0;
+            return cloudToolFmt(cloudTr("已读取当前报表上下文：{report} · 页面 {page} · {n} 个图表", "Report context refreshed: {report} · page {page} · {n} visuals"),
+                { report: r.report || "", page: page, n: n });
+        }
+        return "";
+    }
+    function cloudToolResultHtml(c) {
+        if (c.status === "running") return '<div class="cloud-ai-tool-empty">' + esc(cloudTr("正在执行...", "Running...")) + '</div>';
+        if (c.error) return '<pre class="cloud-ai-tool-pre error">' + esc(c.error) + '</pre>';
+        const r = c.result;
+        if (r === undefined) return '<div class="cloud-ai-tool-empty">' + esc(cloudTr("无返回", "No result")) + '</div>';
+        if (c.name === "get_visuals_data") return cloudVisualsResultHtml(r);
+        if (c.name === "get_filter_state") return cloudFilterStateHtml(r);
+        if (c.name === "get_report_pages") return cloudPagesResultHtml(r);
+        if (r && typeof r === "object" && typeof r.error === "string" && !r.success) {
+            return '<pre class="cloud-ai-tool-pre error">' + esc(r.error) + '</pre>';
+        }
+        const summary = cloudToolSummaryText(c.name, r);
+        if (summary) return cloudToolSummaryLine(summary);
+        return cloudToolJsonPre(r);
+    }
+    // 工具调用折叠卡片：每次调用一个 <details>，摘要行显示工具名与状态，展开看参数 / 结果
     function cloudToolCallsHtml(m) {
         const calls = (m && Array.isArray(m.toolCalls)) ? m.toolCalls : [];
         if (!calls.length) return "";
@@ -1153,21 +1368,19 @@
                 : (status === "error" ? cloudTr("失败", "Failed") : cloudTr("已完成", "Done"));
             const icon = status === "running" ? "bi-hourglass-split"
                 : (status === "error" ? "bi-exclamation-circle" : "bi-check-circle");
-            let body = "";
-            if (c.argsText) {
-                body += '<div class="cloud-ai-tool-label">' + esc(cloudTr("参数", "Arguments")) + '</div>' +
-                    '<pre class="cloud-ai-tool-pre">' + esc(c.argsText) + '</pre>';
-            }
-            if (c.error) {
-                body += '<div class="cloud-ai-tool-label">' + esc(cloudTr("错误", "Error")) + '</div>' +
-                    '<pre class="cloud-ai-tool-pre error">' + esc(c.error) + '</pre>';
-            }
-            if (!body) body = '<div class="cloud-ai-tool-label">' + esc(cloudTr("无参数", "No arguments")) + '</div>';
-            return '<details class="cloud-ai-tool" data-status="' + esc(status) + '">' +
+            const args = c.argsText
+                ? '<pre class="cloud-ai-tool-pre">' + esc(c.argsText) + '</pre>'
+                : '<div class="cloud-ai-tool-empty">' + esc(cloudTr("无参数", "No arguments")) + '</div>';
+            const result = cloudToolResultHtml(c);
+            const open = status !== "running" ? " open" : "";
+            return '<details class="cloud-ai-tool" data-status="' + esc(status) + '"' + open + '>' +
                 '<summary class="cloud-ai-tool-summary"><i class="bi ' + icon + '"></i>' +
                 '<span class="cloud-ai-tool-name">' + esc(c.name || "") + '</span>' +
                 '<span class="cloud-ai-tool-status">' + esc(label) + '</span></summary>' +
-                '<div class="cloud-ai-tool-body">' + body + '</div></details>';
+                '<div class="cloud-ai-tool-body">' +
+                '<div class="cloud-ai-tool-section"><div class="cloud-ai-tool-label">' + esc(cloudTr("参数", "Arguments")) + '</div>' + args + '</div>' +
+                '<div class="cloud-ai-tool-section"><div class="cloud-ai-tool-label">' + esc(cloudTr("结果", "Result")) + '</div>' + result + '</div>' +
+                '</div></details>';
         }).join("");
         return '<div class="cloud-ai-tools">' + items + '</div>';
     }
@@ -1843,6 +2056,7 @@
                         rec.status = "error";
                         rec.error = errText(e);
                     }
+                    rec.result = out;
                     state.chat[placeholderIdx].toolCalls = allToolCalls.slice();
                     cloudRenderChat();
                     msgs.push({ role: "tool", tool_call_id: (tc && tc.id) || "", name: name, content: cloudToolResultText(out) });

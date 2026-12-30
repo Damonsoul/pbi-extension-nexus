@@ -664,7 +664,7 @@ pub fn report_copilot_system_prompt(context: &str) -> String {
         ctx.to_string()
     };
     format!(
-        "你是 Power BI 报表数据副驾驶，嵌入在云端报表右侧，帮助用户理解并操控当前正在查看的报表。\n\
+        "你是「报表灵犀」（Report Muse），嵌入在云端报表右侧的 Power BI 报表数据助手，帮助用户理解并操控当前正在查看的报表。\n\
 \n\
 【核心规则】\n\
 1. 下方【当前报表上下文】包含报表名称、工作区、云端环境、当前页面、图表清单（标题/类型/唯一 Name）与切片器当前选中值，回答必须严格依据这些真实信息。\n\
@@ -1427,7 +1427,7 @@ mod tests {
             "【当前页面】: 概览
 - 标题: '销售额' | 类型: barChart",
         );
-        assert!(p.contains("你是 Power BI 报表数据副驾驶"));
+        assert!(p.contains("你是「报表灵犀」（Report Muse）"));
         assert!(p.contains("【当前报表上下文】"));
         assert!(p.contains("【当前页面】: 概览"));
         assert!(p.contains("严禁编造"));
