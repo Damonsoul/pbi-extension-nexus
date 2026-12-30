@@ -1091,7 +1091,13 @@ fn save_displaced(bundle: &Value, tag: &str) -> Result<String, String> {
 
 fn collect(state: &AppState, include_secrets: bool, include_conv: bool) -> Result<Value, String> {
     let cfg = state.snapshot_config();
-    let bundle = backup::collect_bundle(&cfg, &paths::cache_dir(), include_secrets, now_ts());
+    let bundle = backup::collect_bundle(
+        &cfg,
+        &paths::cache_dir(),
+        include_secrets,
+        include_conv,
+        now_ts(),
+    );
     Ok(normalize_bundle(&bundle, include_secrets, include_conv))
 }
 

@@ -63,7 +63,7 @@ impl Scheduler {
 
         let dir = auto_backup_dir()?;
         let cfg = state.snapshot_config();
-        let bundle = backup::collect_bundle(&cfg, &paths::cache_dir(), false, now);
+        let bundle = backup::collect_bundle(&cfg, &paths::cache_dir(), false, true, now);
         let raw = backup::build_envelope(&bundle, "")?;
         let value: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
         let name = format!(
@@ -150,22 +150,46 @@ fn auto_conf() -> Result<AutoConf, String> {
     })
 }
 
+fn configured_auto_backup_dir(v: &Value) -> Option<std::path::PathBuf> {
+    v.get("directory")
+        .or_else(|| v.get("dir"))
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .map(std::path::PathBuf::from)
+}
+
 fn auto_backup_dir() -> Result<std::path::PathBuf, String> {
     let path = paths::cache_dir().join("autobackup.json");
     let custom = if path.exists() {
         let raw = std::fs::read_to_string(&path).unwrap_or_default();
         serde_json::from_str::<Value>(&raw)
             .ok()
-            .and_then(|v| v.get("dir").and_then(|x| x.as_str()).map(|s| s.to_string()))
-            .unwrap_or_default()
+            .and_then(|v| configured_auto_backup_dir(&v))
     } else {
-        String::new()
+        None
     };
-    Ok(if custom.is_empty() {
-        paths::cache_dir().join("auto-backups")
-    } else {
-        std::path::PathBuf::from(custom)
-    })
+    Ok(custom.unwrap_or_else(|| paths::cache_dir().join("nexus-backup").join("auto-backups")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn auto_backup_directory_accepts_canonical_and_legacy_keys() {
+        assert_eq!(
+            configured_auto_backup_dir(&serde_json::json!({"directory":"D:/backups"})),
+            Some(std::path::PathBuf::from("D:/backups"))
+        );
+        assert_eq!(
+            configured_auto_backup_dir(&serde_json::json!({"dir":"D:/legacy"})),
+            Some(std::path::PathBuf::from("D:/legacy"))
+        );
+        assert_eq!(
+            configured_auto_backup_dir(&serde_json::json!({"directory":""})),
+            None
+        );
+    }
 }
 
 #[tauri::command]

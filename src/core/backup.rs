@@ -231,10 +231,15 @@ pub fn collect_bundle(
     cfg: &Map<String, Value>,
     cache_dir: &Path,
     include_secrets: bool,
+    include_conversations: bool,
     created_at: f64,
 ) -> Value {
     let (settings, profiles) = split_config(cfg, include_secrets);
-    let files = read_conversations(cache_dir);
+    let files = if include_conversations {
+        read_conversations(cache_dir)
+    } else {
+        Value::Object(Map::new())
+    };
     let mut parts = Map::new();
     parts.insert("settings".into(), json!({"data": if settings.as_object().map(|m| m.is_empty()).unwrap_or(true) { Value::Null } else { settings }, "updated_at": created_at}));
     parts.insert("profiles".into(), json!({"data": if profiles.as_object().map(|m| m.is_empty()).unwrap_or(true) { Value::Null } else { profiles }, "updated_at": created_at}));
@@ -320,5 +325,24 @@ mod tests {
         let raw = build_envelope(&bundle, "secret").unwrap();
         assert_eq!(read_envelope(&raw, "secret").unwrap(), bundle);
         assert!(read_envelope(&raw, "wrong").is_err());
+    }
+
+    #[test]
+    fn collect_bundle_respects_conversation_flag() {
+        let root = std::env::temp_dir().join(format!("nexus-backup-test-{}", std::process::id()));
+        let conversation = root.join("conversations").join("thread-1");
+        fs::create_dir_all(&conversation).unwrap();
+        fs::write(conversation.join("record.json"), r#"{"title":"kept"}"#).unwrap();
+        let cfg = Map::new();
+
+        let without = collect_bundle(&cfg, &root, false, false, 1.0);
+        assert_eq!(without["parts"]["conversations"]["data"], Value::Null);
+
+        let with = collect_bundle(&cfg, &root, false, true, 1.0);
+        assert_eq!(
+            with["parts"]["conversations"]["data"]["files"]["thread-1"]["title"],
+            "kept"
+        );
+        let _ = fs::remove_dir_all(root);
     }
 }

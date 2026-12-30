@@ -34,9 +34,13 @@
 
   function $(id) { return document.getElementById(id); }
 
+  function t(text) {
+    return (typeof nexusT === 'function') ? nexusT(text) : text;
+  }
+
   function setStatus(text, isError) {
     if (!status) return;
-    status.textContent = text || '';
+    status.textContent = t(text || '');
     status.className = 'small ms-auto ' + (isError ? 'text-danger' : 'text-muted');
   }
 
@@ -49,6 +53,10 @@
     var head = '<!doctype html><html><head><meta charset="utf-8"><base target="_blank"></head><body>';
     var tail = '</body></html>';
     target.srcdoc = head + html + tail;
+    var notice = $('nexus-html-preview-notice');
+    if (notice) {
+      notice.textContent = t('Preview may differ from actual Power BI rendering. If it fails, verify the measure in Power BI.');
+    }
     setStatus('Preview updated');
   }
 

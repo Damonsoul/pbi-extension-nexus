@@ -12,6 +12,10 @@ function sbEl(id) {
     return document.getElementById(id);
 }
 
+function sbT(text) {
+    return (typeof nexusT === 'function') ? nexusT(text) : text;
+}
+
 function sbSetVal(id, prop, val) {
     var el = sbEl(id);
     if (el) { el[prop] = val; }
@@ -31,7 +35,7 @@ function sbErr(e) {
 // 后端统一用 success 键；兼容 ok / msg / message / canceled。
 function sbResult(r) {
     if (r === true) { return { canceled: false, ok: true, msg: '' }; }
-    if (r === false || r == null) { return { canceled: false, ok: false, msg: 'No response' }; }
+    if (r === false || r == null) { return { canceled: false, ok: false, msg: sbT('No response') }; }
     if (typeof r !== 'object') { return { canceled: false, ok: false, msg: String(r) }; }
     var ok = (r.success !== false && r.ok !== false);
     var msg = (r.msg != null) ? r.msg : ((r.message != null) ? r.message : '');
@@ -61,13 +65,13 @@ function sbFormatSize(n) {
 }
 
 function sbKindMap(k) {
-    var m = { auto: 'Auto', automatic: 'Auto', restore: 'Restore', pre_restore: 'Restore', manual: 'Manual' };
-    return m[k] || (k ? String(k) : 'Manual');
+    var m = { auto: sbT('Auto'), automatic: sbT('Auto'), restore: sbT('Restore'), pre_restore: sbT('Restore'), manual: sbT('Manual') };
+    return m[k] || (k ? String(k) : sbT('Manual'));
 }
 
 function sbKindLabel(k) {
-    var m = { folder: 'Local/Network folder', webdav: 'WebDAV', github: 'GitHub Repository' };
-    return m[k] || 'Disabled';
+    var m = { folder: sbT('Local/Network folder'), webdav: 'WebDAV', github: sbT('GitHub Repository') };
+    return m[k] || sbT('Disabled');
 }
 
 function sbNoticeText(n) {
@@ -110,23 +114,23 @@ function sbUpdateSyncFields() {
     show('sb-row-branch', kind === 'github');
     show('sb-row-path', con);
 
-    var labels = { folder: 'Folder path', webdav: 'WebDAV URL', github: 'owner/repo' };
+    var labels = { folder: sbT('Folder path'), webdav: sbT('WebDAV URL'), github: sbT('owner/repo') };
     var placeholders = {
-        folder: 'Local or network folder path, e.g. D:\\Backups or \\\\NAS\\share',
+        folder: sbT('Local or network folder path, e.g. D:\\Backups or \\\\NAS\\share'),
         webdav: 'https://dav.example.com/remote.php/dav/files/user/',
-        github: 'e.g. username/nexus-backup'
+        github: sbT('e.g. username/nexus-backup')
     };
     var hints = {
-        '': 'Pick a channel and fill in the connection details; leave secret fields empty to keep the saved value.',
-        folder: 'Current channel: local/network folder. Sync writes to the remote file name inside that folder.',
-        webdav: 'Current channel: WebDAV. Fill in username and password; leave empty to keep the saved value.',
-        github: 'Current channel: GitHub repository. Fill in token and branch; leave empty to keep the saved value.'
+        '': sbT('Pick a channel and fill in the connection details; leave secret fields empty to keep the saved value.'),
+        folder: sbT('Current channel: local/network folder. Sync writes to the remote file name inside that folder.'),
+        webdav: sbT('Current channel: WebDAV. Fill in username and password; leave empty to keep the saved value.'),
+        github: sbT('Current channel: GitHub repository. Fill in token and branch; leave empty to keep the saved value.')
     };
     var label = sbEl('sb-label-target');
     var target = sbEl('sb-sync-target');
     var hint = sbEl('sb-sync-target-hint');
-    if (label) { label.textContent = labels[kind] || 'Sync target'; }
-    if (target) { target.placeholder = placeholders[kind] || 'Pick a sync channel first'; }
+    if (label) { label.textContent = labels[kind] || sbT('Sync target'); }
+    if (target) { target.placeholder = placeholders[kind] || sbT('Pick a sync channel first'); }
     if (hint) { hint.textContent = hints[kind] || hints['']; }
 }
 
@@ -135,7 +139,7 @@ async function sbWithPassphrase(call, pass) {
     var tries = 0;
     var r = await call(pass);
     while (r && r.need_passphrase && tries < 3) {
-        var p = window.prompt('This backup is encrypted. Enter the passphrase:');
+        var p = window.prompt(sbT('This backup is encrypted. Enter the passphrase:'));
         if (p === null) { return { canceled: true }; }
         pass = p;
         tries++;
@@ -161,7 +165,7 @@ function sbRenderVersions(versions) {
         var td0 = document.createElement('td');
         td0.colSpan = 4;
         td0.className = 'text-center text-secondary small py-3';
-        td0.textContent = 'No backups yet';
+        td0.textContent = sbT('No backups yet');
         tr0.appendChild(td0);
         body.appendChild(tr0);
         return;
@@ -176,7 +180,7 @@ function sbRenderVersions(versions) {
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'btn btn-sm btn-outline-primary';
-        btn.textContent = 'Restore';
+        btn.textContent = sbT('Restore');
         btn.setAttribute('onclick', 'sbRestore(' + JSON.stringify(name) + ')');
         td.appendChild(btn);
         tr.appendChild(td);
@@ -194,19 +198,19 @@ function sbRenderStatus(s) {
     sbSetVal('sb-auto-enabled', 'checked', !!auto.enabled);
     sbSetVal('sb-auto-hours', 'value', auto.hours != null ? auto.hours : 24);
     sbSetVal('sb-auto-keep', 'value', auto.keep != null ? auto.keep : 7);
-    sbSetVal('sb-auto-dir', 'value', auto.dir || '');
+    sbSetVal('sb-auto-dir', 'value', auto.directory || auto.dir || '');
 
     var autoLines = [];
-    autoLines.push('Auto backup: ' + (auto.enabled ? 'Enabled' : 'Disabled') +
-        ' · every ' + (auto.hours || 24) + ' hours · keep ' + (auto.keep || 7) + ' versions');
-    autoLines.push('Versions: ' + (auto.count != null ? auto.count : versions.length) +
-        ' · latest: ' + (auto.newest || 'none'));
-    var dirText = auto.dir || ((s.data_dir ? s.data_dir + ' / ' : '') + 'auto-backups (default)');
-    autoLines.push('Backup directory: ' + dirText +
-        ' (' + (auto.inside_data_dir ? 'inside the app data directory' : 'outside the app data directory') + ')');
-    autoLines.push('Note: backups inside the app data directory are lost on reinstall or disk failure; prefer another disk or a network location.');
-    if (auto.inside_data_dir) { autoLines.push('The current directory is inside the app data directory; see the risk above.'); }
-    if (auto.last_error) { autoLines.push('Last error: ' + auto.last_error); }
+    autoLines.push(sbT('Auto backup') + ': ' + (auto.enabled ? sbT('Enabled') : sbT('Disabled')) +
+        ' · ' + sbT('every') + ' ' + (auto.hours || 24) + ' ' + sbT('hours') + ' · ' + sbT('keep') + ' ' + (auto.keep || 7) + ' ' + sbT('versions'));
+    autoLines.push(sbT('Versions') + ': ' + (auto.count != null ? auto.count : versions.length) +
+        ' · ' + sbT('latest') + ': ' + (auto.newest || sbT('none')));
+    var dirText = auto.directory || auto.dir || ((s.data_dir ? s.data_dir + ' / ' : '') + 'auto-backups (default)');
+    autoLines.push(sbT('Backup directory') + ': ' + dirText +
+        ' (' + (auto.inside_data_dir ? sbT('inside the app data directory') : sbT('outside the app data directory')) + ')');
+    autoLines.push(sbT('Note') + ': ' + sbT('backups inside the app data directory are lost on reinstall or disk failure; prefer another disk or a network location.'));
+    if (auto.inside_data_dir) { autoLines.push(sbT('The current directory is inside the app data directory; see the risk above.')); }
+    if (auto.last_error) { autoLines.push(sbT('Last error') + ': ' + auto.last_error); }
     sbSetLines('sb-auto-status', autoLines);
 
     sbRenderVersions(versions);
@@ -226,35 +230,35 @@ function sbRenderStatus(s) {
     sbSetVal('sb-sync-auto-minutes', 'value', sync.auto_minutes != null ? sync.auto_minutes : 0);
 
     var pp = sbEl('sb-sync-passphrase');
-    if (pp) { pp.placeholder = sync.has_passphrase ? 'Set; leave empty to keep' : 'Passphrase for the backup file (both ends must match)'; }
+    if (pp) { pp.placeholder = sync.has_passphrase ? sbT('Set; leave empty to keep') : sbT('Passphrase for the backup file (both ends must match)'); }
     var pwd = sbEl('sb-sync-password');
-    if (pwd) { pwd.placeholder = sync.has_password ? 'Set; leave empty to keep' : 'Leave empty to keep the saved password'; }
+    if (pwd) { pwd.placeholder = sync.has_password ? sbT('Set; leave empty to keep') : sbT('Leave empty to keep the saved password'); }
     var tk = sbEl('sb-sync-token');
-    if (tk) { tk.placeholder = sync.has_token ? 'Set; leave empty to keep' : 'Leave empty to keep the saved token'; }
+    if (tk) { tk.placeholder = sync.has_token ? sbT('Set; leave empty to keep') : sbT('Leave empty to keep the saved token'); }
     var secretHint = sbEl('sb-sync-secret-hint');
     if (secretHint) {
-        secretHint.textContent = 'Passphrase: ' + (sync.has_passphrase ? 'Set' : 'Not set') +
-            ' · WebDAV password: ' + (sync.has_password ? 'Set' : 'Not set') +
-            ' · GitHub Token: ' + (sync.has_token ? 'Set' : 'Not set') +
-            ' (leave empty to keep the saved value; never echoed)';
+        secretHint.textContent = sbT('Passphrase') + ': ' + (sync.has_passphrase ? sbT('Set') : sbT('Not set')) +
+            ' · ' + sbT('WebDAV Password') + ': ' + (sync.has_password ? sbT('Set') : sbT('Not set')) +
+            ' · ' + sbT('GitHub Token') + ': ' + (sync.has_token ? sbT('Set') : sbT('Not set')) +
+            ' ' + sbT(' (leave empty to keep the saved value; never echoed)');
     }
 
     var syncLines = [];
-    syncLines.push('Status: ' + (sync.configured ? (sync.status || 'Configured') : 'Disabled'));
+    syncLines.push(sbT('Status') + ': ' + (sync.configured ? (sync.status || sbT('Configured')) : sbT('Disabled')));
     if (sync.configured) {
-        syncLines.push('Channel: ' + sbKindLabel(sync.kind) + ' · target (masked): ' + (sync.target || 'not set'));
-        syncLines.push('Passphrase: ' + (sync.has_passphrase ? 'set' : 'not set') +
-            ' · WebDAV password: ' + (sync.has_password ? 'set' : 'not set') +
-            ' · GitHub Token: ' + (sync.has_token ? 'set' : 'not set'));
-        syncLines.push('Last sync: ' + (sync.last_sync || 'none'));
-        syncLines.push('Last result / error: ' + (sync.last_error || 'none'));
-        syncLines.push('Sync contents: secrets ' + (sync.include_secrets ? 'on' : 'off') +
-            ' · chat history ' + (sync.include_conversations ? 'on' : 'off') +
-            ' · auto sync ' + (sync.auto_enabled ? 'on' : 'off') +
-            ' · follow remote only ' + (sync.follow_server ? 'yes' : 'no'));
+        syncLines.push(sbT('Channel') + ': ' + sbKindLabel(sync.kind) + ' · ' + sbT('target (masked)') + ': ' + (sync.target || sbT('not set')));
+        syncLines.push(sbT('Passphrase') + ': ' + (sync.has_passphrase ? sbT('set') : sbT('not set')) +
+            ' · ' + sbT('WebDAV Password') + ': ' + (sync.has_password ? sbT('set') : sbT('not set')) +
+            ' · ' + sbT('GitHub Token') + ': ' + (sync.has_token ? sbT('set') : sbT('not set')));
+        syncLines.push(sbT('Last sync') + ': ' + (sync.last_sync || sbT('none')));
+        syncLines.push(sbT('Last result / error') + ': ' + (sync.last_error || sbT('none')));
+        syncLines.push(sbT('Sync contents') + ': ' + sbT('secrets') + ' ' + (sync.include_secrets ? sbT('on') : sbT('off')) +
+            ' · ' + sbT('chat history') + ' ' + (sync.include_conversations ? sbT('on') : sbT('off')) +
+            ' · ' + sbT('auto sync') + ' ' + (sync.auto_enabled ? sbT('on') : sbT('off')) +
+            ' · ' + sbT('follow remote only') + ' ' + (sync.follow_server ? sbT('yes') : sbT('no')));
     }
     if (sync.notices && sync.notices.length) {
-        syncLines.push('Notes: ' + sync.notices.map(sbNoticeText).join('; '));
+        syncLines.push(sbT('Notes') + ': ' + sync.notices.map(sbNoticeText).join('; '));
     }
     sbSetLines('sb-sync-status', syncLines);
 
@@ -269,7 +273,7 @@ async function sbRefresh() {
         var s = await appBridge.api.sync_backup_status();
         sbRenderStatus(s || {});
     } catch (e) {
-        toast('Failed to read sync and backup status: ' + sbErr(e));
+        toast(sbT('Failed to read sync and backup status: ') + sbErr(e));
     } finally {
         sbRefreshBusy = false;
         if (sbRefreshAgain) { sbRefreshAgain = false; sbRefresh(); }
@@ -286,10 +290,10 @@ async function sbExport() {
         var r = await appBridge.api.backup_export(pass, sec, conv);
         var res = sbResult(r);
         if (res.canceled) { /* 用户取消：不提示 */ }
-        else if (res.ok) { toast('Backup exported'); }
-        else { toast('Export failed: ' + res.msg); }
+        else if (res.ok) { toast(sbT('Backup exported')); }
+        else { toast(sbT('Export failed') + ': ' + res.msg); }
     } catch (e) {
-        toast('Export failed: ' + sbErr(e));
+        toast(sbT('Export failed') + ': ' + sbErr(e));
     } finally {
         sbSetBusy('sb-export', false);
         sbRefresh();
@@ -305,13 +309,13 @@ async function sbImport() {
         }, pass);
         var res = sbResult(r);
         if (res.canceled) { /* 用户取消：不提示 */ }
-        else if (r && r.need_passphrase) { toast('Import failed: passphrase required'); }
+        else if (r && r.need_passphrase) { toast(sbT('Import failed') + ': ' + sbT('passphrase required')); }
         else if (res.ok) {
             var parts = (r && r.parts) || [];
-            toast('Backup imported: ' + (parts.join('、') || 'Done'));
-        } else { toast('Import failed: ' + res.msg); }
+            toast(sbT('Backup imported') + ': ' + (parts.join('、') || sbT('Done')));
+        } else { toast(sbT('Import failed') + ': ' + res.msg); }
     } catch (e) {
-        toast('Import failed: ' + sbErr(e));
+        toast(sbT('Import failed') + ': ' + sbErr(e));
     } finally {
         sbSetBusy('sb-import', false);
         sbRefresh();
@@ -319,7 +323,7 @@ async function sbImport() {
 }
 
 async function sbRestore(name) {
-    if (!await nexusConfirm('Restore backup「' + name + '」?\nA snapshot is created before restoring; afterwards you can use -restore snapshot to undo「Undo last restore」')) {
+    if (!await nexusConfirm(sbT('Restore backup「' + name + '」?\nA snapshot is created before restoring; afterwards you can use -restore snapshot to undo「Undo last restore」'))) {
         return;
     }
     var pass = (sbEl('sb-passphrase') || {}).value || '';
@@ -329,25 +333,25 @@ async function sbRestore(name) {
         }, pass);
         var res = sbResult(r);
         if (res.canceled) { /* 用户取消：不提示 */ }
-        else if (r && r.need_passphrase) { toast('Restore failed: passphrase required'); }
-        else if (res.ok) { toast('Backup restored: ' + name); }
-        else { toast('Restore failed: ' + res.msg); }
+        else if (r && r.need_passphrase) { toast(sbT('Restore failed') + ': ' + sbT('passphrase required')); }
+        else if (res.ok) { toast(sbT('Backup restored') + ': ' + name); }
+        else { toast(sbT('Restore failed') + ': ' + res.msg); }
     } catch (e) {
-        toast('Restore failed: ' + sbErr(e));
+        toast(sbT('Restore failed') + ': ' + sbErr(e));
     } finally {
         sbRefresh();
     }
 }
 
 async function sbUndo() {
-    if (!await nexusConfirm('Undo the last restore? This reverts to the pre-restore state.')) { return; }
+    if (!await nexusConfirm(sbT('Undo the last restore? This reverts to the pre-restore state.'))) { return; }
     sbSetBusy('sb-undo', true);
     try {
         var r = await appBridge.api.backup_undo();
         var res = sbResult(r);
-        toast(res.ok ? 'Last restore undone' : ('Undo failed: ' + res.msg));
+        toast(res.ok ? sbT('Last restore undone') : (sbT('Undo failed') + ': ' + res.msg));
     } catch (e) {
-        toast('Undo failed: ' + sbErr(e));
+        toast(sbT('Undo failed') + ': ' + sbErr(e));
     } finally {
         sbSetBusy('sb-undo', false);
         sbRefresh();
@@ -366,9 +370,9 @@ async function sbSaveAuto() {
     try {
         var r = await appBridge.api.backup_auto_config(enabled, hours, keep, dir);
         var res = sbResult(r);
-        toast(res.ok ? 'Auto-backup settings saved' : ('Save failed: ' + res.msg));
+        toast(res.ok ? sbT('Auto-backup settings saved') : (sbT('Save failed') + ': ' + res.msg));
     } catch (e) {
-        toast('Save failed: ' + sbErr(e));
+        toast(sbT('Save failed') + ': ' + sbErr(e));
     } finally {
         sbSetBusy('sb-auto-save', false);
         sbRefresh();
@@ -380,9 +384,9 @@ async function sbBackupNow() {
     try {
         var r = await appBridge.api.backup_now();
         var res = sbResult(r);
-        toast(res.ok ? 'Backup created' : ('Backup failed: ' + res.msg));
+        toast(res.ok ? sbT('Backup created') : (sbT('Backup failed') + ': ' + res.msg));
     } catch (e) {
-        toast('Backup failed: ' + sbErr(e));
+        toast(sbT('Backup failed') + ': ' + sbErr(e));
     } finally {
         sbSetBusy('sb-backup-now', false);
         sbRefresh();
@@ -412,9 +416,9 @@ async function sbSaveSync() {
             passphrase, includeSecrets, includeConversations, autoEnabled, autoMinutes, followServer
         );
         var res = sbResult(r);
-        toast(res.ok ? 'Sync settings saved' : ('Save failed: ' + res.msg));
+        toast(res.ok ? sbT('Sync settings saved') : (sbT('Save failed') + ': ' + res.msg));
     } catch (e) {
-        toast('Save failed: ' + sbErr(e));
+        toast(sbT('Save failed') + ': ' + sbErr(e));
     } finally {
         sbSetBusy('sb-sync-save', false);
         sbRefresh();
@@ -428,7 +432,7 @@ async function sbSyncNow() {
         var r = await appBridge.api.sync_now(pass);
         var res = sbResult(r);
         var parts = [];
-        if (r && r.action) { parts.push('Action: ' + r.action); }
+        if (r && r.action) { parts.push(sbT('Action') + ': ' + r.action); }
         if (r && r.notices) {
             var notices = Array.isArray(r.notices) ? r.notices : [r.notices];
             notices.forEach(function (n) {
@@ -437,10 +441,10 @@ async function sbSyncNow() {
             });
         }
         if (r && r.msg) { parts.push(String(r.msg)); }
-        var body = parts.length ? parts.join('；') : (res.ok ? 'Sync completed' : 'Sync failed');
-        toast((res.ok ? '' : 'Sync failed: ') + body);
+        var body = parts.length ? parts.join('；') : (res.ok ? sbT('Sync completed') : sbT('Sync failed'));
+        toast((res.ok ? '' : sbT('Sync failed') + ': ') + body);
     } catch (e) {
-        toast('Sync failed: ' + sbErr(e));
+        toast(sbT('Sync failed') + ': ' + sbErr(e));
     } finally {
         sbSetBusy('sb-sync-now', false);
         sbRefresh();
@@ -448,15 +452,15 @@ async function sbSyncNow() {
 }
 
 async function sbUpload() {
-    if (!await nexusConfirm('Overwrite the remote with this machine’s config? Remote content will be replaced.')) { return; }
+    if (!await nexusConfirm(sbT('Overwrite the remote with this machine’s config? Remote content will be replaced.'))) { return; }
     var pass = (sbEl('sb-sync-passphrase') || {}).value || '';
     sbSetBusy('sb-sync-upload', true);
     try {
         var r = await appBridge.api.sync_upload(pass);
         var res = sbResult(r);
-        toast(res.ok ? ((r && r.msg) || 'Remote overwritten with local data') : ('Upload failed: ' + res.msg));
+        toast(res.ok ? ((r && r.msg) || sbT('Remote overwritten with local data')) : (sbT('Upload failed') + ': ' + res.msg));
     } catch (e) {
-        toast('Upload failed: ' + sbErr(e));
+        toast(sbT('Upload failed') + ': ' + sbErr(e));
     } finally {
         sbSetBusy('sb-sync-upload', false);
         sbRefresh();
@@ -464,14 +468,14 @@ async function sbUpload() {
 }
 
 async function sbResetState() {
-    if (!await nexusConfirm('Clear sync state? (This does not delete local config or remote files)')) { return; }
+    if (!await nexusConfirm(sbT('Clear sync state? (This does not delete local config or remote files)'))) { return; }
     sbSetBusy('sb-sync-reset', true);
     try {
         var r = await appBridge.api.sync_reset_state();
         var res = sbResult(r);
-        toast(res.ok ? ((r && r.msg) || 'Sync state cleared') : ('Clear failed: ' + res.msg));
+        toast(res.ok ? ((r && r.msg) || sbT('Sync state cleared')) : (sbT('Clear failed') + ': ' + res.msg));
     } catch (e) {
-        toast('Clear failed: ' + sbErr(e));
+        toast(sbT('Clear failed') + ': ' + sbErr(e));
     } finally {
         sbSetBusy('sb-sync-reset', false);
         sbRefresh();
