@@ -646,6 +646,15 @@
         "End of report": "报告结束",
     });
 
+    // 设置页改版 + 可搜索下拉（js/nexus_select.js、js/settings_ui.js）
+    Object.assign(DICT.zh, {
+        "On": "开启", "Off": "关闭",
+        "Search...": "搜索...", "No matches": "无匹配项",
+        "Search settings": "查找设置", "No matching settings": "没有匹配的设置",
+        "Clear search": "清除搜索",
+        "Theme": "主题",
+    });
+
 
     var appliedLang = null;
     var observed = false;

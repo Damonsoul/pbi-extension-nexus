@@ -64,6 +64,8 @@
     <!-- Rust 视觉令牌层（最后加载，同特异性下获胜） -->
     <link href="nexus-rust-theme.css?v=2.0" rel="stylesheet">
     <link href="css/settings-outline.css?v=2.0" rel="stylesheet">
+    <link href="css/settings-ui.css?v=1.0" rel="stylesheet">
+    <link href="css/nexus-select.css?v=1.0" rel="stylesheet">
 
     <!-- Tauri 桥：appBridge.api 兼容层（必须最先加载） -->
     <script src="bridge.js"></script>
@@ -1893,14 +1895,22 @@
 
             <div id="page-settings" class="page h-100 d-none p-4 d-flex flex-column" data-page-node-id="hjEUJDL6XY9of4i4ngRZgH">
                 <div class="settings-header flex-shrink-0">
-                    <div class="settings-header-title">
-                        <span class="settings-header-icon"><i class="bi bi-gear"></i></span>
-                        <div>
-                            <h4 class="mb-0" data-i18n="Settings">Settings</h4>
-                            <p class="settings-header-sub mb-0" data-i18n="Manage models, appearance, integrations and backups.">Manage models, appearance, integrations and backups.</p>
+                    <div class="settings-topbar">
+                        <nav class="settings-breadcrumb" aria-label="Breadcrumb">
+                            <span class="settings-breadcrumb-root" data-i18n="Settings">Settings</span>
+                            <span class="settings-breadcrumb-sep" aria-hidden="true">/</span>
+                            <span class="settings-breadcrumb-current" id="settings-breadcrumb-current" data-i18n="AI Models">AI Models</span>
+                        </nav>
+                        <div class="settings-search">
+                            <i class="bi bi-search settings-search-icon" aria-hidden="true"></i>
+                            <input type="search" id="settings-search-input" class="form-control form-control-sm settings-search-input"
+                                placeholder="Search settings" aria-label="Search settings" autocomplete="off" spellcheck="false">
+                            <button type="button" id="settings-search-clear" class="settings-search-clear d-none" aria-label="Clear search"><i class="bi bi-x-lg"></i></button>
                         </div>
                     </div>
                 </div>
+
+                <div id="settings-search-empty" class="settings-search-empty d-none" data-i18n="No matching settings">No matching settings</div>
 
                 <div class="settings-body flex-grow-1" style="min-height: 0;">
                     <nav class="nav settings-nav" id="settingsTabs" role="tablist" aria-label="Settings sections">
@@ -2173,145 +2183,196 @@
                     <div class="tab-pane fade" id="tab-general" role="tabpanel" aria-labelledby="tab-general-tab">
 
                                                 <div class="settings-pane pe-2">
-                            <div class="settings-section">
+                            <div class="settings-section nx-settings-card">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-palette"></i></span><div><h6 data-i18n="Appearance">Appearance</h6><p data-i18n="Auto follows your system theme; choose Light or Dark to override.">Auto follows your system theme; choose Light or Dark to override.</p></div></div>
-                            <div class="mb-2">
-                                <div class="btn-group" role="group" aria-label="Appearance mode">
-                                    <button type="button" class="btn btn-outline-primary theme-opt"
-                                        data-theme-mode="auto" onclick="setThemeMode('auto')" aria-pressed="false">
-                                        <i class="bi bi-circle-half"></i> Auto
-                                    </button>
-                                    <button type="button" class="btn btn-outline-primary theme-opt"
-                                        data-theme-mode="light" onclick="setThemeMode('light')" aria-pressed="false">
-                                        <i class="bi bi-sun-fill"></i> Light
-                                    </button>
-                                    <button type="button" class="btn btn-outline-primary theme-opt"
-                                        data-theme-mode="dark" onclick="setThemeMode('dark')" aria-pressed="false">
-                                        <i class="bi bi-moon-stars-fill"></i> Dark
-                                    </button>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-title">Theme</div>
+                                    <div class="nx-row-desc">Takes effect immediately; no restart needed.</div>
+                                    <div class="form-text mt-1" id="theme-mode-hint">Current: Auto (follow system)</div>
                                 </div>
-                                <div class="form-text mt-2" id="theme-mode-hint">Current: Auto (follow system)</div>
-                            </div>
-                            <div class="small text-muted mb-4">Takes effect immediately; no restart needed.
+                                <div class="nx-row-control">
+                                    <div class="btn-group nx-segmented" role="group" aria-label="Appearance mode">
+                                        <button type="button" class="btn theme-opt"
+                                            data-theme-mode="auto" onclick="setThemeMode('auto')" aria-pressed="false">
+                                            <i class="bi bi-circle-half"></i> Auto
+                                        </button>
+                                        <button type="button" class="btn theme-opt"
+                                            data-theme-mode="light" onclick="setThemeMode('light')" aria-pressed="false">
+                                            <i class="bi bi-sun-fill"></i> Light
+                                        </button>
+                                        <button type="button" class="btn theme-opt"
+                                            data-theme-mode="dark" onclick="setThemeMode('dark')" aria-pressed="false">
+                                            <i class="bi bi-moon-stars-fill"></i> Dark
+                                        </button>
+                                    </div>
+                                </div>
                             </div>
                             </div>
                         </div>
 
                         <div class="settings-pane pe-2">
-                            <div class="settings-section">
+                            <div class="settings-section nx-settings-card">
 <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-arrow-clockwise"></i></span><div><h6 data-i18n="Updates">Updates</h6><p data-i18n="Check GitHub Releases for a newer version on startup.">Check GitHub Releases for a newer version on startup.</p></div></div>
-                            <div class="mb-4">
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="cfg-auto-check-update"
-                                        onchange="nexusSaveAutoCheckUpdate(this)">
-                                    <label class="form-check-label" for="cfg-auto-check-update" data-i18n="Check for updates automatically on startup">Check for updates automatically on startup</label>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-auto-check-update" data-i18n="Check for updates automatically on startup">Check for updates automatically on startup</label>
+                                    <div class="nx-row-desc" data-i18n="When enabled, Nexus checks GitHub Releases once at startup and marks the top-right button if a newer version is available.">When enabled, Nexus checks GitHub Releases once at startup and marks the top-right button if a newer version is available.</div>
+                                    <span class="form-text" id="auto-check-update-msg"></span>
                                 </div>
-                                <div class="form-text" data-i18n="When enabled, Nexus checks GitHub Releases once at startup and marks the top-right button if a newer version is available.">When enabled, Nexus checks GitHub Releases once at startup and marks the top-right button if a newer version is available.</div>
-                                <span class="form-text" id="auto-check-update-msg"></span>
+                                <div class="nx-row-control">
+                                    <div class="form-check form-switch nx-switch-only">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="cfg-auto-check-update"
+                                            onchange="nexusSaveAutoCheckUpdate(this)">
+                                        <label class="form-check-label visually-hidden" for="cfg-auto-check-update" data-i18n="Check for updates automatically on startup">Check for updates automatically on startup</label>
+                                    </div>
+                                </div>
                             </div>
                             </div>
                         </div>
 
                         <div class="settings-pane pe-2">
-                            <div class="settings-section">
+                            <div class="settings-section nx-settings-card">
 <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-arrows-collapse"></i></span><div><h6 data-i18n="Conversation context">Conversation context</h6><p data-i18n="Condense older turns automatically when the context window fills up.">Condense older turns automatically when the context window fills up.</p></div></div>
-                            <div class="mb-3">
-                                <div class="form-check form-switch">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="cfg-auto-compact"
-                                        checked onchange="saveCompactPrefs()">
-                                    <label class="form-check-label" for="cfg-auto-compact">Auto-compact context near the limit</label>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-auto-compact">Auto-compact context near the limit</label>
+                                    <div class="nx-row-desc">When approaching the context window limit, older turns are condensed into a summary before sending a new message
+                                        (same mechanism as <code>/compact</code>) to avoid context-length errors. A summary card appears in the chat.
+                                    </div>
                                 </div>
-                                <div class="form-text">When approaching the context window limit, older turns are condensed into a summary before sending a new message
-                                    (same mechanism as <code>/compact</code>) to avoid context-length errors. A summary card appears in the chat.
+                                <div class="nx-row-control">
+                                    <div class="form-check form-switch nx-switch-only">
+                                        <input class="form-check-input" type="checkbox" role="switch" id="cfg-auto-compact"
+                                            checked onchange="saveCompactPrefs()">
+                                        <label class="form-check-label visually-hidden" for="cfg-auto-compact">Auto-compact context near the limit</label>
+                                    </div>
                                 </div>
                             </div>
-                            <div class="mb-3 row g-2">
-                                <div class="col-auto">
-                                    <label class="form-label small">Threshold</label>
-                                    <select class="form-select form-select-sm" id="cfg-auto-compact-ratio" style="width: 110px;"
-                                        onchange="saveCompactPrefs()">
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-auto-compact-ratio">Threshold</label>
+                                    <div class="nx-row-desc">A lower threshold compresses earlier and saves tokens but loses detail.</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <select class="form-select form-select-sm" id="cfg-auto-compact-ratio" data-nx-segmented
+                                        aria-label="Threshold" onchange="saveCompactPrefs()">
                                         <option value="0.6">60%</option>
                                         <option value="0.7">70%</option>
                                         <option value="0.8" selected>80% (recommended)</option>
                                         <option value="0.9">90%</option>
                                     </select>
                                 </div>
-                                <div class="col-auto">
-                                    <label class="form-label small">Context window (tokens)</label>
-                                    <input type="number" class="form-control form-control-sm" id="cfg-context-window"
-                                        min="0" step="1024" placeholder="0 = auto" style="width: 170px;"
-                                        onchange="saveCompactPrefs()">
-                                </div>
-                                <div class="col-12">
-                                    <div class="form-text">
-                                        A lower threshold compresses earlier and saves tokens but loses detail. Leave the context window at <code>0</code> to infer it from the model name (e.g. deepseek 64K, qwen 128K, gpt-4o 128K, claude 200K).
+                            </div>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-context-window">Context window (tokens)</label>
+                                    <div class="nx-row-desc">
+                                        Leave the context window at <code>0</code> to infer it from the model name (e.g. deepseek 64K, qwen 128K, gpt-4o 128K, claude 200K).
                                     </div>
                                     <span class="form-text" id="compact-prefs-msg"></span>
                                 </div>
+                                <div class="nx-row-control">
+                                    <input type="number" class="form-control form-control-sm" id="cfg-context-window"
+                                        min="0" step="1024" placeholder="0 = auto" style="width: 140px;"
+                                        onchange="saveCompactPrefs()">
+                                </div>
                             </div>
                             </div>
                         </div>
 
                         <div class="settings-pane pe-2">
-                            <div class="settings-section">
+                            <div class="settings-section nx-settings-card">
 <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-hdd-network"></i></span><div><h6 data-i18n="Network & timeout">Network & timeout</h6><p data-i18n="Tune request timeouts and retries for slow or unstable connections.">Tune request timeouts and retries for slow or unstable connections.</p></div></div>
-                            <div class="mb-3">
-                                <label class="form-label">Global HTTP read/write timeout <span class="text-muted small">(seconds)</span></label>
-                                <div class="input-group" style="max-width: 240px;">
-                                    <input type="number" class="form-control" id="cfg-http-timeout"
-                                        min="10" max="3600" step="10" placeholder="600">
-                                    <span class="input-group-text">sec</span>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-http-timeout">Global HTTP read/write timeout <span class="text-muted small">(seconds)</span></label>
+                                    <div class="nx-row-desc">Read/write timeout for model requests (chat and tool calls). Default <code>600</code>. Takes effect immediately.
+                                        This also sets the chat UI generation timeout.
+                                    </div>
                                 </div>
-                                <div class="form-text">Read/write timeout for model requests (chat and tool calls). Default <code>600</code>. Takes effect immediately.
-                                    This also sets the chat UI generation timeout.
-                                </div>
-                            </div>
-                            <div class="mb-3">
-                                <label class="form-label">Connection retry count <span class="text-muted small">(times)</span></label>
-                                <div class="input-group" style="max-width: 240px;">
-                                    <input type="number" class="form-control" id="cfg-http-retries"
-                                        min="0" max="5" step="1" placeholder="2">
-                                    <span class="input-group-text">times</span>
-                                </div>
-                                <div class="form-text">
-                                    Auto-retry only connection-level errors (server unreachable / disconnected). Default <code>2</code>. Takes effect on the next chat.
+                                <div class="nx-row-control">
+                                    <div class="input-group input-group-sm" style="max-width: 200px;">
+                                        <input type="number" class="form-control" id="cfg-http-timeout"
+                                            min="10" max="3600" step="10" placeholder="600">
+                                        <span class="input-group-text">sec</span>
+                                    </div>
                                 </div>
                             </div>
-                            <div class="mb-2 d-flex align-items-center gap-2 flex-wrap">
-                                <button class="btn btn-primary" onclick="saveHttpTimeout()"><i class="bi bi-save"></i>Save</button>
-                                <button class="btn btn-outline-secondary" onclick="resetHttpTimeout()">Restore default (600 s)</button>
-                                <span class="form-text" id="http-timeout-msg"></span>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-http-retries">Connection retry count <span class="text-muted small">(times)</span></label>
+                                    <div class="nx-row-desc">
+                                        Auto-retry only connection-level errors (server unreachable / disconnected). Default <code>2</code>. Takes effect on the next chat.
+                                    </div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="input-group input-group-sm" style="max-width: 200px;">
+                                        <input type="number" class="form-control" id="cfg-http-retries"
+                                            min="0" max="5" step="1" placeholder="2">
+                                        <span class="input-group-text">times</span>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="border-top pt-3 small text-muted">Too low: frequent “no response” errors. Too high: longer waits after network failures.
-                                The default is usually fine.
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-desc">Too low: frequent “no response” errors. Too high: longer waits after network failures.
+                                        The default is usually fine.
+                                    </div>
+                                    <span class="form-text" id="http-timeout-msg"></span>
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="d-flex align-items-center gap-2 flex-wrap justify-content-end">
+                                        <button class="btn btn-primary" onclick="saveHttpTimeout()"><i class="bi bi-save"></i>Save</button>
+                                        <button class="btn btn-outline-secondary" onclick="resetHttpTimeout()">Restore default (600 s)</button>
+                                    </div>
+                                </div>
                             </div>
                             </div>
                         </div>
 
                         <div class="settings-pane pe-2">
-                            <div class="settings-section">
+                            <div class="settings-section nx-settings-card">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-shield-check"></i></span><div><h6 data-i18n="Self-check">Self-check</h6><p data-i18n="Checks config write permissions, WebView2 runtime, local library path, GUI assets and runtime permissions.">Checks config write permissions, WebView2 runtime, local library path, GUI assets and runtime permissions.</p></div></div>
-                            <button class="btn btn-sm btn-outline-primary" onclick="runSelfCheck()"><i class="bi bi-shield-check"></i> Run self-check</button>
-                            <div id="selfcheck-list" class="mt-2 small"></div>
+                            <div class="nx-row">
+                                <div class="nx-row-label">
+                                    <div class="nx-row-desc" data-i18n="Checks config write permissions, WebView2 runtime, local library path, GUI assets and runtime permissions.">Checks config write permissions, WebView2 runtime, local library path, GUI assets and runtime permissions.</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <button class="btn btn-sm btn-outline-primary" onclick="runSelfCheck()"><i class="bi bi-shield-check"></i> Run self-check</button>
+                                </div>
+                            </div>
+                            <div id="selfcheck-list" class="nx-card-foot small"></div>
                             </div>
                         </div>
                         <div class="settings-pane pe-2" data-page-node-id="7Vx8faIIY8o6AUaSthg48M">
-                            <div class="settings-section">
+                            <div class="settings-section nx-settings-card">
                             <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-type"></i></span><div><h6 data-i18n="DAX editor preferences">DAX editor preferences</h6><p data-i18n="Typing and formatting behavior for the DAX editor.">Typing and formatting behavior for the DAX editor.</p></div></div>
-                            <div class="form-check form-switch mb-3" data-page-node-id="1xeB9it0T1CXWD42OzVlDq">
-                                <input class="form-check-input" type="checkbox" id="cfg-dax-auto-fullwidth"
-                                    checked onchange="onDaxAutoFullwidthChange()" data-page-node-id="3Wv5Vtpivbj0rkIsXcedJL">
-                                <label class="form-check-label" for="cfg-dax-auto-fullwidth" data-page-node-id="cvUS4i5MKvN5yBcGsL2HF5">
-                                    Auto-convert full-width punctuation to English punctuation when editing DAX
-                                    <div class="form-text" data-page-node-id="IC2Z6Fely5n0FU0WJlVAxB">Chinese commas, periods, brackets and quotes are replaced with English punctuation in real time to reduce syntax errors. String literals are not affected.</div>
-                                </label>
+                            <div class="nx-row" data-page-node-id="1xeB9it0T1CXWD42OzVlDq">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-dax-auto-fullwidth" data-page-node-id="cvUS4i5MKvN5yBcGsL2HF5">Auto-convert full-width punctuation to English punctuation when editing DAX</label>
+                                    <div class="nx-row-desc" data-page-node-id="IC2Z6Fely5n0FU0WJlVAxB">Chinese commas, periods, brackets and quotes are replaced with English punctuation in real time to reduce syntax errors. String literals are not affected.</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="form-check form-switch nx-switch-only">
+                                        <input class="form-check-input" type="checkbox" id="cfg-dax-auto-fullwidth"
+                                            checked onchange="onDaxAutoFullwidthChange()" data-page-node-id="3Wv5Vtpivbj0rkIsXcedJL">
+                                        <label class="form-check-label visually-hidden" for="cfg-dax-auto-fullwidth">Auto-convert full-width punctuation to English punctuation when editing DAX</label>
+                                    </div>
+                                </div>
                             </div>
-                            <div class="form-check form-switch mb-3" data-page-node-id="mAekPrnZHFx8He26kxH2kM">
-                                <input class="form-check-input" type="checkbox" id="cfg-dax-auto-format"
-                                    onchange="onDaxAutoFormatChange()" data-page-node-id="I9thmeKumwA8iJBCoZf3CM">
-                                <label class="form-check-label" for="cfg-dax-auto-format" data-page-node-id="TqsCPSEpVeh6de0GnAQ0t4">Format DAX on measure save
-                                    <div class="form-text" data-page-node-id="c6r58GxkBYskaeRTFQHC2H">Format DAX with an online service on save. Requires network; offline or failed requests are skipped and the original text is kept.</div>
-                                </label>
+                            <div class="nx-row" data-page-node-id="mAekPrnZHFx8He26kxH2kM">
+                                <div class="nx-row-label">
+                                    <label class="nx-row-title" for="cfg-dax-auto-format" data-page-node-id="TqsCPSEpVeh6de0GnAQ0t4">Format DAX on measure save</label>
+                                    <div class="nx-row-desc" data-page-node-id="c6r58GxkBYskaeRTFQHC2H">Format DAX with an online service on save. Requires network; offline or failed requests are skipped and the original text is kept.</div>
+                                </div>
+                                <div class="nx-row-control">
+                                    <div class="form-check form-switch nx-switch-only">
+                                        <input class="form-check-input" type="checkbox" id="cfg-dax-auto-format"
+                                            onchange="onDaxAutoFormatChange()" data-page-node-id="I9thmeKumwA8iJBCoZf3CM">
+                                        <label class="form-check-label visually-hidden" for="cfg-dax-auto-format">Format DAX on measure save</label>
+                                    </div>
+                                </div>
                             </div>
                             </div>
                         </div>
@@ -3084,12 +3145,15 @@
     <script src="js/field_params.js?v=1.0"></script>
     <script src="js/query_builder.js"></script>
     <script src="js/settings_outline.js?v=1.1"></script>
+    <script src="js/settings_ui.js?v=1.0"></script>
     <script src="js/store.js?v=1.4"></script>
     <script src="js/chat.js?v=7.11"></script>
     <script src="js/html_workspace.js"></script>
     <script src="js/dashboard.js?v=8.2"></script>
         <!-- Sync and backup settings page -->
     <script src="js/sync_backup.js?v=1.0"></script>
+    <!-- 全应用可搜索下拉（渐进增强所有 <select>） -->
+    <script src="js/nexus_select.js?v=1.0"></script>
 </body>
 
 </html>
