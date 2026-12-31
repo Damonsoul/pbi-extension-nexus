@@ -125,6 +125,15 @@ a:hover { color: var(--gold); }
 .dl-row p { color: var(--ink-2); font-size: 14px; margin-top: 5px; line-height: 1.7; }
 .dl-links { padding: 18px 0; font-size: 14.5px; display: flex; gap: 26px; flex-wrap: wrap; }
 .dl-links a { font-weight: 600; }
+.dl-sources { padding: 4px 0 10px; border-bottom: 1px solid var(--line); font-size: 13.5px; line-height: 1.9; color: var(--ink-2); }
+.dl-sources-lead { font-weight: 600; color: var(--ink); }
+.dl-sources-row { margin-top: 6px; }
+.dl-sources a { color: var(--slate); font-weight: 600; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.dl-sources a:hover { color: var(--ink); text-decoration-color: var(--gold); }
+.dl-sources [hidden] { display: none; }
+.link-button { font: inherit; color: var(--slate); background: none; border: 0; padding: 0 2px; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.link-button:hover { color: var(--ink); text-decoration-color: var(--gold); }
+#download-copy-status { min-height: 1.9em; color: var(--green); font-size: 13px; }
 .dl-hash { padding-top: 6px; }
 .dl-hash h4 { font-size: 14px; font-weight: 600; margin-bottom: 8px; }
 .dl-hash p { color: var(--ink-2); font-size: 13.5px; line-height: 1.75; margin-bottom: 10px; }

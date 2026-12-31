@@ -33,14 +33,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          # 从最新正式 release 拉取完整版与轻量版固定名安装包放进站点。
+          # 从最新正式 release 拉取完整版与轻量版固定名安装包及校验文件放进站点。
           # 用 gh 而非 curl 拼接 URL，避免不可信输入进入 shell。
           mkdir -p docs-site
-          for f in nexus-installer-latest.exe nexus-installer-lite-latest.exe; do
+          for f in nexus-installer-latest.exe nexus-installer-lite-latest.exe SHA256SUMS.txt nexus-installer-latest.sha256.txt; do
             if gh release download --repo "${{ github.repository }}" --pattern "$f" --dir docs-site --clobber; then
               echo "已获取 $f"
             else
-              echo "::warning::尚无 $f 资产，对应下载按钮暂时不可用"
+              echo "::warning::尚无 $f 资产，对应下载或校验入口暂时不可用"
             fi
           done
 
