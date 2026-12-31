@@ -173,9 +173,21 @@ pre.code {
   .hero { padding: 48px 0; }
   .section { padding: 52px 0; }
   .workflow { grid-template-columns: 1fr; }
-  .nav-links { gap: 16px; overflow-x: auto; }
-  .nav-links a { font-size: 13px; white-space: nowrap; }
+  .nav-inner { gap: 12px; }
+  .brand { flex: 0 0 auto; gap: 8px; font-size: 18px; }
   .brand span { display: none; }
+  .nav-links {
+    flex: 1 1 auto; min-width: 0; align-self: stretch; align-items: stretch;
+    gap: 14px; overflow-x: auto; scrollbar-width: none;
+  }
+  .nav-links::-webkit-scrollbar { display: none; }
+  .nav-links a {
+    display: inline-flex; align-items: center; flex: 0 0 auto;
+    font-size: 13px; white-space: nowrap; padding: 0;
+  }
+  .nav-links a.active { padding: 0; }
+  .lang-btn { flex: 0 0 auto; min-width: 46px; min-height: 40px; padding: 5px 10px; }
+  .section-head h2 { font-size: 24px; }
   .dl-row { flex-direction: column; align-items: flex-start; gap: 14px; }
   .dl-panel { padding: 4px 22px 22px; }
 }
@@ -212,25 +224,69 @@ pre.code {
 }
 .docs-main .section[id] { scroll-margin-top: 86px; }
 
+/* The toggle / scrim only exist on narrow screens; desktop keeps the side rail. */
+.toc-toggle, .toc-scrim { display: none; }
+
 @media (max-width: 999px) {
   .docs-layout { display: block; max-width: none; padding: 0; }
   .docs-toc {
     position: sticky; top: 62px; z-index: 40;
     max-height: none; overflow: visible; padding: 0;
-    background: rgba(247, 246, 242, .94);
-    backdrop-filter: blur(10px);
+    background: var(--paper);
     border-bottom: 1px solid var(--line);
   }
+  .docs-toc.open { background: var(--surface); }
   .toc-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; margin: 0; }
-  .toc-nav { display: flex; gap: 8px; overflow-x: auto; padding: 10px 24px; -webkit-overflow-scrolling: touch; }
-  .toc-link {
-    flex: 0 0 auto; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    border: 1px solid var(--line-strong); border-radius: 999px;
-    padding: 5px 14px; background: var(--surface); font-size: 13px;
+  .toc-toggle {
+    position: relative; z-index: 2;
+    display: flex; align-items: center; gap: 10px;
+    width: 100%; min-height: 46px; padding: 8px 24px;
+    border: 0; background: transparent;
+    font-family: var(--sans); font-size: 14px; font-weight: 600;
+    color: var(--ink); text-align: left; cursor: pointer;
   }
-  .toc-link:hover { border-color: var(--gold); }
-  .toc-link.active { border-color: var(--gold); background: var(--gold-soft); color: #7A5E06; }
-  .docs-main .section[id] { scroll-margin-top: 126px; }
+  .toc-toggle-icon {
+    flex: 0 0 16px; width: 16px; height: 2px; border-radius: 1px;
+    background: var(--ink-2); box-shadow: 0 -5px 0 var(--ink-2), 0 5px 0 var(--ink-2);
+  }
+  .toc-toggle-label { flex: 0 0 auto; }
+  .toc-toggle-current {
+    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 13px; font-weight: 400; color: var(--ink-3);
+  }
+  .toc-toggle-chev {
+    flex: 0 0 auto; width: 8px; height: 8px; margin-left: 2px;
+    border-right: 2px solid var(--ink-3); border-bottom: 2px solid var(--ink-3);
+    transform: rotate(45deg) translateY(-2px);
+  }
+  .docs-toc.open .toc-toggle-chev { transform: rotate(225deg) translateY(-2px); }
+  .toc-nav {
+    display: none;
+    position: absolute; z-index: 3; top: 100%; left: 0; right: 0;
+    max-height: min(60vh, 440px); overflow-y: auto; overflow-x: hidden;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+    background: var(--surface); border-bottom: 1px solid var(--line-strong);
+    box-shadow: 0 14px 26px rgba(21, 26, 34, .09);
+    padding: 6px 0 10px;
+  }
+  .docs-toc.open .toc-nav { display: block; }
+  .toc-link {
+    display: block; width: 100%; max-width: none;
+    border: 0; border-left: 2px solid var(--line); border-radius: 0;
+    padding: 11px 24px; background: transparent;
+    color: var(--ink-2); font-size: 14px; line-height: 1.55;
+    white-space: normal; overflow: visible; text-overflow: clip;
+  }
+  .toc-link:hover { color: var(--ink); border-left-color: var(--line-strong); background: var(--paper); }
+  .toc-link.active { color: #7A5E06; font-weight: 600; border-left-color: var(--gold); background: var(--gold-soft); }
+  .toc-scrim { position: fixed; z-index: 1; inset: 0; background: rgba(21, 26, 34, .28); }
+  .docs-toc.open .toc-scrim { display: block; }
+  .docs-main .section[id] { scroll-margin-top: 118px; }
+  /* Touch-friendly targets on phones and tablets; desktop (1000px+) is unchanged. */
+  .lang-btn { min-width: 46px; min-height: 40px; padding: 5px 10px; }
+  .dl-links { gap: 4px 18px; }
+  .release-actions { gap: 4px 18px; }
+  .dl-links a, .release-actions a { display: inline-flex; align-items: center; min-height: 40px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

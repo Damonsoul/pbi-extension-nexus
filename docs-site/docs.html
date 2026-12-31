@@ -31,7 +31,13 @@
 
 <div class="docs-layout">
 <aside class="docs-toc">
-  <nav class="toc-nav" aria-labelledby="toc-title">
+  <button class="toc-toggle" id="toc-toggle" type="button" aria-expanded="false" aria-controls="toc-nav">
+    <span class="toc-toggle-icon" aria-hidden="true"></span>
+    <span class="toc-toggle-label" data-i18n="doc.toc.t">目录</span>
+    <span class="toc-toggle-current" id="toc-current"></span>
+    <span class="toc-toggle-chev" aria-hidden="true"></span>
+  </button>
+  <nav class="toc-nav" id="toc-nav" aria-labelledby="toc-title">
     <p class="toc-title" id="toc-title" data-i18n="doc.toc.t">目录</p>
     <a class="toc-link" href="#latest" data-i18n="doc.latest.t">v2.2.12–2.2.15：搜索、同步、云端与稳定性</a>
     <a class="toc-link" href="#start" data-i18n="doc.start.t">快速上手</a>
@@ -48,6 +54,7 @@
     <a class="toc-link" href="#settings" data-i18n="doc.settings.t">设置与模型配置</a>
     <a class="toc-link" href="#more" data-i18n="doc.more.t">快捷键与更多</a>
   </nav>
+  <div class="toc-scrim" id="toc-scrim"></div>
 </aside>
 <div class="docs-main">
 <section class="section" id="latest"><div class="container">

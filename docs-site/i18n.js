@@ -141,6 +141,8 @@
 
   // Docs page
   pair('doc.toc.t', 'Contents', '目录');
+  pair('doc.toc.open', 'Open contents', '打开目录');
+  pair('doc.toc.close', 'Close contents', '关闭目录');
   pair('doc.head.t', 'Documentation', '功能文档');
   pair('doc.head.d', 'Detailed guides and real screenshots for every Nexus module.', 'Nexus 全部功能模块的详细说明与真实界面截图。');
   pair('doc.shots.note', 'All screenshots are real captures of the app, taken separately for the Chinese and English interfaces. The settings navigation at the top of some screenshots is from an earlier layout; the features and options shown are still present in the current version.', '所有截图均来自真实应用界面，中英文界面分别截取。部分截图顶部的设置导航为较早版本布局，所示功能与选项在当前版本仍然保留。');
