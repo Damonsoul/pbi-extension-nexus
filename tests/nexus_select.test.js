@@ -299,3 +299,63 @@ test('i18n: 无匹配提示 / 搜索占位走 nexusT', () => {
   assert.strictEqual(inst.empty.textContent, '无匹配项');
   assert.strictEqual(inst.search.placeholder, '搜索...');
 });
+
+test('placeholder: 无选项时显示 data-nx-placeholder 并标记 is-empty（走 nexusT）', () => {
+  const dom = new JSDOM(
+    '<!doctype html><html><body><select id="p" data-nx-placeholder="Not connected"></select></body></html>',
+    { runScripts: 'outside-only' }
+  );
+  dom.window.nexusT = (t) => ({ 'Not connected': '未连接' }[t] || t);
+  dom.window.eval(SELECT_JS);
+  const select = dom.window.document.getElementById('p');
+  const inst = dom.window.NexusSelect.get(select);
+  assert.strictEqual(inst.trigger.querySelector('.nx-select-value').textContent, '未连接');
+  assert.ok(inst.trigger.classList.contains('is-empty'), '空状态带 is-empty，使用次要文字色');
+
+  // 有选项后占位符让位给当前选中项，并去掉 is-empty
+  const o = dom.window.document.createElement('option');
+  o.value = '51234';
+  o.textContent = 'Report (51234)';
+  select.appendChild(o);
+  select.value = '51234';
+  assert.strictEqual(inst.trigger.querySelector('.nx-select-value').textContent, 'Report (51234)');
+  assert.ok(!inst.trigger.classList.contains('is-empty'));
+
+  // 清空选项回到占位符
+  select.innerHTML = '';
+  inst.refresh();
+  assert.strictEqual(inst.trigger.querySelector('.nx-select-value').textContent, '未连接');
+  assert.ok(inst.trigger.classList.contains('is-empty'));
+});
+
+test('layout: input-group 内的增强下拉复刻原生 form-select 的 flex 规则', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'frontend', 'css', 'nexus-select.css'), 'utf8');
+  const rule = (sel) => {
+    const i = css.indexOf(sel);
+    assert.ok(i >= 0, '缺少规则: ' + sel);
+    const open = css.indexOf('{', i);
+    const close = css.indexOf('}', open);
+    return css.slice(open + 1, close);
+  };
+  const wrap = rule('.input-group > .nx-select');
+  assert.match(wrap, /flex:\s*1 1 auto/, '包裹层占满 input-group 剩余宽度');
+  assert.match(wrap, /width:\s*1%/, '与 Bootstrap .input-group > .form-select 一致');
+  assert.match(wrap, /min-width:\s*0/, '允许收缩，窄窗口不撑破布局');
+  const trig = rule('.input-group > .nx-select > .nx-select-trigger');
+  assert.match(trig, /width:\s*100%/, '触发器铺满包裹层');
+  assert.match(trig, /min-width:\s*0/);
+  // 文本溢出：值区域单行省略（两种连接状态同一规则，与文案长短无关）
+  const val = rule('.nx-select-value');
+  assert.match(val, /overflow:\s*hidden/);
+  assert.match(val, /text-overflow:\s*ellipsis/);
+  assert.match(val, /white-space:\s*nowrap/);
+  // 与同行按钮衔接：sm 尺寸 + 内侧直角
+  const sm = rule('.input-group-sm > .nx-select > .nx-select-trigger');
+  assert.match(sm, /min-height:\s*31px/);
+  assert.match(sm, /font-size:\s*\.875rem/);
+  // 内侧直角（对齐修复的超集方案）：触发器基础 border-radius:0，
+  // 仅 :last-child 时恢复外侧 8px 圆角——后面还跟着按钮时右角保持直角。
+  assert.match(trig, /border-radius:\s*0/);
+  const last = rule('.input-group > .nx-select:last-child > .nx-select-trigger');
+  assert.match(last, /border-top-right-radius:\s*8px/);
+});

@@ -2,7 +2,7 @@
 
 [English](#english) · [中文](#中文)
 
-Nexus is a local-first Power BI semantic model workbench. The current `main` line is `v2.2.14`, bringing model browsing, DAX editing, AI-assisted modelling, PBIP/TMDL editing, a reusable DAX library, cloud reports and an MCP server into one Windows desktop app.
+Nexus is a Power BI semantic model workbench. The current `main` line is `v2.2.16`, bringing model browsing, DAX editing, AI-assisted modelling, PBIP/TMDL editing, a reusable DAX library, cloud reports and an MCP server into one Windows desktop app.
 
 Documentation with screenshots for most features: [damonsoul.github.io/pbi-extension-nexus](https://damonsoul.github.io/pbi-extension-nexus/)
 
@@ -96,11 +96,11 @@ Other MCP clients: run `nexus-mcp.exe` with stdio transport. Full tool list: [do
 
 ### Updates
 
-Settings → About has a **Check for updates** button. It points to the official repository (`damonsoul/pbi-extension-nexus`) by default, so GitHub Release checks and one-click installation work out of the box; set `updater_repo` to `owner/repo` in the app config to override it with your own fork.
+Settings → About has a **Check for updates** button. It points to the official repository (`Damonsoul/pbi-extension-nexus`) by default, so GitHub Release checks and one-click installation work out of the box; set `updater_repo` to `owner/repo` in the app config to override it with your own fork.
 
 ### License and support
 
-Nexus is released under the [PolyForm Noncommercial License 1.0.0](LICENSE). Noncommercial use, modification and redistribution are permitted under that license; commercial use requires prior written permission from the author at chenmaowei96@gmail.com.
+Nexus is released under the [PolyForm Noncommercial License 1.0.0](LICENSE). Noncommercial use, modification and redistribution are permitted under that license; commercial use requires prior written permission from the author — [Contact the author](mailto:chenmaowei96@gmail.com).
 
 Support the project through [Afdian](https://afdian.com/a/pbi-nexus), or the WeChat/Alipay QR codes in the app's About tab.
 
@@ -194,11 +194,11 @@ claude mcp list
 
 ### 更新
 
-设置 → 关于 提供“检查更新”按钮。默认指向官方仓库 `damonsoul/pbi-extension-nexus`，开箱即可从 GitHub Release 检查并一键安装；如需改用 fork，可在应用配置里把 `updater_repo` 设为 `owner/repo` 覆盖默认值。
+设置 → 关于 提供“检查更新”按钮。默认指向官方仓库 `Damonsoul/pbi-extension-nexus`，开箱即可从 GitHub Release 检查并一键安装；如需改用 fork，可在应用配置里把 `updater_repo` 设为 `owner/repo` 覆盖默认值。
 
 ### 许可与支持
 
-Nexus 采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 协议。允许按协议进行非商业使用、修改和分发；商业用途需事先获得作者书面许可，邮箱：`chenmaowei96@gmail.com`。
+Nexus 采用 [PolyForm Noncommercial License 1.0.0](LICENSE) 协议。允许按协议进行非商业使用、修改和分发；商业用途需事先获得作者书面许可，请[联系作者](mailto:chenmaowei96@gmail.com)。
 
 欢迎通过 [爱发电](https://afdian.com/a/pbi-nexus) 支持项目，也可以使用微信或支付宝扫码赞助，或应用“关于”页中的打赏码。
 

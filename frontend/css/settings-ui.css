@@ -69,6 +69,15 @@
     font-size: .78rem; line-height: 1.5; color: var(--bs-secondary-color);
 }
 #page-settings .nx-row-control { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+/* 字段列统一宽度：输入框 / 增强下拉 / 「字段+按钮」堆叠同宽同起点。
+   刻意紧凑的小字段（数字输入等）保留行内 width 覆盖本规则。 */
+#page-settings .nx-row-control { --nx-field-width: 300px; }
+#page-settings .nx-row-control > .form-control,
+#page-settings .nx-row-control > .nx-select,
+#page-settings .nx-row-control > .nx-control-stack {
+    width: var(--nx-field-width);
+    max-width: 100%;
+}
 #page-settings .nx-card-foot { padding: 4px 18px 16px; color: var(--bs-secondary-color); }
 
 @media (max-width: 720px) {

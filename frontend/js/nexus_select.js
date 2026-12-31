@@ -153,7 +153,7 @@
             var idx = select.selectedIndex;
             if (idx < 0 || !opts[idx]) {
                 var ph = select.getAttribute('data-nx-placeholder');
-                return { text: ph || '—', empty: true };
+                return { text: T(ph || '—'), empty: true };
             }
             return { text: opts[idx].label, empty: false };
         }

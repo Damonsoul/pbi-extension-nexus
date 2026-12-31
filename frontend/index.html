@@ -418,7 +418,7 @@
             <div class="p-3 bg-light border-top sidebar-bottom" data-page-node-id="9gCzDnC1FLt8ivY5PWEPqu">
                 <label class="form-label small text-muted mb-1" data-page-node-id="QJ7k6D2SNitqvVw6hZfgWK">Power BI connection</label>
                 <div class="input-group input-group-sm mb-2" data-page-node-id="9Zj5KClHJbaEkkVI3DXXo5">
-                    <select id="port-select" class="form-select" data-page-node-id="fCrzCqXSmkcLVEqYdbL1z0"></select>
+                    <select id="port-select" class="form-select" data-nx-placeholder="Not connected" data-page-node-id="fCrzCqXSmkcLVEqYdbL1z0"></select>
                     <button class="btn btn-outline-secondary" id="btn-scan-ports" onclick="scanPorts()" aria-label="Refresh port list" data-page-node-id="CTrusVgDjZxm5VsbpEpFkY"><i
                             class="bi bi-arrow-clockwise" data-page-node-id="q2s3uD0zCqLcH68ygVEyFE"></i></button>
                 </div>
@@ -2122,7 +2122,7 @@
                                     <label class="nx-row-title" for="cfg-profile-name" data-page-node-id="07Pt8NvFAqmli7yVOqNFwD">Profile name</label>
                                 </div>
                                 <div class="nx-row-control">
-                                    <input type="text" class="form-control form-control-sm" id="cfg-profile-name" style="width: 260px;"
+                                    <input type="text" class="form-control form-control-sm" id="cfg-profile-name"
                                         placeholder="e.g. My DeepSeek / Company GPT-4o" data-page-node-id="SbvELGWhsSCmVAgLbD8NvK">
                                 </div>
                             </div>
@@ -2133,7 +2133,7 @@
                                     <div class="nx-row-desc" id="provider-note" data-page-node-id="4ht5odAiJL5uWcn8xz6lGl"></div>
                                 </div>
                                 <div class="nx-row-control">
-                                    <select class="form-select form-select-sm" id="cfg-provider" onchange="onProviderChange()" data-page-node-id="hHpm3H37bBNVBWSktXEw0j" style="min-width: 220px;">
+                                    <select class="form-select form-select-sm" id="cfg-provider" onchange="onProviderChange()" data-page-node-id="hHpm3H37bBNVBWSktXEw0j">
                                         <option value="" data-page-node-id="WYJDeXSlP7gNKXCqHNWpgn">Loading...</option>
                                     </select>
                                 </div>
@@ -2148,7 +2148,7 @@
                                     </div>
                                 </div>
                                 <div class="nx-row-control">
-                                    <div class="d-flex flex-column align-items-stretch gap-2" style="width: 280px;">
+                                    <div class="nx-control-stack d-flex flex-column align-items-stretch gap-2">
                                         <div class="input-group input-group-sm" data-page-node-id="GL1sscal79p6pze2BsPLnp">
                                             <select class="form-select" id="cfg-model" data-page-node-id="ciGopOiLjSeaSiWS6LgACJ"></select>
                                             <button class="btn btn-outline-secondary px-2" id="btn-refresh-models" type="button"
@@ -2167,7 +2167,7 @@
                                     <label class="nx-row-title" for="cfg-apibase" data-page-node-id="3TdSrTzOmbWuNdUy210wHn">API base URL</label>
                                 </div>
                                 <div class="nx-row-control">
-                                    <input type="text" class="form-control form-control-sm" id="cfg-apibase" style="width: 300px;"
+                                    <input type="text" class="form-control form-control-sm" id="cfg-apibase"
                                         placeholder="e.g. https://api.openai.com/v1 or http://localhost:11434" data-page-node-id="WO2A3HTM5T0CeMDTZs9eD7">
                                 </div>
                             </div>
@@ -2178,7 +2178,7 @@
                                     <div class="nx-row-desc" data-page-node-id="yWiI5RLvnvoiKCtdwTdkV3">Tip: choose a provider and key, then refresh the model list. Save multiple profiles and switch them in AI Chat.</div>
                                 </div>
                                 <div class="nx-row-control">
-                                    <div class="d-flex flex-column align-items-stretch gap-2" style="width: 300px;">
+                                    <div class="nx-control-stack d-flex flex-column align-items-stretch gap-2">
                                         <div class="input-group input-group-sm" data-page-node-id="LEa3JJkoJFDoEzcXw5f9wr">
                                             <input type="password" class="form-control" id="cfg-apikey" data-page-node-id="xw2p8N2knDy3YzLSrH1lHc">
                                             <button class="btn btn-outline-secondary" type="button"
@@ -2206,7 +2206,7 @@
                                 <div class="nx-row-control">
                                     <textarea class="form-control form-control-sm" id="cfg-extra-body" rows="3"
                                         placeholder='e.g. {"chat_template_kwargs": {"enable_thinking": true}}'
-                                        style="width: 300px; font-family: monospace; font-size: 0.85rem;"></textarea>
+                                        style="font-family: monospace; font-size: 0.85rem;"></textarea>
                                 </div>
                             </div>
 
@@ -2216,7 +2216,7 @@
                                     <div class="nx-row-desc">For gateway models or models missing from the built-in pricing table. Cached input is billed separately and is not double counted.</div>
                                 </div>
                                 <div class="nx-row-control">
-                                    <div class="d-flex flex-column gap-2" style="width: 240px;">
+                                    <div class="nx-control-stack d-flex flex-column gap-2">
                                         <div class="input-group input-group-sm">
                                             <span class="input-group-text">Input</span>
                                             <input type="number" min="0" step="0.0001" class="form-control" id="cfg-price-input" placeholder="e.g. 0.5">
@@ -2786,7 +2786,7 @@
                                         <div class="nx-row-desc" data-i18n="Model profiles and chat history are packaged into one file. An optional password is used only for this operation and never stored in the frontend.">Model profiles and chat history are packaged into one file. An optional password is used only for this operation and never stored in the frontend.</div>
                                     </div>
                                     <div class="nx-row-control">
-                                        <input type="password" class="form-control form-control-sm" id="sb-passphrase" style="width: 300px;"
+                                        <input type="password" class="form-control form-control-sm" id="sb-passphrase"
                                             placeholder="Leave empty for no encryption (password used once, never stored)" data-i18n-placeholder="Leave empty for no encryption (password used once, never stored)" autocomplete="new-password">
                                     </div>
                                 </div>
@@ -2856,7 +2856,7 @@
                                         <div class="nx-row-desc" data-i18n="Prefer another disk or cloud drive; system reinstall or disk failure can remove backups in the app data directory.">Prefer another disk or cloud drive; system reinstall or disk failure can remove backups in the app data directory.</div>
                                     </div>
                                     <div class="nx-row-control">
-                                        <input type="text" class="form-control form-control-sm" id="sb-auto-dir" style="width: 300px;"
+                                        <input type="text" class="form-control form-control-sm" id="sb-auto-dir"
                                             placeholder="Empty = auto-backups under the app data directory" data-i18n-placeholder="Empty = auto-backups under the app data directory">
                                     </div>
                                 </div>
@@ -2889,7 +2889,7 @@
                                         <div class="nx-row-desc" data-i18n="Keep a copy on version conflicts. WebDAV uses ETag and GitHub uses blob SHA for conditional writes. Machine-specific paths (PBIP path, local library path) are never synced.">Keep a copy on version conflicts. WebDAV uses ETag and GitHub uses blob SHA for conditional writes. Machine-specific paths (PBIP path, local library path) are never synced.</div>
                                     </div>
                                     <div class="nx-row-control">
-                                        <select class="form-select form-select-sm" id="sb-sync-kind" style="width: 220px;">
+                                        <select class="form-select form-select-sm" id="sb-sync-kind">
                                             <option value="" data-i18n="Disabled">Disabled</option>
                                             <option value="folder" data-i18n="Local / network folder">Local / network folder</option>
                                             <option value="webdav">WebDAV</option>
@@ -2903,7 +2903,7 @@
                                         <div class="form-text" id="sb-sync-target-hint"></div>
                                     </div>
                                     <div class="nx-row-control">
-                                        <input type="text" class="form-control form-control-sm" id="sb-sync-target" style="width: 300px;" placeholder="Fill in for the selected channel" data-i18n-placeholder="Fill in for the selected channel">
+                                        <input type="text" class="form-control form-control-sm" id="sb-sync-target" placeholder="Fill in for the selected channel" data-i18n-placeholder="Fill in for the selected channel">
                                     </div>
                                 </div>
                                 <div class="nx-row d-none" id="sb-row-username">
@@ -2911,7 +2911,7 @@
                                         <label class="nx-row-title" for="sb-sync-username" data-i18n="Username">Username</label>
                                     </div>
                                     <div class="nx-row-control">
-                                        <input type="text" class="form-control form-control-sm" id="sb-sync-username" style="width: 300px;" autocomplete="off">
+                                        <input type="text" class="form-control form-control-sm" id="sb-sync-username" autocomplete="off">
                                     </div>
                                 </div>
                                 <div class="nx-row d-none" id="sb-row-password">
@@ -2919,7 +2919,7 @@
                                         <label class="nx-row-title" for="sb-sync-password" data-i18n="Password">Password</label>
                                     </div>
                                     <div class="nx-row-control">
-                                        <input type="password" class="form-control form-control-sm" id="sb-sync-password" style="width: 300px;" autocomplete="new-password">
+                                        <input type="password" class="form-control form-control-sm" id="sb-sync-password" autocomplete="new-password">
                                     </div>
                                 </div>
                                 <div class="nx-row d-none" id="sb-row-token">
@@ -2927,7 +2927,7 @@
                                         <label class="nx-row-title" for="sb-sync-token">GitHub Token</label>
                                     </div>
                                     <div class="nx-row-control">
-                                        <input type="password" class="form-control form-control-sm" id="sb-sync-token" style="width: 300px;" autocomplete="new-password">
+                                        <input type="password" class="form-control form-control-sm" id="sb-sync-token" autocomplete="new-password">
                                     </div>
                                 </div>
                                 <div class="nx-row d-none" id="sb-row-branch">
@@ -2935,7 +2935,7 @@
                                         <label class="nx-row-title" for="sb-sync-branch" data-i18n="Branch">Branch</label>
                                     </div>
                                     <div class="nx-row-control">
-                                        <input type="text" class="form-control form-control-sm" id="sb-sync-branch" style="width: 300px;" placeholder="Empty = default branch" data-i18n-placeholder="Empty = default branch">
+                                        <input type="text" class="form-control form-control-sm" id="sb-sync-branch" placeholder="Empty = default branch" data-i18n-placeholder="Empty = default branch">
                                     </div>
                                 </div>
                                 <div class="nx-row d-none" id="sb-row-path">
@@ -2943,7 +2943,7 @@
                                         <label class="nx-row-title" for="sb-sync-path" data-i18n="Remote file name">Remote file name</label>
                                     </div>
                                     <div class="nx-row-control">
-                                        <input type="text" class="form-control form-control-sm" id="sb-sync-path" style="width: 300px;" placeholder="nexus/nexus.nexus-backup">
+                                        <input type="text" class="form-control form-control-sm" id="sb-sync-path" placeholder="nexus/nexus.nexus-backup">
                                     </div>
                                 </div>
                                 <div class="nx-row">
@@ -2952,7 +2952,7 @@
                                         <div class="form-text" id="sb-sync-secret-hint" data-i18n="Saved value; leave empty to keep the original.">Saved value; leave empty to keep the original.</div>
                                     </div>
                                     <div class="nx-row-control">
-                                        <input type="password" class="form-control form-control-sm" id="sb-sync-passphrase" style="width: 300px;"
+                                        <input type="password" class="form-control form-control-sm" id="sb-sync-passphrase"
                                             placeholder="Both sides must match; leave empty to keep the saved value" data-i18n-placeholder="Both sides must match; leave empty to keep the saved value" autocomplete="new-password">
                                     </div>
                                 </div>
@@ -3090,7 +3090,7 @@
                                     <div class="nx-row-desc" data-i18n="Questions, feedback, or licensing inquiries are welcome by email.">Questions, feedback, or licensing inquiries are welcome by email.</div>
                                 </div>
                                 <div class="nx-row-control">
-                                    <a href="mailto:chenmaowei96@gmail.com">chenmaowei96@gmail.com</a>
+                                    <a href="mailto:chenmaowei96@gmail.com" data-i18n="Contact the author">Contact the author</a>
                                 </div>
                             </div>
                             <div class="nx-row nexus-update-box">
@@ -3109,7 +3109,7 @@
                             <div class="nx-row">
                                 <div class="nx-row-label">
                                     <div class="nx-row-desc" data-i18n="Nexus is licensed under the PolyForm Noncommercial License 1.0.0. It is free to use for personal, educational, and other non-commercial purposes; commercial use requires a separate license.">Nexus is licensed under the PolyForm Noncommercial License 1.0.0. It is free to use for personal, educational, and other non-commercial purposes; commercial use requires a separate license.</div>
-                                    <p class="small text-muted mb-0 mt-2"><a href="https://polyformproject.org/licenses/noncommercial/1.0.0/" target="_blank" rel="noopener" data-i18n="PolyForm Noncommercial License 1.0.0">PolyForm Noncommercial License 1.0.0</a></p>
+                                    <p class="small text-muted mb-0 mt-2"><a href="https://polyformproject.org/licenses/noncommercial/1.0.0" target="_blank" rel="noopener" data-i18n="PolyForm Noncommercial License 1.0.0">PolyForm Noncommercial License 1.0.0</a></p>
                                 </div>
                             </div>
                         </div>

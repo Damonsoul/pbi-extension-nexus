@@ -3,233 +3,256 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Documentation — Nexus</title>
-<meta name="description" content="Nexus documentation: a practical guide to every module.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;">
+<title>功能文档 — Nexus</title>
+<meta name="description" content="Nexus 功能文档：模型视图、DAX 编辑器、AI 智能对话、DAX 函数库、建模工具、MCP 服务器、同步备份、云端报表与快捷键。">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="stylesheet" href="site.css">
 </head>
-<body>
+<body data-page="docs">
 
-<nav>
-  <div class="wrap nav-in">
-    <a class="logo" href="index.html"><img class="mark-img" src="icon.png" alt="Nexus icon">Nexus</a>
-    <div class="links">
-      <a href="index.html" data-i18n="nav.home">首页</a>
-      <a href="release.html" data-i18n="nav.release">发布说明</a>
-      <a href="docs.html" class="active" data-i18n="nav.docs">功能文档</a>
-      <a href="index.html#latest" data-i18n="nav.latest">最新功能</a>
-      <a href="index.html#download" data-i18n="nav.download">下载</a>
-    </div>
-    <button class="lang-btn" type="button" aria-label="Switch language">EN</button>
+<nav class="nav"><div class="container nav-inner">
+  <a class="brand" href="index.html"><img src="icon.png" alt="Nexus">Nexus<span>Power BI</span></a>
+  <div class="nav-links">
+    <a href="index.html" data-i18n="nav.home">首页</a>
+    <a href="docs.html" class="active" data-i18n="nav.docs">文档</a>
+    <a href="release.html" data-i18n="nav.release">发布说明</a>
+    <a href="index.html#latest" data-i18n="nav.news">新功能</a>
+    <a href="index.html#download" data-i18n="nav.download">下载</a>
   </div>
-</nav>
+  <button class="lang-btn" id="lang-btn">EN</button>
+</div></nav>
 
-<div class="page-head">
-  <div class="wrap">
-    <span class="sec-tag">DOCS</span>
-    <h1 data-i18n="doc.head.t">功能说明文档</h1>
-    <p data-i18n="doc.head.d">Nexus 各模块的实用说明。</p>
+<header class="hero"><div class="container">
+  <h1 data-i18n="doc.head.t" style="font-size:clamp(30px,4vw,42px)">功能文档</h1>
+  <p class="hero-sub" data-i18n="doc.head.d">Nexus 全部功能模块的详细说明与真实界面截图。</p>
+  <p class="hero-sub" style="font-size:14px;margin-top:14px;color:var(--ink-3)" data-i18n="doc.shots.note">所有截图均来自真实应用界面，中英文界面分别截取。部分截图顶部的设置导航为较早版本布局，所示功能与选项在当前版本仍然保留。</p>
+</div></header>
+
+<div class="docs-layout">
+<aside class="docs-toc">
+  <nav class="toc-nav" aria-labelledby="toc-title">
+    <p class="toc-title" id="toc-title" data-i18n="doc.toc.t">目录</p>
+    <a class="toc-link" href="#latest" data-i18n="doc.latest.t">v2.2.12–2.2.15：搜索、同步、云端与稳定性</a>
+    <a class="toc-link" href="#start" data-i18n="doc.start.t">快速上手</a>
+    <a class="toc-link" href="#model" data-i18n="doc.model.t">模型视图与血缘关系</a>
+    <a class="toc-link" href="#editor" data-i18n="doc.editor.t">DAX 编辑器</a>
+    <a class="toc-link" href="#ai" data-i18n="doc.ai.t">AI 智能对话</a>
+    <a class="toc-link" href="#ref" data-i18n="doc.ref.t">DAX 函数库与市场</a>
+    <a class="toc-link" href="#tools" data-i18n="doc.tools.t">建模工具</a>
+    <a class="toc-link" href="#html" data-i18n="doc.html.t">HTML 可视化工作区</a>
+    <a class="toc-link" href="#pbip" data-i18n="doc.pbip.t">PBIP / TMDL 离线编辑</a>
+    <a class="toc-link" href="#sync" data-i18n="doc.sync.t">同步与备份</a>
+    <a class="toc-link" href="#cloud" data-i18n="doc.cloud.t">云端报表与灵枢 AI</a>
+    <a class="toc-link" href="#mcp" data-i18n="doc.mcp.t">MCP 服务器</a>
+    <a class="toc-link" href="#settings" data-i18n="doc.settings.t">设置与模型配置</a>
+    <a class="toc-link" href="#more" data-i18n="doc.more.t">快捷键与更多</a>
+  </nav>
+</aside>
+<div class="docs-main">
+<section class="section" id="latest"><div class="container">
+  <div class="section-head">
+    <h2 data-i18n="doc.latest.t">v2.2.12–2.2.15：搜索、同步、云端与稳定性</h2>
+    <p data-i18n="doc.latest.d">最近几个版本聚焦设置效率、备份迁移、云端报表和 AI 对话稳定性。</p>
   </div>
+  <div class="spec-grid">
+    <div class="spec-row"><h3 data-i18n="doc.lt1.t">设置搜索与统一下拉</h3><p data-i18n="doc.lt1.d">在设置页搜索模型配置、同步、备份、集成和关于选项；设置器与建模工具中的选择器统一为支持搜索的下拉。</p></div>
+    <div class="spec-row"><h3 data-i18n="doc.lt2.t">同步与备份</h3><p data-i18n="doc.lt2.d">创建可选口令加密的本地备份，导入导出配置、会话和项目副本；自动备份默认不含密钥。</p></div>
+    <div class="spec-row"><h3 data-i18n="doc.lt3.t">云端报表与灵枢 AI</h3><p data-i18n="doc.lt3.d">浏览 Power BI 云端工作区和报表，打开报表后使用右侧「灵枢」面板提问。</p></div>
+    <div class="spec-row"><h3 data-i18n="doc.lt4.t">PBIP 项目编辑与保存校验</h3><p data-i18n="doc.lt4.d">直接打开和编辑 PBIP 项目文件，保存前校验 TMDL / DAX；实验功能默认关闭，可在设置中开启。</p></div>
+    <div class="spec-row"><h3 data-i18n="doc.lt5.t">HTML 可视化工作区</h3><p data-i18n="doc.lt5.d">编辑、预览和测试 HTML 度量值；预览环境隔离，检查可视化效果时避免加载不安全的外部资源。</p></div>
+    <div class="spec-row"><h3 data-i18n="doc.lt6.t">AI 对话修复（v2.2.15）</h3><p data-i18n="doc.lt6.d">修复流式输出中文乱码、默认会话首轮消息落盘，以及会话列表按更新时间排序的问题。</p></div>
+  </div>
+</div></section>
+
+<section class="section" id="start"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.start.t">快速上手</h2><p data-i18n="doc.start.d">打开 Power BI Deskto{{PERSON_2mncpcsn}}一个 .pbip 项目，在 Nexus 中选择连接，即可开始浏览模型、写 DAX 或与 AI 对话。</p></div>
+  <figure class="shot" data-shot>
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="快速上手" data-en-label="Getting started">快速上手</b></div>
+    <img src="screens/getting-started-zh.png" data-zh-src="screens/getting-started-zh.png" data-en-src="screens/getting-started-en.png" data-zh-alt="Nexus 快速上手界面" data-en-alt="Nexus getting started" alt="快速上手" loading="lazy">
+    <figcaption data-i18n="doc.shot.getting_started">选择「连接 Power BI Desktop」或「打开 PBIP 项目」，即可开始浏览模型、写 DAX 或与 AI 对话。</figcaption>
+  </figure>
+</div></section>
+
+<section class="section" id="model"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.model.t">模型视图与血缘关系</h2><p data-i18n="doc.model.d">左侧模型树按表分组显示列和度量值。点击任意度量值，属性面板即时显示 DAX 定义、格式字符串、显示文件夹。顶部切换到血缘图，可视化该度量值依赖哪些其他度量值和列。</p></div>
+  <figure class="shot" data-shot>
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="模型视图" data-en-label="Model view">模型视图</b></div>
+    <img src="screens/model-view-zh.png" data-zh-src="screens/model-view-zh.png" data-en-src="screens/model-view-en.png" data-zh-alt="Nexus 模型视图" data-en-alt="Nexus model view" alt="模型视图" loading="lazy">
+    <figcaption data-i18n="doc.shot.model">模型视图：左侧模型树，右侧属性面板，顶部切换血缘 / 批量操作 / 模型工具 / DAX 查询 / HTML 编辑器。</figcaption>
+  </figure>
+</div></section>
+
+<section class="section" id="editor"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.editor.t">DAX 编辑器</h2><p data-i18n="doc.editor.d">基于 CodeMirror 的专业 DAX 编辑环境。函数补全、签名提示、文档浮窗、格式化、查找替换。支持从模型树拖拽节点插入引用，以及 DAX 查询构建器可视化拼查询。</p></div>
+  <ul class="hl-list" style="margin-bottom:28px">
+    <li data-i18n="doc.editor.li1">函数补全：输入函数名即弹出候选列表，含参数签名</li>
+    <li data-i18n="doc.editor.li2">文档浮窗：选中函数显示完整说明、参数列表和示例</li>
+    <li data-i18n="doc.editor.li3">拖拽引用：从模型树拖拽度量值/列到编辑器，自动生成 [Measure] 或 'Table'[Column]</li>
+    <li data-i18n="doc.editor.li4">DAX 查询构建器：选列 → 加筛选 → 设 TOPN → Ctrl+Enter 执行</li>
+  </ul>
+  <div class="spec-grid" style="gap:0 32px">
+    <figure class="shot" data-shot>
+      <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="函数补全" data-en-label="Autocomplete">函数补全</b></div>
+      <img src="screens/dax-autocomplete-zh.png" data-zh-src="screens/dax-autocomplete-zh.png" data-en-src="screens/dax-autocomplete-en.png" data-zh-alt="DAX 函数补全" data-en-alt="DAX autocomplete" alt="DAX 函数补全" loading="lazy">
+      <figcaption data-i18n="doc.shot.autocomplete">函数补全：输入 SUM、CALCULATE 等函数名，自动弹出签名提示和文档浮窗。</figcaption>
+    </figure>
+    <figure class="shot" data-shot>
+      <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="查询构建器" data-en-label="Query builder">查询构建器</b></div>
+      <img src="screens/dax-query-zh.png" data-zh-src="screens/dax-query-zh.png" data-en-src="screens/dax-query-en.png" data-zh-alt="DAX 查询构建器" data-en-alt="DAX query builder" alt="DAX 查询构建器" loading="lazy">
+      <figcaption data-i18n="doc.shot.daxquery">DAX 查询构建器：可视化拼查询，Ctrl+Enter 执行，结果表格预览，一键保存度量值。</figcaption>
+    </figure>
+  </div>
+</div></section>
+
+<section class="section" id="ai"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.ai.t">AI 智能对话</h2><p data-i18n="doc.ai.d">用自然语言描述你要做什么，AI 规划修改步骤并逐项列出要写回模型的操作。每一步都需要你审批，不自动执行。支持 @ 引用模型对象、/ 命令面板、上下文用量指示与自动压缩。</p></div>
+  <ul class="hl-list" style="margin-bottom:28px">
+    <li data-i18n="doc.ai.li1">@ 引用：输入 @ 弹出表 / 度量值 / 库函数列表，精准定位模型对象</li>
+    <li data-i18n="doc.ai.li2">需求预览：AI 列出修改计划，你确认后逐项审批工具调用</li>
+    <li data-i18n="doc.ai.li3">上下文压缩：长对话自动压缩历史，用量条实时显示剩余空间</li>
+    <li data-i18n="doc.ai.li4">多会话并行：标签页切换，每个会话独立保存</li>
+  </ul>
+  <figure class="shot" data-shot>
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="AI 智能对话" data-en-label="AI assistant">AI 智能对话</b></div>
+    <img src="screens/ai-chat-zh.png" data-zh-src="screens/ai-chat-zh.png" data-en-src="screens/ai-chat-en.png" data-zh-alt="AI 智能对话" data-en-alt="AI assistant" alt="AI 智能对话" loading="lazy">
+    <figcaption data-i18n="doc.shot.ai_chat">AI 对话入口：模型选择、权限设置、联网搜索开关与示例提问。写模型操作在对话中逐项审批。</figcaption>
+  </figure>
+</div></section>
+
+<section class="section" id="ref"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.ref.t">DAX 函数库与市场</h2><p data-i18n="doc.ref.d">508 个 DAX 函数按 16 个分类整理，支持搜索、收藏、一键插入编辑器。函数市场提供社区函数包，也可以把模型度量值保存为带 {{Table}} 占位符的模板函数。</p></div>
+  <div class="spec-grid" style="gap:0 32px">
+    <figure class="shot" data-shot>
+      <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="DAX 参考" data-en-label="DAX reference">DAX 参考</b></div>
+      <img src="screens/dax-reference-zh.png" data-zh-src="screens/dax-reference-zh.png" data-en-src="screens/dax-reference-en.png" data-zh-alt="DAX 函数参考" data-en-alt="DAX function reference" alt="DAX 函数参考" loading="lazy">
+      <figcaption data-i18n="doc.shot.ref">DAX 函数参考：508 个函数按 16 个分类整理，搜索、收藏、一键插入。</figcaption>
+    </figure>
+    <figure class="shot" data-shot>
+      <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="函数市场" data-en-label="Function market">函数市场</b></div>
+      <img src="screens/function-market-zh.png" data-zh-src="screens/function-market-zh.png" data-en-src="screens/function-market-en.png" data-zh-alt="函数市场" data-en-alt="Function marketplace" alt="函数市场" loading="lazy">
+      <figcaption data-i18n="doc.shot.lib">函数市场：一键安装社区函数包，管理本地 .daxlib 文件。</figcaption>
+    </figure>
+  </div>
+</div></section>
+
+<section class="section" id="tools"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.tools.t">建模工具</h2><p data-i18n="doc.tools.d">一键生成字段参数表、日期表（含农历）、时间智能度量值（YoY / QoQ / MTD / YTD）、节假日表。省去重复劳动，专注业务逻辑。</p></div>
+  <figure class="shot" data-shot>
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="建模工具" data-en-label="Modeling tools">建模工具</b></div>
+    <img src="screens/modeling-tools-zh.png" data-zh-src="screens/modeling-tools-zh.png" data-en-src="screens/modeling-tools-en.png" data-zh-alt="建模工具" data-en-alt="Modeling tools" alt="建模工具" loading="lazy">
+    <figcaption data-i18n="doc.shot.tools">建模工具：字段参数、日期表、时间智能、节假日表，一键生成。</figcaption>
+  </figure>
+</div></section>
+
+<section class="section" id="html"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.html.t">HTML 可视化工作区</h2><p data-i18n="doc.html.d">在工作区编辑、预览和测试 HTML 度量值，让模型里的 HTML 可视化开发更直观。预览在隔离环境中运行，HTML 内容应按不可信内容处理，不要加载密钥或不安全的外部资源。</p></div>
+  <ul class="hl-list" style="margin-bottom:28px">
+    <li data-i18n="doc.html.li1">编辑与预览并排：修改 HTML 后立即检查渲染效果</li>
+    <li data-i18n="doc.html.li2">隔离预览：帮助检查布局与样式，不代替安全审查</li>
+    <li data-i18n="doc.html.li3">结合 DAX 查询与 AI 对话调试 HTML 度量值</li>
+  </ul>
+  <figure class="shot" data-shot>
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="HTML 编辑器" data-en-label="HTML editor">HTML 编辑器</b></div>
+    <img src="screens/html-editor-zh.png" data-zh-src="screens/html-editor-zh.png" data-en-src="screens/html-editor-en.png" data-zh-alt="HTML 编辑器浅色真实界面（未连接 Power BI 的空状态），五个编号圈选关键区域，图内附中文图例" data-en-alt="Real HTML editor UI in light mode (empty state, not connected to Power BI) with five numbered key areas and an in-image English legend" alt="HTML 编辑器浅色真实界面（未连接 Power BI 的空状态），五个编号圈选关键区域，图内附中文图例" loading="lazy">
+    <figcaption data-i18n="doc.shot.html">HTML 编辑器真实界面（浅色日间模式；本机未连接 Power BI，故为空状态，图内底部附中文图例）。① 「HTML 编辑器」标签页 ② 编辑器操作：刷新、应用并保存（把编辑后的 HTML 写回度量值） ③ 工作区工具栏：模板、桌面、加粗、复制源码、下载 ④ 实时 HTML 预览画布，顶部黄色提示条说明预览可能与实际 Power BI 渲染有差异 ⑤ HTML 源码 · 实时预览面板，底部可切换差异 / 源码 / 展开未改动 / 隐藏源码 · 差异。保存前请先备份重要度量值，系统不会自动创建度量值快照。</figcaption>
+  </figure>
+</div></section>
+
+<section class="section" id="pbip"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.pbip.t">PBIP / TMDL 离线编辑</h2><p data-i18n="doc.pbip.d">直接打开 .pbip 项目文件夹，无需启动 Power BI Desktop 即可浏览和编辑 TMDL 文件，保存时校验 TMDL / DAX。该功能为实验开关，默认关闭；请先在设置中显式开启，并在开启前备份项目。</p></div>
+</div></section>
+
+<section class="section" id="sync"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.sync.t">同步与备份</h2><p data-i18n="doc.sync.d">在设置的「同步与备份」中创建本地备份，可选口令加密；通过支持的同步通道导入导出配置、会话和项目副本，方便重装与换机迁移。</p></div>
+  <ul class="hl-list" style="margin-bottom:28px">
+    <li data-i18n="doc.sync.li1">本地备份：可选口令加密，敏感数据（API 密钥）默认排除</li>
+    <li data-i18n="doc.sync.li2">自动备份：不含密钥且不加密，用于日常恢复</li>
+    <li data-i18n="doc.sync.li3">导入导出：配置、会话与项目副本随备份迁移</li>
+  </ul>
+  <figure class="shot" data-shot>
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="同步与备份" data-en-label="Sync &amp; backup">同步与备份</b></div>
+    <img src="screens/sync-backup-zh.png" data-zh-src="screens/sync-backup-zh.png" data-en-src="screens/sync-backup-en.png" data-zh-alt="同步与备份设置" data-en-alt="Sync and backup settings" alt="同步与备份设置" loading="lazy">
+    <figcaption data-i18n="doc.shot.sync">同步与备份：本地备份、口令加密、敏感数据与会话选项。截图顶部设置导航为较早版本布局，所示选项与当前版本一致。</figcaption>
+  </figure>
+</div></section>
+
+<section class="section" id="cloud"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.cloud.t">云端报表与灵枢 AI</h2><p data-i18n="doc.cloud.d">登录 Power BI 云端环境，浏览工作区和报表，直接在应用内打开报表。报表右侧的「灵枢」（Nexus Insight）面板是你的报表数据助手：它读取当前报表的真实上下文（页面、图表清单、切片器状态），回答必须依据这些真实信息，不编造图表名或数值。</p></div>
+  <ul class="hl-list" style="margin-bottom:28px">
+    <li data-i18n="doc.cloud.li1">读懂当前报表：列出页面与图表，读取图表汇总数据（最多 200 行）与筛选状态</li>
+    <li data-i18n="doc.cloud.li2">操控报表视图：跳转页面、设置筛选器与切片器、应用书签、按字段排序图表</li>
+    <li data-i18n="doc.cloud.li3">只作用于报表视图：翻页、筛选、排序等操作在当前嵌入式报表上执行，不直接修改云端语义模型</li>
+    <li data-i18n="doc.cloud.li4">多语言回答：用你提问的语言回答，引用图表时给出标题与唯一 Name 方便对照</li>
+  </ul>
+  <figure class="shot" data-shot>
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="云端登录 · 界面示意" data-en-label="Cloud sign-in · illustration">云端登录 · 界面示意</b></div>
+    <img src="screens/cloud-login-demo-zh.png" data-zh-src="screens/cloud-login-demo-zh.png" data-en-src="screens/cloud-login-demo-en.png" data-zh-alt="云端登录页浅色界面示意（演示数据）：五个编号圈选环境切换、账号密码、租户/客户端 ID、高级选项与登录按钮" data-en-alt="Cloud sign-in page light-mode illustration (demo data): five numbered areas — environment switch, account and password, Tenant/Client ID, advanced options and the sign-in button" alt="云端登录页浅色界面示意（演示数据）：五个编号圈选环境切换、账号密码、租户/客户端 ID、高级选项与登录按钮" loading="lazy">
+    <figcaption data-i18n="doc.shot.cloudlogin">云端登录页浅色界面示意（演示数据，非真实截图）。① 云环境切换：世纪互联 / 国际版 ② 账号（邮箱）与密码 ③ 租户 ID 与客户端 ID（世纪互联需在自有租户注册应用，点标签旁链接打开门户） ④ 高级设置与记住账号、密码和租户 ID ⑤ 登录。登录后可浏览的工作区与报表取决于租户权限。</figcaption>
+  </figure>
+  <figure class="shot" data-shot style="margin-top:28px">
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="云端工作区与报表" data-en-label="Cloud workspaces &amp; reports">云端工作区与报表</b></div>
+    <img src="screens/cloud-browse-zh.png" data-zh-src="screens/cloud-browse-zh.png" data-en-src="screens/cloud-browse-en.png" data-zh-alt="云端报表浅色真实界面：工作区与报表列表，四个编号圈选关键区域，账号与名称已打码" data-en-alt="Real cloud reports UI in light mode: workspace and report lists with four numbered key areas, account and names redacted" alt="云端报表浅色真实界面：工作区与报表列表，四个编号圈选关键区域，账号与名称已打码" loading="lazy">
+    <figcaption data-i18n="doc.shot.cloud">云端报表真实界面（浅色日间模式，已登录 Power BI 云端环境；账号、工作区名与报表名（含类型副标题）均已用实心色块不可逆打码）。① 工作区搜索框（搜索工作区...） ② 工作区列表中的当前选中行：整行已打码，选中状态由圈选标示，行右侧仅剩一条蓝色边 ③ 所选工作区下的报表列表，右上角数字为报表数量 ④ 退出登录（其左侧为刷新，可重新拉取工作区与报表）。云端能力取决于登录状态、租户权限与网络可用性。</figcaption>
+  </figure>
+  <figure class="shot" data-shot style="margin-top:28px">
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="报表 + 灵枢 AI · 界面示意" data-en-label="Report + Nexus Insight · illustration">报表 + 灵枢 AI · 界面示意</b></div>
+    <img src="screens/cloud-report-insight-demo-zh.png" data-zh-src="screens/cloud-report-insight-demo-zh.png" data-en-src="screens/cloud-report-insight-demo-en.png" data-zh-alt="报表视图与灵枢 AI 侧栏浅色界面示意（演示数据）：四个编号圈选灵枢开关、页面上下文与模型选择、工具调用与回答、提问输入" data-en-alt="Report view with Nexus Insight sidebar light-mode illustration (demo data): four numbered areas — Insight toggle, page context and model picker, tool call and answer, question input" alt="报表视图与灵枢 AI 侧栏浅色界面示意（演示数据）：四个编号圈选灵枢开关、页面上下文与模型选择、工具调用与回答、提问输入" loading="lazy">
+    <figcaption data-i18n="doc.shot.cloudreport">报表视图 + 灵枢（Nexus Insight）侧栏浅色界面示意（演示数据，非真实报表截图）。① 顶栏灵枢开关：展开/收起侧栏 ② 当前页面上下文（页名 · 图表数 · 云环境）与模型选择 ③ 助手回答：get_visuals_data 工具卡展示参数与结果表，结论引用演示数值并给出来源图表标题与 Name ④ 提问输入框与发送。灵枢只读取当前报表上下文做自助分析，不直接修改云端语义模型；回答取决于所配置模型的可用性。</figcaption>
+  </figure>
+</div></section>
+
+<section class="section" id="mcp"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.mcp.t">MCP 服务器</h2><p data-i18n="doc.mcp.d">Nexus 内置 stdio MCP 服务器，让 Claude Desktop / Code 等 MCP 客户端查看并修改你连接的语义模型。通过 MCP 协议，AI 工具可以读取模型结构、执行 DAX 查询、创建和修改度量值。</p></div>
+  <figure class="shot" data-shot>
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="MCP 设置" data-en-label="MCP settings">MCP 设置</b></div>
+    <img src="screens/mcp-zh.png" data-zh-src="screens/mcp-zh.png" data-en-src="screens/mcp-en.png" data-zh-alt="MCP 服务器设置" data-en-alt="MCP server settings" alt="MCP 服务器设置" loading="lazy">
+    <figcaption data-i18n="doc.shot.mcp">MCP 设置：启动内置 MCP 服务器，复制配置到 Claude Desktop。</figcaption>
+  </figure>
+</div></section>
+
+<section class="section" id="settings"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.settings.t">设置与模型配置</h2><p data-i18n="doc.settings.d">设置页按 AI Models、General、Sync &amp; Backup、Integrations、About 分组，支持关键词搜索快速定位选项。</p></div>
+  <ul class="hl-list" style="margin-bottom:28px">
+    <li data-i18n="doc.settings.li1">模型配置：多套 OpenAI 兼容配置，自定义服务地址、密钥、模型名与额外请求参数，支持测试连接与随时切换</li>
+    <li data-i18n="doc.settings.li2">可选功能：联网搜索开关、Agnes 图片理解等，按需要开启</li>
+    <li data-i18n="doc.settings.li3">同步与备份：本地备份、口令加密与导入导出</li>
+    <li data-i18n="doc.settings.li4">集成：本地连接端口、访问令牌、MCP 等选项集中管理</li>
+  </ul>
+  <figure class="shot" data-shot>
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="模型配置" data-en-label="Model profiles">模型配置</b></div>
+    <img src="screens/settings-zh.png" data-zh-src="screens/settings-zh.png" data-en-src="screens/settings-en.png" data-zh-alt="模型配置设置页" data-en-alt="Model profile settings" alt="模型配置设置页" loading="lazy">
+    <figcaption data-i18n="doc.shot.settings">模型配置：自定义服务地址、密钥、模型名与额外请求参数。截图顶部设置导航为较早版本布局，新版本已按功能重组并支持搜索。</figcaption>
+  </figure>
+</div></section>
+
+<section class="section" id="more"><div class="container">
+  <div class="section-head"><h2 data-i18n="doc.more.t">快捷键与更多</h2></div>
+  <div class="spec-grid">
+    <div class="spec-row"><h3 data-i18n="doc.more.li1.t">快捷键</h3><p data-i18n="doc.more.li1">Ctrl+Enter 执行查询 · Ctrl+S 保存度量值 · Ctrl+F 查找替换 · Ctrl+/ 命令面板</p></div>
+    <div class="spec-row"><h3 data-i18n="doc.more.li2.t">系统要求</h3><p data-i18n="doc.more.li2">Windows 10/11 x64 · WebView2 运行时 · Power BI Desktop（实时模型功能）</p></div>
+    <div class="spec-row"><h3 data-i18n="doc.more.li3.t">命令行</h3><p data-i18n="doc.more.li3">nexus-rust.exe mcp-serve 启动 MCP 服务器 · --pbip &lt;path&gt; 打开 PBIP 项目</p></div>
+    <div class="spec-row"><h3 data-i18n="doc.more.li4.t">构建</h3><p data-i18n="doc.more.li4">git clone → cargo tauri build，产物在 target/release/</p></div>
+  </div>
+  <figure class="shot" data-shot style="margin-top:32px">
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="快捷键" data-en-label="Shortcuts">快捷键</b></div>
+    <img src="screens/shortcuts-zh.png" data-zh-src="screens/shortcuts-zh.png" data-en-src="screens/shortcuts-en.png" data-zh-alt="快捷键参考" data-en-alt="Keyboard shortcuts" alt="快捷键参考" loading="lazy">
+    <figcaption data-i18n="doc.shot.shortcuts">快捷键速查表，应用内按 F1 查看。</figcaption>
+  </figure>
+</div></section>
+</div>
 </div>
 
-<div class="wrap doc-layout">
-  <aside class="doc-toc">
-    <h3 data-i18n="doc.toc">目录</h3>
-    <a href="#s-latest" data-i18n="doc.latest.t">v2.2.14 最新功能</a>
-    <a href="#s-get" data-i18n="doc.get.t">入门与连接</a>
-    <a href="#s-model" data-i18n="doc.model.t">模型视图</a>
-    <a href="#s-dax" data-i18n="doc.dax.t">DAX 编辑器与查询构建器</a>
-    <a href="#s-ref" data-i18n="doc.ref.t">DAX 函数速查</a>
-    <a href="#s-lib" data-i18n="doc.lib.t">函数市场</a>
-    <a href="#s-ai" data-i18n="doc.ai.t">AI 智能对话</a>
-    <a href="#s-report" data-i18n="doc.report.t">HTML 报告</a>
-    <a href="#s-tools" data-i18n="doc.tools.t">建模工具集</a>
-    <a href="#s-mcp" data-i18n="doc.mcp.t">MCP 服务器</a>
-    <a href="#s-settings" data-i18n="doc.settings.t">设置与隐私</a>
-    <a href="#s-keys" data-i18n="doc.keys.t">快捷键</a>
-  </aside>
-
-  <main class="doc-body">
-    <div class="doc-notice rv" data-i18n="doc.shot.overview">点击右上角语言按钮切换界面语言后，下方截图与说明会同步切换。</div>
-
-    <div class="doc-block rv" id="s-latest">
-      <h2 data-i18n="doc.latest.t">v2.2.14 最新功能</h2>
-      <p data-i18n="doc.latest.d">云端报表与 HTML 编辑器流程当前没有对应真实截图，因此这里使用文字卡片说明，不生成占位图片。</p>
-      <div class="doc-notice" style="margin-top:14px">
-        <h3 data-i18n="doc.latest.settings.t">设置搜索与统一选择器</h3>
-        <p data-i18n="doc.latest.settings.d">用设置页搜索框按关键词筛选分区；较长的选项列表使用统一的可搜索下拉选择器。</p>
-        <h3 data-i18n="doc.latest.sync.t">同步与备份</h3>
-        <p data-i18n="doc.latest.sync.d">备份可保护配置、会话与项目副本。支持文件夹、WebDAV 与 GitHub 私有仓库通道；开启自动同步前请确认目标位置和凭据。</p>
-        <h3 data-i18n="doc.latest.cloud.t">云端报表与灵枢</h3>
-        <p data-i18n="doc.latest.cloud.d">云端页面支持相应 Power BI 云端环境、工作区/报表浏览，以及带 Nexus Insight（灵枢）侧栏的报表视图。登录、租户和模型可用性会影响实际可打开内容。</p>
-        <h3 data-i18n="doc.latest.pbip.t">PBIP 实验开关</h3>
-        <p data-i18n="doc.latest.pbip.d">PBIP 项目操作受 `pbip_experimental` 设置保护，默认关闭。只有在理解风险且已有最新备份时才建议开启。</p>
-        <h3 data-i18n="doc.latest.html.t">HTML 编辑器预览</h3>
-        <p data-i18n="doc.latest.html.d">编辑器为 HTML 度量值提供源码区与实时预览区。预览 HTML 属于不可信内容：不要粘贴 API Key、Token 或敏感数据，也不要加载不安全的外部脚本/资源。</p>
-      </div>
-    </div>
-
-    <div class="doc-block rv" id="s-get">
-      <h2 data-i18n="doc.get.t">入门与连接</h2>
-      <p data-i18n="doc.get.d">运行 Windows 安装包后，Nexus 会注册为 Power BI Desktop 外部工具。在 Desktop 打开 pbix 即自动连接本地模型。连接失败时用设置里的自检，它会给出可复制的诊断详情。</p>
-      <figure class="doc-shot" data-shot>
-        <img src="screens/getting-started-zh.png" data-zh-src="screens/getting-started-zh.png" data-en-src="screens/getting-started-en.png" alt="Getting started in Chinese" data-zh-alt="Getting started in Chinese" data-en-alt="Getting started in English">
-        <figcaption data-i18n="doc.shot.getting_started">入门：端口下拉框上的连接状态提示（中文界面）</figcaption>
-      </figure>
-    </div>
-
-    <div class="doc-block rv" id="s-model">
-      <h2 data-i18n="doc.model.t">模型视图</h2>
-      <p data-i18n="doc.model.d">树形结构展示表与度量值，支持搜索和右键菜单；属性面板显示 DAX、显示文件夹、格式字符串与依赖。把度量值拖到文件夹标题可移动；拖到 DAX 编辑器或查询构建器可插入引用。</p>
-      <figure class="doc-shot" data-shot>
-        <img src="screens/model-view-zh.png" data-zh-src="screens/model-view-zh.png" data-en-src="screens/model-view-en.png" alt="Model view in Chinese" data-zh-alt="Model view in Chinese" data-en-alt="Model view in English">
-        <figcaption data-i18n="doc.shot.model_view">模型视图：结构树、属性面板与建模入口（中文界面）</figcaption>
-      </figure>
-    </div>
-
-    <div class="doc-block rv" id="s-dax">
-      <h2 data-i18n="doc.dax.t">DAX 编辑器与查询构建器</h2>
-      <p data-i18n="doc.dax.d">编辑器支持补全、高亮、格式化与查找替换。查询构建器可可视化拼 DAX，用 Ctrl+Enter 执行验证后再保存。</p>
-      <figure class="doc-shot" data-shot>
-        <img src="screens/dax-autocomplete-zh.png" data-zh-src="screens/dax-autocomplete-zh.png" data-en-src="screens/dax-autocomplete-en.png" alt="DAX autocomplete in Chinese" data-zh-alt="DAX autocomplete in Chinese" data-en-alt="DAX autocomplete in English">
-        <figcaption data-i18n="doc.shot.dax_autocomplete">DAX 补全：函数签名与参数提示（中文界面）</figcaption>
-      </figure>
-      <figure class="doc-shot" data-shot>
-        <img src="screens/dax-query-zh.png" data-zh-src="screens/dax-query-zh.png" data-en-src="screens/dax-query-en.png" alt="DAX query builder in Chinese" data-zh-alt="DAX query builder in Chinese" data-en-alt="DAX query builder in English">
-        <figcaption data-i18n="doc.shot.dax_query">查询构建器：筛选、生成 DAX 与实时结果（中文界面）</figcaption>
-      </figure>
-    </div>
-
-    <div class="doc-block rv" id="s-ref">
-      <h2 data-i18n="doc.ref.t">DAX 函数速查</h2>
-      <p data-i18n="doc.ref.d">508 个函数带描述与示例，可按分类或名称筛选。示例与描述跟随界面语言 —— 切到英文后全部显示为英文。示例可一键复制到编辑器。</p>
-      <figure class="doc-shot" data-shot>
-        <img src="screens/dax-reference-zh.png" data-zh-src="screens/dax-reference-zh.png" data-en-src="screens/dax-reference-en.png" alt="DAX function reference in Chinese" data-zh-alt="DAX function reference in Chinese" data-en-alt="DAX function reference in English">
-        <figcaption data-i18n="doc.shot.dax_reference">DAX 函数速查：分类、说明与可复制示例（中文界面）</figcaption>
-      </figure>
-    </div>
-
-    <div class="doc-block rv" id="s-lib">
-      <h2 data-i18n="doc.lib.t">函数市场</h2>
-      <p data-i18n="doc.lib.d">在线库可浏览并安装社区包；本地库管理自己的函数。支持导入导出 .daxlib、编辑包元数据，以及把模型度量值封装为带文档的可复用函数。</p>
-      <figure class="doc-shot" data-shot>
-        <img src="screens/function-market-zh.png" data-zh-src="screens/function-market-zh.png" data-en-src="screens/function-market-en.png" alt="Function marketplace in Chinese" data-zh-alt="Function marketplace in Chinese" data-en-alt="Function marketplace in English">
-        <figcaption data-i18n="doc.shot.function_market">函数市场：在线包、元数据与批量安装（中文界面）</figcaption>
-      </figure>
-    </div>
-
-    <div class="doc-block rv" id="s-ai">
-      <h2 data-i18n="doc.ai.t">AI 智能对话</h2>
-      <p data-i18n="doc.ai.d">用自然语言描述修改需求。输入 @ 引用表、度量值或库函数；输入 / 打开命令面板。每次写操作都会预览并等待审批，可记住工具选择。顶部显示上下文占用，接近上限会自动压缩。</p>
-      <figure class="doc-shot" data-shot>
-        <img src="screens/ai-chat-zh.png" data-zh-src="screens/ai-chat-zh.png" data-en-src="screens/ai-chat-en.png" alt="AI assistant in Chinese" data-zh-alt="AI assistant in Chinese" data-en-alt="AI assistant in English">
-        <figcaption data-i18n="doc.shot.ai_chat">AI 智能对话：需求、预览与工具审批（中文界面）</figcaption>
-      </figure>
-    </div>
-
-    <div class="doc-block rv" id="s-report">
-      <h2 data-i18n="doc.report.t">HTML 报告</h2>
-      <p data-i18n="doc.report.d">智能对话可以生成 HTML 报告并保存到本地文件夹。聊天记录里保留可点击链接，点击后用系统默认浏览器打开，不会重载应用窗口。</p>
-      <figure class="doc-shot" data-shot>
-        <img src="screens/html-report-zh.png" data-zh-src="screens/html-report-zh.png" data-en-src="screens/html-report-en.png" alt="HTML report in Chinese" data-zh-alt="HTML report in Chinese" data-en-alt="HTML report in English">
-        <figcaption data-i18n="doc.shot.html_report">HTML 报告：本地保存与聊天链接（中文界面）</figcaption>
-      </figure>
-    </div>
-
-    <div class="doc-block rv" id="s-tools">
-      <h2 data-i18n="doc.tools.t">建模工具集</h2>
-      <p data-i18n="doc.tools.d">在模型视图一键生成字段参数表、日期表、时间智能度量值变体与节假日表。另提供批量格式化、重命名规则与关系血缘。</p>
-      <figure class="doc-shot" data-shot>
-        <img src="screens/modeling-tools-zh.png" data-zh-src="screens/modeling-tools-zh.png" data-en-src="screens/modeling-tools-en.png" alt="Modeling utilities in Chinese" data-zh-alt="Modeling utilities in Chinese" data-en-alt="Modeling utilities in English">
-        <figcaption data-i18n="doc.shot.modeling_tools">建模工具：批量生成结果（中文界面）</figcaption>
-      </figure>
-    </div>
-
-    <div class="doc-block rv" id="s-mcp">
-      <h2 data-i18n="doc.mcp.t">MCP 服务器</h2>
-      <p data-i18n="doc.mcp.d">Nexus 内置 Model Context Protocol 服务器，外部 AI 客户端（如 Claude）可通过标准工具集查看和修改已连接的语义模型。</p>
-      <figure class="doc-shot" data-shot>
-        <img src="screens/mcp-zh.png" data-zh-src="screens/mcp-zh.png" data-en-src="screens/mcp-en.png" alt="MCP server in Chinese" data-zh-alt="MCP server in Chinese" data-en-alt="MCP server in English">
-        <figcaption data-i18n="doc.shot.mcp">MCP 服务器：客户端配置与就绪状态（中文界面）</figcaption>
-      </figure>
-    </div>
-
-    <div class="doc-block rv" id="s-settings">
-      <h2 data-i18n="doc.settings.t">设置与隐私</h2>
-      <p data-i18n="doc.settings.d">设置页包含外观（自动/白天/夜间）、网络超时、模型与密钥、对话上下文阈值和自检。模型数据、配置与会话全部本地存储；仅 AI 对话、函数市场与更新检查联网。采用 PolyForm Noncommercial 许可 —— 非商业用途免费。</p>
-      <figure class="doc-shot" data-shot>
-        <img src="screens/settings-zh.png" data-zh-src="screens/settings-zh.png" data-en-src="screens/settings-en.png" alt="Settings in Chinese" data-zh-alt="Settings in Chinese" data-en-alt="Settings in English">
-        <figcaption data-i18n="doc.shot.settings">设置页：外观、语言、更新与自检（中文界面）</figcaption>
-      </figure>
-    </div>
-
-    <div class="doc-block rv" id="s-keys">
-      <h2 data-i18n="doc.keys.t">快捷键</h2>
-      <p data-i18n="doc.keys.d">常用快捷键速查：</p>
-      <figure class="doc-shot" data-shot>
-        <img src="screens/shortcuts-zh.png" data-zh-src="screens/shortcuts-zh.png" data-en-src="screens/shortcuts-en.png" alt="Keyboard shortcuts in Chinese" data-zh-alt="Keyboard shortcuts in Chinese" data-en-alt="Keyboard shortcuts in English">
-        <figcaption data-i18n="doc.shot.shortcuts">编辑与对话的快捷键（中文界面）</figcaption>
-      </figure>
-      <table style="width:100%;border-collapse:collapse;margin-top:14px;font-size:.92rem">
-        <tr style="border-bottom:1px solid var(--line)"><td style="padding:9px 0;color:var(--sub)"><span data-i18n="doc.short1">新增度量值（模型视图）</span></td><td style="padding:9px 0;text-align:right"><span class="kbd">Alt</span>+<span class="kbd">1</span></td></tr>
-        <tr style="border-bottom:1px solid var(--line)"><td style="padding:9px 0;color:var(--sub)"><span data-i18n="doc.short2">保存正在编辑的度量值</span></td><td style="padding:9px 0;text-align:right"><span class="kbd">Ctrl</span>+<span class="kbd">S</span></td></tr>
-        <tr style="border-bottom:1px solid var(--line)"><td style="padding:9px 0;color:var(--sub)"><span data-i18n="doc.short3">触发 DAX 函数补全</span></td><td style="padding:9px 0;text-align:right"><span class="kbd">Ctrl</span>+<span class="kbd">Space</span></td></tr>
-        <tr style="border-bottom:1px solid var(--line)"><td style="padding:9px 0;color:var(--sub)"><span data-i18n="doc.short4">格式化 DAX</span></td><td style="padding:9px 0;text-align:right"><span class="kbd">Ctrl</span>+<span class="kbd">Shift</span>+<span class="kbd">F</span></td></tr>
-        <tr style="border-bottom:1px solid var(--line)"><td style="padding:9px 0;color:var(--sub)"><span data-i18n="doc.short5">执行查询</span></td><td style="padding:9px 0;text-align:right"><span class="kbd">Ctrl</span>+<span class="kbd">Enter</span></td></tr>
-        <tr style="border-bottom:1px solid var(--line)"><td style="padding:9px 0;color:var(--sub)"><span data-i18n="doc.short6">发送消息</span></td><td style="padding:9px 0;text-align:right"><span class="kbd">Enter</span></td></tr>
-        <tr><td style="padding:9px 0;color:var(--sub)"><span data-i18n="doc.short7">@ 引用 / 命令面板</span></td><td style="padding:9px 0;text-align:right"><span class="kbd">@</span> / <span class="kbd">/</span></td></tr>
-      </table>
-    </div>
-  </main>
-</div>
-
-<section class="support" id="support">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <span class="sec-tag" data-i18n="support.tag">Support</span>
-      <h2 data-i18n="support.title">Support Nexus</h2>
-      <p data-i18n="support.desc">If Nexus helps your Power BI work, you can support its maintenance through Afdian.</p>
-    </div>
-    <div class="support-grid">
-      <div class="support-card rv"><h3>微信支付 / WeChat Pay</h3><img src="assets/wechat-qr.png" alt="微信收款码 / WeChat Pay QR code"></div>
-      <div class="support-card rv"><h3>支付宝 / Alipay</h3><img src="assets/alipay-qr.png" alt="支付宝收款码 / Alipay QR code"></div>
-    </div>
-    <p class="support-contact"><span data-i18n="support.afdian.label">Afdian: </span><a href="https://afdian.com/a/pbi-nexus" data-i18n="support.afdian.link">Sponsor Nexus</a> · 作者邮箱 / Author email：<a href="mailto:chenmaowei96@gmail.com">chenmaowei96@gmail.com</a></p>
+<footer class="footer"><div class="container">
+  <div class="foot-row">
+    <span data-i18n="footer.built">用 ♥ 为 Power BI 社区构建</span>
+    <span><a href="https://github.com/Damonsoul/pbi-extension-nexus" target="_blank" rel="noopener">GitHub</a> · <a href="https://polyformproject.org/licenses/noncommercial/1.0.0" target="_blank" rel="noopener">PolyForm Noncommercial 1.0.0</a> · <a href="release.html" data-i18n="nav.release">发布说明</a></span>
   </div>
-</section>
-
-<footer>
-  <div class="wrap foot">
-    <div data-i18n="footer.rights">Nexus · Power BI 语义模型工作台</div>
-    <div><span data-i18n="footer.made">用 ♥ 和 Rust 构建</span> · <a href="https://polyformproject.org/licenses/noncommercial/1.0.0" style="color:var(--brand)">PolyForm Noncommercial</a></div>
-  </div>
-</footer>
+  <p>© 2025–2026 Damon Soul. <span data-i18n="footer.license">Free for personal, education and other noncommercial use — source on GitHub.</span></p>
+  <p>💬 <a href="mailto:chenmaowei96@gmail.com" data-i18n="footer.contact">联系作者</a> · <a href="https://github.com/Damonsoul/pbi-extension-nexus/issues" target="_blank" rel="noopener">GitHub Issues</a></p>
+</div></footer>
 
 <script src="i18n.js"></script>
-<script>
-NexusPagesI18n.init('_docTitle');
-(function () {
-  function syncShots() {
-    var en = localStorage.getItem('nexus_pages_lang') === 'en';
-    document.querySelectorAll('[data-shot] img').forEach(function (img) {
-      img.src = en ? img.dataset.enSrc : img.dataset.zhSrc;
-      img.alt = en ? img.dataset.enAlt : img.dataset.zhAlt;
-    });
-  }
-  syncShots();
-  document.querySelector('.lang-btn').addEventListener('click', function () { setTimeout(syncShots, 0); });
-
-  var note = document.querySelector('.doc-note');
-  var zh = '提示：模型树支持 F2 重命名、Ctrl+C 复制与 Delete 删除 —— 见下方快捷键表。';
-  var en = 'Tip: the model tree supports F2 rename, Ctrl+C copy and Delete — see the shortcut table below.';
-  function sync() { if (note) note.textContent = localStorage.getItem('nexus_pages_lang') === 'en' ? en : zh; }
-  sync();
-  document.querySelector('.lang-btn').addEventListener('click', function () { setTimeout(sync, 0); });
-  var io = new IntersectionObserver((es) => {
-    es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); } });
-  }, { threshold: 0.08 });
-  document.querySelectorAll('.rv').forEach((el) => io.observe(el));
-})();
-</script>
+<script src="docs.js"></script>
 </body>
 </html>

@@ -65,6 +65,51 @@
 }
 .nx-select.is-open .nx-select-caret { transform: rotate(180deg); }
 
+/* ---------- Bootstrap input-group 内的增强下拉 ----------
+   原生 select 被视觉隐藏后，参与布局的是 .nx-select 包裹层；
+   Bootstrap 的 .input-group > .form-select flex 规则不再命中它，宽度退化为
+   「内容有多宽就有多宽」——「下拉 + 按钮」组合铺不满整组，右侧留白，
+   与同列其它输入框右缘不齐。这里把原生 select 的 flex 规则还给包裹层：
+   占满剩余宽度、可收缩、文本省略。 */
+.input-group > .nx-select {
+    display: flex;
+    flex: 1 1 auto;
+    width: 1%;
+    min-width: 0;
+}
+.input-group > .nx-select > .nx-select-trigger {
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    border-radius: 0;
+}
+/* input-group-sm：与同行的 sm 按钮等高、同字号（沿用 Bootstrap 的 sm 尺寸） */
+.input-group-sm > .nx-select > .nx-select-trigger {
+    min-height: 31px;
+    padding: .25rem .5rem;
+    font-size: .875rem;
+    line-height: 1.5;
+}
+/* 边角拼接：包裹层永远紧跟在被隐藏的原生 select 之后，Bootstrap 的
+   :first-child 圆角归零会落在隐藏 select 上，所以「视觉上的第一个」要
+   跨过原生 select 判断；触发器内侧角保持直角、外侧角保留 8px 圆角。 */
+.input-group > .nx-select:last-child > .nx-select-trigger {
+    border-top-right-radius: 8px;
+    border-bottom-right-radius: 8px;
+}
+.input-group > .nx-select:first-child > .nx-select-trigger,
+.input-group > .nx-select-native:first-child + .nx-select > .nx-select-trigger {
+    border-top-left-radius: 8px;
+    border-bottom-left-radius: 8px;
+}
+/* 视觉上的第一个：抵消 Bootstrap 给非首子元素的 -1px 重叠外边距，
+   让组合左缘与同列其它输入框精确对齐。
+   Bootstrap 那条规则带 5 个 :not(.class)（特异性 0,7,0），这里用同样的
+   :not 链压过它，不依赖样式表加载顺序。 */
+.input-group > .nx-select-native:first-child + .nx-select:not(.dropdown-menu):not(.valid-tooltip):not(.valid-feedback):not(.invalid-tooltip):not(.invalid-feedback) {
+    margin-left: 0;
+}
+
 /* ---------- 浮层面板 ---------- */
 .nx-select-panel {
     position: fixed;

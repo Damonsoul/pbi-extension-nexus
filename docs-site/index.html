@@ -3,221 +3,209 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;">
 <title>Nexus — Power BI 语义模型工作台</title>
-<meta name="description" content="Nexus 是本地优先的 Power BI 语义模型工作台：DAX 编辑、模型血缘、PBIP/TMDL 离线编辑、字段参数、函数市场、MCP 服务器与 AI 对话。">
+<meta name="description" content="Nexus: browse, edit, analyze, and chat with Power BI semantic models using AI. DAX editor, model lineage, PBIP/TMDL editing, function marketplace, MCP server.">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="stylesheet" href="site.css">
 </head>
-<body>
+<body data-page="index">
 
-<nav>
-  <div class="wrap nav-in">
-    <a class="logo" href="index.html"><img class="mark-img" src="icon.png" alt="Nexus icon">Nexus</a>
-    <div class="links">
-      <a href="index.html" class="active" data-i18n="nav.home">首页</a>
-      <a href="release.html" data-i18n="nav.release">发布说明</a>
-      <a href="docs.html" data-i18n="nav.docs">功能文档</a>
-      <a href="index.html#latest" data-i18n="nav.latest">最新功能</a>
-      <a href="index.html#download" data-i18n="nav.download">下载</a>
-    </div>
-    <button class="lang-btn" type="button" title="Switch language" aria-label="Switch language">EN</button>
+<nav class="nav"><div class="container nav-inner">
+  <a class="brand" href="index.html"><img src="icon.png" alt="Nexus">Nexus<span>Power BI</span></a>
+  <div class="nav-links">
+    <a href="index.html" class="active" data-i18n="nav.home">首页</a>
+    <a href="docs.html" data-i18n="nav.docs">文档</a>
+    <a href="release.html" data-i18n="nav.release">发布说明</a>
+    <a href="index.html#latest" data-i18n="nav.news">新功能</a>
+    <a href="index.html#download" data-i18n="nav.download">下载</a>
   </div>
-</nav>
+  <button class="lang-btn" id="lang-btn">EN</button>
+</div></nav>
 
-<header id="top">
-  <div class="wrap">
-    <div class="hero-badge rv" data-i18n="hero.badge">Rust + Tauri 2 · 本地优先 · v2.2.14</div>
-    <h1 class="rv"><span data-i18n="hero.title1">Power BI 语义模型的</span><br><span class="grad" data-i18n="hero.title2">全能工作台</span></h1>
-    <p class="hero-sub rv" data-i18n="hero.sub">DAX 编辑、模型血缘、PBIP/TMDL 离线编辑、字段参数、函数市场、MCP 服务器与 AI 对话 —— 一个桌面应用全装下，数据不出本机。</p>
-    <div class="hero-cta rv">
-      <a class="btn btn-primary" href="#download"><span data-i18n="hero.download">下载 Windows 安装包</span></a>
-      <a class="btn btn-ghost" href="#features" data-i18n="hero.learn">了解全部功能</a>
-    </div>
-    <div class="hero-stats rv">
-      <div class="stat"><b>8</b><span data-i18n="hero.s1">功能模块</span></div>
-      <div class="stat"><b>508</b><span data-i18n="hero.s2">DAX 函数参考</span></div>
-      <div class="stat"><b>100%</b><span data-i18n="hero.s3">本地运行</span></div>
-      <div class="stat"><b>2</b><span data-i18n="hero.s4">语言界面</span></div>
-    </div>
+<header class="hero"><div class="container">
+  <div class="badge"><span data-i18n="hero.badge">v2.2.16</span>&nbsp;·&nbsp;<span data-i18n="hero.badge.os">Windows 10/11 x64</span></div>
+  <h1><span data-i18n="hero.title1">Power BI 语义模型的</span><br><span class="accent" data-i18n="hero.title2">全能工作台</span></h1>
+  <p class="hero-sub" data-i18n="hero.sub">DAX 编辑、模型血缘、PBIP/TMDL 离线编辑、字段参数、函数市场、MCP 服务器与 AI 对话 —— 一个 Windows 桌面应用全装下。</p>
+  <div class="hero-ctas">
+    <a href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-latest.exe" class="btn btn-primary" data-i18n="hero.cta1">下载 Windows 安装包</a>
+    <a href="docs.html" class="btn btn-secondary" data-i18n="hero.cta2">查看功能文档</a>
   </div>
-</header>
+  <figure class="shot" data-shot>
+    <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="模型视图" data-en-label="Model view">模型视图</b></div>
+    <img src="screens/model-view-zh.png" data-zh-src="screens/model-view-zh.png" data-en-src="screens/model-view-en.png" data-zh-alt="Nexus 模型视图：模型树、度量值属性面板、血缘关系与工具标签页" data-en-alt="Nexus model view: model tree, measure properties, lineage and tool tabs" alt="Nexus 模型视图">
+    <figcaption data-i18n="hero.shot.cap">模型视图：左侧模型树，右侧度量值属性、DAX 定义与依赖关系，上方切换血缘、批量操作、DAX 查询与 HTML 编辑器。</figcaption>
+  </figure>
+</div></header>
 
-<section id="features">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <span class="sec-tag" data-i18n="sec.features.tag">Features</span>
-      <h2 data-i18n="sec.features.title">一个应用，覆盖建模全流程</h2>
-      <p data-i18n="sec.features.sub">从连接模型、浏览结构、写 DAX，到让 AI 直接改模型 —— 每一步都有顺手的工具。</p>
-    </div>
-    <div class="feat-grid">
-      <div class="feat rv"><div class="f-icon">▦</div><h3 data-i18n="f.model.t">模型视图与血缘</h3><p data-i18n="f.model.d">表 / 度量值树、关系血缘图、属性面板一站式浏览。拖拽移动度量值文件夹，右键即可增删。</p><div class="tags"><span data-i18n="t.tree">结构树</span><span data-i18n="t.lineage">血缘图</span><span data-i18n="t.drag">拖拽整理</span></div></div>
-      <div class="feat rv"><div class="f-icon">ƒ</div><h3 data-i18n="f.dax.t">DAX 编辑器</h3><p data-i18n="f.dax.d">函数补全、语法高亮、一键格式化、查找替换。从模型树直接拖度量值或列进编辑器，引用自动生成。</p><div class="tags"><span data-i18n="t.complete">智能补全</span><span data-i18n="t.format">格式化</span><span data-i18n="t.dragref">拖拽引用</span></div></div>
-      <div class="feat rv"><div class="f-icon">⌘</div><h3 data-i18n="f.query.t">DAX 查询构建器</h3><p data-i18n="f.query.d">可视化拼查询：选表、拖列、设筛选，Ctrl+Enter 直接执行看结果，验证度量值再落盘。</p><div class="tags"><span data-i18n="t.visual">可视化</span><span data-i18n="t.instant">即时执行</span></div></div>
-      <div class="feat rv"><div class="f-icon">◈</div><h3 data-i18n="f.lib.t">函数市场</h3><p data-i18n="f.lib.d">在线库一键安装社区函数包，本地库导入导出 .daxlib。把常用度量值封装成带文档的函数，跨模型复用。</p><div class="tags"><span data-i18n="t.online">在线库</span><span data-i18n="t.local">本地库</span><span data-i18n="t.daxlib">.daxlib</span></div></div>
-      <div class="feat rv"><div class="f-icon">✦</div><h3 data-i18n="f.ai.t">AI 智能对话</h3><p data-i18n="f.ai.d">自然语言改模型：@ 引用表、度量值或函数，AI 直接新增 / 修改 / 删除度量值。每次写操作先预览、经你审批才执行。</p><div class="tags"><span data-i18n="t.approve">工具审批</span><span data-i18n="t.at">@ 引用</span><span data-i18n="t.multimodel">多模型</span></div></div>
-      <div class="feat rv"><div class="f-icon">▣</div><h3 data-i18n="f.pbip.t">PBIP / TMDL 离线编辑</h3><p data-i18n="f.pbip.d">不连 Power BI 也能改模型：直接编辑 PBIP 目录里的 TMDL 文件，配合同步备份管理项目。</p><div class="tags"><span data-i18n="t.pbip">PBIP</span><span data-i18n="t.tmdl">TMDL</span><span data-i18n="t.offline">离线</span></div></div>
-      <div class="feat rv"><div class="f-icon">⚙</div><h3 data-i18n="f.params.t">字段参数与日期工具</h3><p data-i18n="f.params.d">一键生成字段参数表、日期表、时间智能变体、节假日表 —— 常见建模体力活全部自动化。</p><div class="tags"><span data-i18n="t.params">字段参数</span><span data-i18n="t.date">日期表</span><span data-i18n="t.time">时间智能</span></div></div>
-      <div class="feat rv"><div class="f-icon">⇋</div><h3 data-i18n="f.mcp.t">MCP 服务器</h3><p data-i18n="f.mcp.d">内置 Model Context Protocol 服务器，让 Claude 等外部 AI 客户端直接查询与修改你的语义模型。</p><div class="tags"><span data-i18n="t.mcp">MCP</span><span data-i18n="t.extai">外部 AI 接入</span></div></div>
-    </div>
+<section class="section" id="features"><div class="container">
+  <div class="section-head">
+    <h2 data-i18n="sec.feat.t">八个核心模块，覆盖建模全流程</h2>
+    <p data-i18n="sec.feat.d">从浏览表结构到写 DAX，从 AI 改模型到团队协作，每个模块都为 Power BI 语义模型而生。</p>
   </div>
-</section>
-
-<section id="latest">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <span class="sec-tag" data-i18n="sec.latest.tag">What’s new</span>
-      <h2 data-i18n="sec.latest.title">让日常 Power BI 工作更顺手</h2>
-      <p data-i18n="sec.latest.sub">v2.2.14 当前主线补齐设置、恢复、云端报表与更安全编辑所需的实用工具。</p>
-    </div>
-    <div class="feat-grid">
-      <div class="feat rv"><div class="f-icon">⌕</div><h3 data-i18n="f.settings.t">设置搜索与统一 UI</h3><p data-i18n="f.settings.d">按关键词查找设置，应用内下拉选择器统一并支持搜索。</p><div class="tags"><span data-i18n="t.search">可搜索</span><span>UI</span></div></div>
-      <div class="feat rv"><div class="f-icon">↺</div><h3 data-i18n="f.sync.t">同步与备份</h3><p data-i18n="f.sync.d">创建可选口令加密的备份，并通过支持的通道同步配置、会话与项目副本。</p><div class="tags"><span data-i18n="t.backup">可恢复</span><span>WebDAV</span></div></div>
-      <div class="feat rv"><div class="f-icon">☁</div><h3 data-i18n="f.cloud.t">云端报表</h3><p data-i18n="f.cloud.d">登录支持的 Power BI 云端环境，浏览工作区与报表，并在工作区打开报表。</p><div class="tags"><span data-i18n="t.cloud">Power BI 云端</span></div></div>
-      <div class="feat rv"><div class="f-icon">✦</div><h3 data-i18n="f.insight.t">Nexus Insight / 灵枢</h3><p data-i18n="f.insight.d">在报表旁的侧栏询问当前报表。实际可用性取决于已配置的云端环境与模型连接。</p><div class="tags"><span data-i18n="t.ai">AI 侧栏</span></div></div>
-      <div class="feat rv"><div class="f-icon">▣</div><h3 data-i18n="f.pbipgate.t">PBIP 实验开关</h3><p data-i18n="f.pbipgate.d">PBIP 项目操作需要显式开启设置，默认关闭；开启前请先备份项目。</p><div class="tags"><span data-i18n="t.experiment">默认关闭</span><span>PBIP</span></div></div>
-      <div class="feat rv"><div class="f-icon">&lt;/&gt;</div><h3 data-i18n="f.htmleditor.t">HTML 编辑器预览安全</h3><p data-i18n="f.htmleditor.d">可在工作区编辑并预览 HTML 度量值，但要把预览内容当作不可信内容，避免放入密钥或不安全外链。</p><div class="tags"><span data-i18n="t.warning">不可信 HTML</span></div></div>
-    </div>
+  <div class="spec-grid">
+    <div class="spec-row"><h3 data-i18n="feat.model.t">模型视图与血缘关系</h3><p data-i18n="feat.model.d">模型树浏览表、列、度量值；属性面板查看 DAX、格式字符串、显示文件夹；血缘图可视化度量值之间的依赖关系。</p></div>
+    <div class="spec-row"><h3 data-i18n="feat.dax.t">DAX 编辑器</h3><p data-i18n="feat.dax.d">CodeMirror 编辑器，函数补全、签名提示、文档浮窗；从模型树拖拽度量值自动插入 [Measure] 引用；格式化、查找替换一应俱全。</p></div>
+    <div class="spec-row"><h3 data-i18n="feat.query.t">DAX 查询构建器</h3><p data-i18n="feat.query.d">可视化拼 DAX 查询：选列、选度量值、筛选、TOPN、自定义表达式，Ctrl+Enter 执行，结果表格预览，验证后一键保存度量值。</p></div>
+    <div class="spec-row"><h3 data-i18n="feat.ai.t">AI 智能对话</h3><p data-i18n="feat.ai.d">自然语言描述修改需求，@ 引用表/度量值/函数，需求预览、逐项工具审批；上下文用量指示与自动压缩，多会话并行。</p></div>
+    <div class="spec-row"><h3 data-i18n="feat.lib.t">DAX 函数库与市场</h3><p data-i18n="feat.lib.d">508 个 DAX 函数按 16 个分类整理；把模型度量值保存为模板函数（支持 {{Table}} 占位符）；函数市场一键安装社区函数包。</p></div>
+    <div class="spec-row"><h3 data-i18n="feat.pbip.t">PBIP / TMDL 离线编辑</h3><p data-i18n="feat.pbip.d">直接打开 .pbip 项目，无需 Power BI Desktop；TMDL 语言高亮、保存写回文件夹；也支持连接 Power BI Desktop 本地模型（端口 59910）。</p></div>
+    <div class="spec-row"><h3 data-i18n="feat.tools.t">建模工具</h3><p data-i18n="feat.tools.d">字段参数表、日期表（农历）、时间智能度量值（YoY / QoQ / MTD / YTD）、节假日表，一键生成，省去重复劳动。</p></div>
+    <div class="spec-row"><h3 data-i18n="feat.mcp.t">MCP 服务器</h3><p data-i18n="feat.mcp.d">内置 stdio MCP 服务器，Claude Desktop / Code 通过 MCP 协议查看并修改你连接的语义模型，跨工具协作无障碍。</p></div>
   </div>
-</section>
+</div></section>
 
-<section id="workflow">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <span class="sec-tag" data-i18n="sec.work.tag">Workflow</span>
-      <h2 data-i18n="sec.work.title">四步开始</h2>
-      <p data-i18n="sec.work.sub">第一次使用按这个顺序走一遍即可。</p>
-    </div>
-    <div class="steps">
-      <div class="step rv"><h3 data-i18n="w1.t">连接模型</h3><p data-i18n="w1.d">打开 Power BI Desktop 并载入 pbix，Nexus 自动连上本地模型；也可直接打开 PBIP 目录离线编辑。</p></div>
-      <div class="step rv"><h3 data-i18n="w2.t">找到对象</h3><p data-i18n="w2.d">在模型视图的树里浏览表和度量值，支持搜索与右键操作；属性面板显示 DAX、格式与依赖。</p></div>
-      <div class="step rv"><h3 data-i18n="w3.t">写 DAX 或让 AI 写</h3><p data-i18n="w3.d">DAX 编辑器带函数补全与格式化；或在智能对话里描述需求，让 AI 直接改模型。</p></div>
-      <div class="step rv"><h3 data-i18n="w4.t">验证并保存</h3><p data-i18n="w4.d">执行查询确认结果，再保存；AI 的写操作也会先预览、经你确认后才落盘。</p></div>
-    </div>
+<section class="section" id="latest"><div class="container">
+  <div class="section-head">
+    <h2 data-i18n="sec.latest.t">近期更新</h2>
+    <p data-i18n="sec.latest.d">v2.2.16 带来暖色浅色版文档站点改版与左下角连接筛选框宽度修复；v2.2.15 修复了 AI 对话的流式中文乱码与会话落盘、排序问题；v2.2.12–2.2.14 带来了设置搜索、同步备份、云端报表等能力。</p>
   </div>
-</section>
+  <div class="spec-grid">
+    <div class="spec-row"><h3 data-i18n="lt.pages.t">暖色版站点与联系入口改版（v2.2.16）</h3><p data-i18n="lt.pages.d">GitHub Pages 站点改版为暖色浅色主题；可见邮箱改为「联系作者」mailto 链接；下载按钮改指 GitHub Releases 官方直链；左下角连接筛选框未连接时不再过窄。</p></div>
+    <div class="spec-row"><h3 data-i18n="lt.chat.t">AI 对话体验修复（v2.2.15）</h3><p data-i18n="lt.chat.d">流式输出不再出现中文乱码；默认会话首轮消息也能可靠保存；活跃会话按更新时间排序，回到列表时最近对话排在最前。</p></div>
+    <div class="spec-row"><h3 data-i18n="lt.search.t">设置搜索与统一下拉</h3><p data-i18n="lt.search.d">按关键词快速定位模型配置、同步、备份和集成选项；支持搜索的选择器统一了设置和建模工作流。</p></div>
+    <div class="spec-row"><h3 data-i18n="lt.sync.t">同步与备份</h3><p data-i18n="lt.sync.d">创建本地备份，可选口令加密；通过支持的同步通道导入导出配置、会话和项目副本，重装、换机更容易。</p></div>
+    <div class="spec-row"><h3 data-i18n="lt.cloud.t">云端报表与灵枢 AI</h3><p data-i18n="lt.cloud.d">登录 Power BI 云端环境，浏览工作区，直接在工作区打开报表；报表旁的「灵枢」AI 面板帮你读懂当前报表。</p></div>
+    <div class="spec-row"><h3 data-i18n="lt.pbip.t">PBIP 项目编辑与保存校验</h3><p data-i18n="lt.pbip.d">直接编辑 PBIP 项目文件，保存时校验 TMDL / DAX；实验功能默认关闭，可在设置中显式开启。</p></div>
+    <div class="spec-row"><h3 data-i18n="lt.html.t">HTML 可视化工作区</h3><p data-i18n="lt.html.d">在工作区编辑、预览和测试 HTML 度量值；预览在隔离环境中运行，帮助检查 HTML 可视化效果。</p></div>
+  </div>
+</div></section>
 
-<section>
-  <div class="wrap">
-    <div class="split rv">
-      <div>
-        <span class="sec-tag" data-i18n="hl.editor.tag">Editor</span>
-        <h2 data-i18n="hl.editor.t">写 DAX 像写代码一样顺</h2>
-        <p style="color:var(--sub);margin-top:14px" data-i18n="hl.editor.d">Ctrl+Space 唤出函数补全，508 个函数全部带中文文档与示例；Ctrl+Shift+F 一键格式化对齐。</p>
-        <ul class="hl-list">
-          <li><span class="tick">✓</span><span data-i18n="hl.editor.l1">从模型树拖度量值 / 列进编辑器，引用自动生成</span></li>
-          <li><span class="tick">✓</span><span data-i18n="hl.editor.l2">函数补全带签名与参数说明</span></li>
-          <li><span class="tick">✓</span><span data-i18n="hl.editor.l3">Ctrl+F / Ctrl+H 查找替换</span></li>
-          <li><span class="tick">✓</span><span data-i18n="hl.editor.l4">夜间模式全程护眼</span></li>
-        </ul>
+<section class="section" id="editor"><div class="container">
+  <div class="highlight">
+    <div class="hl-text">
+      <h3 data-i18n="sec.editor.t">写 DAX，不再靠记忆</h3>
+      <p data-i18n="sec.editor.d">508 个函数补全 + 签名提示 + 文档浮窗。从模型树拖拽度量值自动插入引用，写完直接运行查询验证，一步到位。</p>
+      <ul class="hl-list">
+        <li data-i18n="editor.li1">函数名、表名、列名、度量值名全能补全</li>
+        <li data-i18n="editor.li2">每个函数的签名、参数、说明文档随手查</li>
+        <li data-i18n="editor.li3">拖拽模型树节点自动生成 [Measure] 或 'Table'[Column]</li>
+        <li data-i18n="editor.li4">DAX 查询构建器：选列 → 筛选 → TOPN → 运行</li>
+      </ul>
+    </div>
+    <div class="hl-shot"><figure class="shot" data-shot>
+      <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="DAX 编辑器" data-en-label="DAX editor">DAX 编辑器</b></div>
+      <img src="screens/dax-autocomplete-zh.png" data-zh-src="screens/dax-autocomplete-zh.png" data-en-src="screens/dax-autocomplete-en.png" data-zh-alt="DAX 编辑器：函数补全列表与参数签名提示" data-en-alt="DAX editor with autocomplete and signature help" alt="DAX 编辑器" loading="lazy">
+      <figcaption data-i18n="editor.shot.cap">输入函数名即弹出补全列表，右侧显示该函数的参数签名与文档说明。</figcaption>
+    </figure></div>
+  </div>
+</div></section>
+
+<section class="section" id="ai"><div class="container">
+  <div class="highlight flip">
+    <div class="hl-text">
+      <h3 data-i18n="sec.ai.t">让 AI 改模型，你审批</h3>
+      <p data-i18n="sec.ai.d">用自然语言描述你要做什么。AI 规划修改步骤，逐项列出要写回模型的操作，你确认每一步后才会执行。每一步都可控。</p>
+      <ul class="hl-list">
+        <li data-i18n="ai.li1">@ 引用表 / 度量值 / 库函数，精准定位</li>
+        <li data-i18n="ai.li2">需求预览 → 工具逐项审批 → 写回模型</li>
+        <li data-i18n="ai.li3">上下文用量指示 + 自动压缩，长对话不断片</li>
+        <li data-i18n="ai.li4">多会话并行，标签页切换不丢记录</li>
+      </ul>
+    </div>
+    <div class="hl-shot"><figure class="shot" data-shot>
+      <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="AI 智能对话" data-en-label="AI assistant">AI 智能对话</b></div>
+      <img src="screens/ai-chat-zh.png" data-zh-src="screens/ai-chat-zh.png" data-en-src="screens/ai-chat-en.png" data-zh-alt="AI 智能对话：会话入口、权限设置与上下文用量" data-en-alt="AI assistant: chat entry and permission settings" alt="AI 智能对话" loading="lazy">
+      <figcaption data-i18n="ai.shot.cap">AI 对话入口：模型下拉选择、权限设置、联网搜索开关，欢迎页列出常用示例提问。</figcaption>
+    </figure></div>
+  </div>
+</div></section>
+
+<section class="section" id="sync"><div class="container">
+  <div class="highlight">
+    <div class="hl-text">
+      <h3 data-i18n="sec.sync.t">配置、会话与项目，都能备份带走</h3>
+      <p data-i18n="sec.sync.d">本地备份可选口令加密，敏感信息默认排除；通过支持的同步通道导入导出配置、会话和项目副本，重装系统或换电脑都不用从头再来。</p>
+      <ul class="hl-list">
+        <li data-i18n="sync.li1">本地备份：可选口令加密，排除或包含敏感数据由你决定</li>
+        <li data-i18n="sync.li2">自动备份不含密钥，也不加密，用于日常恢复</li>
+        <li data-i18n="sync.li3">同步配置、会话与项目副本，跨设备迁移</li>
+      </ul>
+    </div>
+    <div class="hl-shot"><figure class="shot" data-shot>
+      <div class="shot-bar"><span></span><span></span><span></span><b data-zh-label="同步与备份" data-en-label="Sync &amp; backup">同步与备份</b></div>
+      <img src="screens/sync-backup-zh.png" data-zh-src="screens/sync-backup-zh.png" data-en-src="screens/sync-backup-en.png" data-zh-alt="同步与备份设置：本地备份、口令加密、敏感数据与会话选项" data-en-alt="Sync and backup settings: local backup, encryption and content options" alt="同步与备份" loading="lazy">
+      <figcaption data-i18n="sync.shot.cap">同步与备份选项。截图顶部的设置导航为较早版本布局，新版本已重组设置分类，所示备份选项与当前版本一致。</figcaption>
+    </figure></div>
+  </div>
+</div></section>
+
+<section class="section" id="privacy"><div class="container">
+  <div class="section-head">
+    <h2 data-i18n="sec.priv.t">数据与权限，由你掌控</h2>
+  </div>
+  <div class="spec-grid">
+    <div class="spec-row"><h3 data-i18n="pr1.t">本地存储</h3><p data-i18n="pr1.d">连接信息、会话与函数库保存在本机用户目录，可离线打开应用与查看历史内容。</p></div>
+    <div class="spec-row"><h3 data-i18n="pr2.t">工具审批</h3><p data-i18n="pr2.d">AI 写模型的每一个工具调用都需你逐项审批，不自动执行。</p></div>
+    <div class="spec-row"><h3 data-i18n="pr3.t">联网时机</h3><p data-i18n="pr3.d">AI 对话只连接你自己配置的 OpenAI 兼容接口；函数市场、更新检查与云端报表在你主动使用时联网。</p></div>
+    <div class="spec-row"><h3 data-i18n="pr4.t">自配模型，多套切换</h3><p data-i18n="pr4.d">支持多套 OpenAI 兼容模型配置：服务地址、密钥、模型名与自定义请求参数，保存后随时切换。</p></div>
+  </div>
+</div></section>
+
+<section class="section" id="workflow"><div class="container">
+  <div class="section-head">
+    <h2 data-i18n="sec.flow.t">四步开始</h2>
+  </div>
+  <div class="workflow">
+    <div class="step"><div class="step-n">1</div><h3 data-i18n="st1.t">连接模型</h3><p data-i18n="st1.d">打开 Power BI Desktop 或 .pbip 项目，Nexus 自动识别并连接语义模型。</p></div>
+    <div class="step"><div class="step-n">2</div><h3 data-i18n="st2.t">浏览与编辑</h3><p data-i18n="st2.d">在模型树中查看表、列、度量值；用 DAX 编辑器或 AI 对话修改模型。</p></div>
+    <div class="step"><div class="step-n">3</div><h3 data-i18n="st3.t">查询验证</h3><p data-i18n="st3.d">用 DAX 查询构建器运行查询，结果即时预览，确认逻辑正确。</p></div>
+    <div class="step"><div class="step-n">4</div><h3 data-i18n="st4.t">保存与复用</h3><p data-i18n="st4.d">保存度量值到模型；把常用 DAX 存为函数模板，或发布到函数市场。</p></div>
+  </div>
+</div></section>
+
+<section class="section" id="download"><div class="container">
+  <div class="section-head">
+    <h2 data-i18n="sec.dl.t">下载 Nexus</h2>
+    <p data-i18n="sec.dl.d">Windows 10/11 x64 · 需要 WebView2 运行时 · 实时模型功能需要 Power BI Desktop（PBIP/TMDL 编辑可离线使用）。</p>
+  </div>
+  <div class="dl-panel">
+    <div class="dl-row">
+      <div><h3 data-i18n="dl.full.t">完整版安装包</h3><p data-i18n="dl.full.d">nexus-installer-latest.exe · 约 73 MB · 内置 .NET 8 运行时，可离线安装</p></div>
+      <a href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-latest.exe" class="btn btn-primary btn-small" data-i18n="dl.full.btn">下载完整版</a>
+    </div>
+    <div class="dl-row">
+      <div><h3 data-i18n="dl.lite.t">轻量版安装包</h3><p data-i18n="dl.lite.d">nexus-installer-lite-latest.exe · 约 14 MB · 安装时联网下载 .NET 8 运行时</p></div>
+      <a href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-lite-latest.exe" class="btn btn-secondary btn-small" data-i18n="dl.lite.btn">下载轻量版</a>
+    </div>
+    <div class="dl-links">
+      <a href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest" target="_blank" rel="noopener" data-i18n="dl.gh">GitHub Releases（全部版本与 MCP 程序）</a>
+      <a href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/SHA256SUMS.txt" target="_blank" rel="noopener" data-i18n="dl.sum">SHA256SUMS.txt 校验文件</a>
+    </div>
+    <div class="dl-hash">
+      <h4 data-i18n="dl.hash.t">安装前校验 SHA-256</h4>
+      <p data-i18n="dl.hash.d">下载后，在安装包所在目录打开 PowerShell 执行以下命令，输出应与 SHA256SUMS.txt 中对应行一致：</p>
+      <pre class="code">Get-FileHash .\nexus-installer-latest.exe -Algorithm SHA256</pre>
+    </div>
+    <p class="dl-note" data-i18n="dl.note">安装包未做代码签名，Windows SmartScreen 可能弹出警告，请选择「更多信息」→「仍要运行」。Nexus 采用 PolyForm Noncommercial 1.0.0 许可：个人、教育及其他非商业用途免费，源码在 GitHub 公开；商业用途需事先获得作者书面许可。</p>
+  </div>
+</div></section>
+
+<section class="section" id="support"><div class="container">
+  <div class="support">
+    <div class="support-text">
+      <div class="section-head" style="margin-bottom:20px">
+        <h2 data-i18n="sec.sup.t">支持开发</h2>
       </div>
-      <div class="hl-visual">
-        <div class="mock-bar"><i></i><i></i><i></i></div>
-        <div class="mock-code"><span class="cm">// Alt+1</span><br>
-<span class="kw">Sales YoY%</span> =<br>
-<span class="fn">DIVIDE</span>(<br>
-&nbsp;&nbsp;[Total Sales] - <span class="fn">CALCULATE</span>([Total Sales], <span class="fn">DATEADD</span>(<span class="st">'Date'</span>[Date], -1, YEAR)),<br>
-&nbsp;&nbsp;<span class="fn">CALCULATE</span>([Total Sales], <span class="fn">DATEADD</span>(<span class="st">'Date'</span>[Date], -1, YEAR))<br>
-)</div>
-      </div>
+      <p data-i18n="sec.sup.d">Nexus 对个人、教育及其他非商业用途免费，源码公开在 GitHub。如果它为你节省了时间，欢迎请作者喝杯咖啡 ☕</p>
+      <p style="margin-top:14px"><a href="https://afdian.com/a/pbi-nexus" target="_blank" rel="noopener" style="font-weight:600">爱发电 afdian.com/a/pbi-nexus</a></p>
+      <div class="support-contact" style="margin-top:16px;font-size:14px;color:var(--ink-3)">💬 <a href="mailto:chenmaowei96@gmail.com" data-i18n="footer.contact">联系作者</a> · <a href="https://github.com/Damonsoul/pbi-extension-nexus/issues" target="_blank" rel="noopener">GitHub Issues</a></div>
+    </div>
+    <div class="qr-row">
+      <div class="qr"><img src="assets/wechat-qr.png" alt="WeChat" loading="lazy"><span data-i18n="sup.qr1">微信扫码赞助</span></div>
+      <div class="qr"><img src="assets/alipay-qr.png" alt="Alipay" loading="lazy"><span data-i18n="sup.qr2">支付宝扫码赞助</span></div>
     </div>
   </div>
-</section>
+</div></section>
 
-<section>
-  <div class="wrap">
-    <div class="split rev rv">
-      <div>
-        <span class="sec-tag" data-i18n="hl.ai.tag">AI Chat</span>
-        <h2 data-i18n="hl.ai.t">让 AI 动手，你把关</h2>
-        <p style="color:var(--sub);margin-top:14px" data-i18n="hl.ai.d">对话里说明需求，用 @ 引用对象与函数库。AI 的每个写操作都先弹预览，你点允许才落盘 —— 安全感拉满。</p>
-        <ul class="hl-list">
-          <li><span class="tick">✓</span><span data-i18n="hl.ai.l1">@ 引用表 / 度量值 / 库函数</span></li>
-          <li><span class="tick">✓</span><span data-i18n="hl.ai.l2">工具调用需审批，可记住选择</span></li>
-          <li><span class="tick">✓</span><span data-i18n="hl.ai.l3">上下文接近上限自动压缩</span></li>
-          <li><span class="tick">✓</span><span data-i18n="hl.ai.l4">支持 OpenAI 兼容多家模型</span></li>
-        </ul>
-      </div>
-      <div class="hl-visual">
-        <div class="mock-bar"><i></i><i></i><i></i></div>
-        <div class="mock-code" style="font-size:.82rem">
-<span class="cm"><span data-i18n="mock.you">你：</span></span><span data-i18n="mock.req">帮我把 @Total Sales 按区域拆成度量值</span><br><br>
-<span class="cm"><span data-i18n="mock.nx">Nexus：将创建 4 个度量值：</span></span><br>
-<span class="st">✓ Sales – 华东&nbsp;&nbsp;✓ Sales – 华南</span><br>
-<span class="st">✓ Sales – 华北&nbsp;&nbsp;✓ Sales – 西南</span><br><br>
-<span class="kw" data-i18n="mock.allow">[ 预览 DAX ]&nbsp;&nbsp;[ ✓ 允许 ]&nbsp;&nbsp;[ ✗ 拒绝 ]</span></div>
-      </div>
-    </div>
+<footer class="footer"><div class="container">
+  <div class="foot-row">
+    <span data-i18n="footer.built">用 ♥ 为 Power BI 社区构建</span>
+    <span><a href="https://github.com/Damonsoul/pbi-extension-nexus" target="_blank" rel="noopener">GitHub</a> · <a href="https://polyformproject.org/licenses/noncommercial/1.0.0" target="_blank" rel="noopener">PolyForm Noncommercial 1.0.0</a> · <a href="release.html" data-i18n="nav.release">发布说明</a></span>
   </div>
-</section>
-
-<section id="security">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <span class="sec-tag" data-i18n="sec.priv.tag">Privacy</span>
-      <h2 data-i18n="sec.priv.t">本地优先，数据不出你的电脑</h2>
-      <p data-i18n="sec.priv.d">模型数据、配置、对话历史全部存本地；AI 只在你主动发消息时才联网。</p>
-    </div>
-    <div class="sec-grid">
-      <div class="sec-card rv"><div class="big">🔒</div><h3 data-i18n="pr1.t">本地存储</h3><p data-i18n="pr1.d">连接信息、会话与函数库都在本机用户目录，不上传任何服务器。</p></div>
-      <div class="sec-card rv"><div class="big">🛡️</div><h3 data-i18n="pr2.t">工具审批</h3><p data-i18n="pr2.d">AI 的写操作逐一弹窗确认，权限粒度到单个工具。</p></div>
-      <div class="sec-card rv"><div class="big">📡</div><h3 data-i18n="pr3.t">仅在需要时联网</h3><p data-i18n="pr3.d">只有 AI 对话、函数市场浏览和更新检查访问网络。</p></div>
-      <div class="sec-card rv"><div class="big">📦</div><h3 data-i18n="pr4.t">自包含运行时</h3><p data-i18n="pr4.d">Rust + Tauri 2 原生应用，安装即用，无需 Python 环境。</p></div>
-    </div>
-  </div>
-</section>
-
-<section id="download">
-  <div class="wrap">
-    <div class="dl-box rv">
-      <span class="sec-tag" data-i18n="dl.tag">Download</span>
-      <h2 data-i18n="dl.t">免费开始使用</h2>
-      <p style="color:var(--sub);margin-top:12px" data-i18n="dl.d">PolyForm Noncommercial 许可 —— 个人、教育与非商业用途免费。</p>
-      <div class="dl-btns">
-        <a class="btn btn-primary" href="nexus-installer-latest.exe" download>
-          <span data-i18n="dl.btn.full">完整版（内置 .NET 8）</span>
-        </a>
-        <a class="btn btn-ghost" href="nexus-installer-lite-latest.exe" download>
-          <span data-i18n="dl.btn.lite">轻量版（约 13 MB）</span>
-        </a>
-        <a class="btn btn-ghost" href="https://github.com/damonsoul/pbi-extension-nexus"><span data-i18n="dl.repo">GitHub 仓库</span></a>
-      </div>
-      <p class="dl-note" data-i18n="dl.note">安装后自动注册为 Power BI Desktop 外部工具 · 支持 Windows 10/11 x64</p>
-      <p class="dl-note" style="margin-top:8px" data-i18n="dl.variant.note">完整版离线可用；轻量版体积小，安装时联网自动获取 .NET 8 运行时。</p>
-      <p class="dl-note" style="margin-top:8px" data-i18n="dl.smartscreen">安装包未做代码签名，Windows SmartScreen 可能弹出警告，请选择「更多信息」→「仍要运行」继续安装。</p>
-    </div>
-  </div>
-</section>
-
-<section class="support" id="support">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <span class="sec-tag" data-i18n="support.tag">Support</span>
-      <h2 data-i18n="support.title">Support Nexus</h2>
-      <p data-i18n="support.desc">If Nexus helps your Power BI work, you can support its maintenance through Afdian.</p>
-    </div>
-    <div class="support-grid">
-      <div class="support-card rv"><h3>微信支付 / WeChat Pay</h3><img src="assets/wechat-qr.png" alt="微信收款码 / WeChat Pay QR code"></div>
-      <div class="support-card rv"><h3>支付宝 / Alipay</h3><img src="assets/alipay-qr.png" alt="支付宝收款码 / Alipay QR code"></div>
-    </div>
-    <p class="support-contact"><span data-i18n="support.afdian.label">Afdian: </span><a href="https://afdian.com/a/pbi-nexus" data-i18n="support.afdian.link">Sponsor Nexus</a> · 作者邮箱 / Author email：<a href="mailto:chenmaowei96@gmail.com">chenmaowei96@gmail.com</a></p>
-  </div>
-</section>
-
-<footer>
-  <div class="wrap foot">
-    <div data-i18n="footer.rights">Nexus · Power BI 语义模型工作台</div>
-    <div><span data-i18n="footer.made">用 ♥ 和 Rust 构建</span> · <a href="https://polyformproject.org/licenses/noncommercial/1.0.0" style="color:var(--brand)">PolyForm Noncommercial</a></div>
-  </div>
-</footer>
+  <p>© 2025–2026 Damon Soul. <span data-i18n="footer.license">Free for personal, education and other noncommercial use — source on GitHub.</span></p>
+</div></footer>
 
 <script src="i18n.js"></script>
-<script>
-NexusPagesI18n.init('_homeTitle');
-// 入场动画：所有 .rv 进入视口后淡入，语言切换不影响
-const io = new IntersectionObserver((es) => {
-  es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); } });
-}, { threshold: 0.12 });
-document.querySelectorAll('.rv').forEach((el) => io.observe(el));
-</script>
 </body>
 </html>

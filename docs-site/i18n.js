@@ -1,369 +1,468 @@
-/* Nexus Pages 共享 i18n：dict 里 en 为源、zh 为译文，data-i18n 的值是 key。
- * 语言存 localStorage，三页同步；点击切换只替换 [data-i18n] 的文本。 */
+/* Nexus documentation site i18n — zh-CN / en
+ * pair(key, en, zh) registers a key in both languages.
+ * syncShots() swaps screenshot src/alt and window-bar labels on language toggle.
+ * RICH holds the bilingual release history consumed by release.html.
+ */
 (function () {
-  'use strict';
-  var KEY = 'nexus_pages_lang';
+  const DICT = { en: {}, zh: {} };
+  function pair(key, en, zh) { DICT.en[key] = en; DICT.zh[key] = zh; }
 
-  var DICT = {
-    'zh': {},
-    'en': {}
+  // Navigation & shared
+  pair('nav.home', 'Home', '首页');
+  pair('nav.docs', 'Documentation', '文档');
+  pair('nav.release', 'Release Notes', '发布说明');
+  pair('nav.news', "What's New", '新功能');
+  pair('nav.download', 'Download', '下载');
+  pair('footer.built', 'Made with ♥ for the Power BI community', '用 ♥ 为 Power BI 社区构建');
+  pair('footer.license', 'Free for personal, education and other noncommercial use — source on GitHub.', '个人、教育及其他非商业用途免费，源码在 GitHub 公开。');
+  pair('footer.contact', 'Contact the author', '联系作者');
+
+  // Meta
+  pair('meta.index.title', 'Nexus — Power BI Semantic Model Workbench', 'Nexus — Power BI 语义模型工作台');
+  pair('meta.docs.title', 'Documentation — Nexus', '功能文档 — Nexus');
+  pair('meta.release.title', 'Release Notes — Nexus', '发布说明 — Nexus');
+
+  // Hero
+  pair('hero.badge', 'v2.2.16', 'v2.2.16');
+  pair('hero.badge.os', 'Windows 10/11 x64', 'Windows 10/11 x64');
+  pair('hero.title1', 'The complete workbench', 'Power BI 语义模型的');
+  pair('hero.title2', 'for Power BI semantic models', '全能工作台');
+  pair('hero.sub', 'DAX editing, model lineage, PBIP/TMDL offline editing, field parameters, function marketplace, MCP server and AI chat — all in one Windows desktop app.', 'DAX 编辑、模型血缘、PBIP/TMDL 离线编辑、字段参数、函数市场、MCP 服务器与 AI 对话 —— 一个 Windows 桌面应用全装下。');
+  pair('hero.cta1', 'Download for Windows', '下载 Windows 安装包');
+  pair('hero.cta2', 'View Documentation', '查看功能文档');
+  pair('hero.shot.cap', 'Model view: model tree on the left, measure properties, DAX definition and dependencies on the right, with lineage, batch actions, DAX query and HTML editor tabs above.', '模型视图：左侧模型树，右侧度量值属性、DAX 定义与依赖关系，上方切换血缘、批量操作、DAX 查询与 HTML 编辑器。');
+
+  // Features
+  pair('sec.feat.t', 'Eight core modules covering the entire modeling workflow', '八个核心模块，覆盖建模全流程');
+  pair('sec.feat.d', 'From browsing table structures to writing DAX, from AI-assisted modeling to team collaboration, every module is built for Power BI semantic models.', '从浏览表结构到写 DAX，从 AI 改模型到团队协作，每个模块都为 Power BI 语义模型而生。');
+  pair('feat.model.t', 'Model View & Lineage', '模型视图与血缘关系');
+  pair('feat.model.d', 'Browse tables, columns, measures in a model tree. View DAX, format strings, display folders. Visualize measure dependencies in a lineage graph.', '模型树浏览表、列、度量值；属性面板查看 DAX、格式字符串、显示文件夹；血缘图可视化度量值之间的依赖关系。');
+  pair('feat.dax.t', 'DAX Editor', 'DAX 编辑器');
+  pair('feat.dax.d', 'CodeMirror editor with autocomplete, signature hints, doc popups. Drag measures from the model tree to insert [Measure] references. Formatting, find/replace included.', 'CodeMirror 编辑器，函数补全、签名提示、文档浮窗；从模型树拖拽度量值自动插入 [Measure] 引用；格式化、查找替换一应俱全。');
+  pair('feat.query.t', 'DAX Query Builder', 'DAX 查询构建器');
+  pair('feat.query.d', 'Visual query builder: select columns, measures, filters, TOPN, custom expressions. Ctrl+Enter to run, preview results, save measures after validation.', '可视化拼 DAX 查询：选列、选度量值、筛选、TOPN、自定义表达式，Ctrl+Enter 执行，结果表格预览，验证后一键保存度量值。');
+  pair('feat.ai.t', 'AI Assistant', 'AI 智能对话');
+  pair('feat.ai.d', 'Describe changes in natural language. @ to reference tables/measures/functions. Preview requirements, approve each tool call. Context usage indicator and auto-compaction. Multi-session parallel.', '自然语言描述修改需求，@ 引用表/度量值/函数，需求预览、逐项工具审批；上下文用量指示与自动压缩，多会话并行。');
+  pair('feat.lib.t', 'DAX Library & Marketplace', 'DAX 函数库与市场');
+  pair('feat.lib.d', '508 DAX functions in 16 categories. Save model measures as template functions with {{Table}} placeholders. Install community packages from the marketplace.', '508 个 DAX 函数按 16 个分类整理；把模型度量值保存为模板函数（支持 {{Table}} 占位符）；函数市场一键安装社区函数包。');
+  pair('feat.pbip.t', 'PBIP / TMDL Offline Editing', 'PBIP / TMDL 离线编辑');
+  pair('feat.pbip.d', 'Open .pbip projects without Power BI Desktop. TMDL syntax highlighting, save back to folder. Also supports live connection to Power BI Desktop local models (port 59910).', '直接打开 .pbip 项目，无需 Power BI Desktop；TMDL 语言高亮、保存写回文件夹；也支持连接 Power BI Desktop 本地模型（端口 59910）。');
+  pair('feat.tools.t', 'Modeling Tools', '建模工具');
+  pair('feat.tools.d', 'Field parameter tables, date tables (lunar calendar), time-intelligence measures (YoY / QoQ / MTD / YTD), holiday tables — one click generation.', '字段参数表、日期表（农历）、时间智能度量值（YoY / QoQ / MTD / YTD）、节假日表，一键生成，省去重复劳动。');
+  pair('feat.mcp.t', 'MCP Server', 'MCP 服务器');
+  pair('feat.mcp.d', 'Built-in stdio MCP server. Claude Desktop / Code connects via MCP protocol to inspect and modify your semantic models. Cross-tool collaboration.', '内置 stdio MCP 服务器，Claude Desktop / Code 通过 MCP 协议查看并修改你连接的语义模型，跨工具协作无障碍。');
+
+  // Latest
+  pair('sec.latest.t', 'Recent updates', '近期更新');
+  pair('sec.latest.d', 'v2.2.16 refreshes the docs site in a warm light theme and fixes the sidebar connection filter width. v2.2.15 fixed garbled Chinese in streaming AI replies and session persistence/ordering; v2.2.12–2.2.14 brought settings search, sync and backup, cloud reports and more.', 'v2.2.16 带来暖色浅色版文档站点改版与左下角连接筛选框宽度修复；v2.2.15 修复了 AI 对话的流式中文乱码与会话落盘、排序问题；v2.2.12–2.2.14 带来了设置搜索、同步备份、云端报表等能力。');
+  pair('lt.pages.t', 'Warm light-theme site & contact refresh (v2.2.16)', '暖色版站点与联系入口改版（v2.2.16）');
+  pair('lt.pages.d', 'The GitHub Pages site is redesigned in a warm light theme; visible emails become a "Contact the author" mailto link; download buttons point to official GitHub Releases links; the sidebar connection filter keeps a usable width when disconnected.', 'GitHub Pages 站点改版为暖色浅色主题；可见邮箱改为「联系作者」mailto 链接；下载按钮改指 GitHub Releases 官方直链；左下角连接筛选框未连接时不再过窄。');
+  pair('lt.chat.t', 'AI chat fixes (v2.2.15)', 'AI 对话体验修复（v2.2.15）');
+  pair('lt.chat.d', 'Streaming output no longer garbles Chinese text; first-turn messages of the default session are saved reliably; the session list sorts by update time so active conversations stay on top.', '流式输出不再出现中文乱码；默认会话首轮消息也能可靠保存；活跃会话按更新时间排序，回到列表时最近对话排在最前。');
+  pair('lt.search.t', 'Settings search & unified selectors', '设置搜索与统一下拉');
+  pair('lt.search.d', 'Find model, sync, backup, integration and about settings by keyword. Searchable selectors make settings and modeling workflows more consistent.', '按关键词快速定位模型配置、同步、备份和集成选项；支持搜索的选择器统一了设置和建模工作流。');
+  pair('lt.sync.t', 'Sync & backup', '同步与备份');
+  pair('lt.sync.d', 'Create local backups with optional password encryption. Import and export configuration, conversations and project copies through supported sync channels.', '创建本地备份，可选口令加密；通过支持的同步通道导入导出配置、会话和项目副本，重装、换机更容易。');
+  pair('lt.cloud.t', 'Cloud reports & Nexus Insight', '云端报表与灵枢 AI');
+  pair('lt.cloud.d', 'Sign in to Power BI cloud environments, browse workspaces, open reports, and ask the Nexus Insight panel beside the report about what you see.', '登录 Power BI 云端环境，浏览工作区，直接在工作区打开报表；报表旁的「灵枢」AI 面板帮你读懂当前报表。');
+  pair('lt.pbip.t', 'PBIP editing & save-time validation', 'PBIP 项目编辑与保存校验');
+  pair('lt.pbip.d', 'Edit PBIP project files directly and validate TMDL / DAX before saving. Experimental gate is off by default and can be enabled explicitly in settings.', '直接编辑 PBIP 项目文件，保存时校验 TMDL / DAX；实验功能默认关闭，可在设置中显式开启。');
+  pair('lt.html.t', 'HTML visualization workspace', 'HTML 可视化工作区');
+  pair('lt.html.d', 'Edit, preview, and test HTML measures in a dedicated workspace. Isolated previews help inspect HTML visualizations while treating content as untrusted.', '在工作区编辑、预览和测试 HTML 度量值；预览在隔离环境中运行，帮助检查 HTML 可视化效果。');
+
+  // Editor highlight
+  pair('sec.editor.t', 'Write DAX without memorizing', '写 DAX，不再靠记忆');
+  pair('sec.editor.d', '508 functions with autocomplete, signature hints and doc popups. Drag measures from the model tree to insert references, then run queries to validate.', '508 个函数补全 + 签名提示 + 文档浮窗。从模型树拖拽度量值自动插入引用，写完直接运行查询验证，一步到位。');
+  pair('editor.li1', 'Autocomplete for functions, tables, columns and measures', '函数名、表名、列名、度量值名全能补全');
+  pair('editor.li2', 'Signature, parameters and documentation for every function', '每个函数的签名、参数、说明文档随手查');
+  pair('editor.li3', "Drag from the model tree to insert [Measure] or 'Table'[Column]", "拖拽模型树节点自动生成 [Measure] 或 'Table'[Column]");
+  pair('editor.li4', 'DAX query builder: columns → filters → TOPN → run', 'DAX 查询构建器：选列 → 筛选 → TOPN → 运行');
+  pair('editor.shot.cap', 'Typing a function name pops up the autocomplete list, with the signature and documentation beside it.', '输入函数名即弹出补全列表，右侧显示该函数的参数签名与文档说明。');
+
+  // AI highlight
+  pair('sec.ai.t', 'Let AI edit the model — you approve', '让 AI 改模型，你审批');
+  pair('sec.ai.d', 'Describe what you want in natural language. AI plans the changes and lists every write operation for your approval. Nothing executes without your confirmation.', '用自然语言描述你要做什么。AI 规划修改步骤，逐项列出要写回模型的操作，你确认每一步后才会执行。每一步都可控。');
+  pair('ai.li1', '@ to reference tables / measures / library functions precisely', '@ 引用表 / 度量值 / 库函数，精准定位');
+  pair('ai.li2', 'Requirement preview → per-tool approval → write back to model', '需求预览 → 工具逐项审批 → 写回模型');
+  pair('ai.li3', 'Context usage indicator + auto-compaction for long conversations', '上下文用量指示 + 自动压缩，长对话不断片');
+  pair('ai.li4', 'Multi-session tabs with independent history', '多会话并行，标签页切换不丢记录');
+  pair('ai.shot.cap', 'AI chat entry: model picker, permission settings, web search toggle and example prompts. Write operations are approved per tool call inside the conversation.', 'AI 对话入口：模型下拉选择、权限设置、联网搜索开关，欢迎页列出常用示例提问。');
+
+  // Sync highlight
+  pair('sec.sync.t', 'Back up and carry your configuration, sessions and projects', '配置、会话与项目，都能备份带走');
+  pair('sec.sync.d', 'Local backups with optional password encryption, sensitive data excluded by default. Import and export configuration, conversations and project copies through supported sync channels — no starting over after reinstalling or switching machines.', '本地备份可选口令加密，敏感信息默认排除；通过支持的同步通道导入导出配置、会话和项目副本，重装系统或换电脑都不用从头再来。');
+  pair('sync.li1', 'Local backups: optional password encryption, you decide whether sensitive data is included', '本地备份：可选口令加密，排除或包含敏感数据由你决定');
+  pair('sync.li2', 'Automatic backups contain no keys and are not encrypted, for everyday recovery', '自动备份不含密钥，也不加密，用于日常恢复');
+  pair('sync.li3', 'Sync configuration, conversations and project copies across devices', '同步配置、会话与项目副本，跨设备迁移');
+  pair('sync.shot.cap', 'Sync and backup options. The settings navigation at the top of this screenshot is from an earlier layout; newer versions reorganized the settings categories, and the backup options shown match the current version.', '同步与备份选项。截图顶部的设置导航为较早版本布局，新版本已重组设置分类，所示备份选项与当前版本一致。');
+
+  // Privacy
+  pair('sec.priv.t', 'Your data and permissions, under your control', '数据与权限，由你掌控');
+  pair('pr1.t', 'Local storage', '本地存储');
+  pair('pr1.d', 'Connection info, conversations and function libraries are stored in your local user directory; the app and history open offline.', '连接信息、会话与函数库保存在本机用户目录，可离线打开应用与查看历史内容。');
+  pair('pr2.t', 'Tool approval', '工具审批');
+  pair('pr2.d', 'Every AI tool call that writes to the model requires your explicit approval. No auto-execution.', 'AI 写模型的每一个工具调用都需你逐项审批，不自动执行。');
+  pair('pr3.t', 'When it goes online', '联网时机');
+  pair('pr3.d', 'AI chat only talks to your configured OpenAI-compatible API; the marketplace, update checks and cloud reports go online when you use them.', 'AI 对话只连接你自己配置的 OpenAI 兼容接口；函数市场、更新检查与云端报表在你主动使用时联网。');
+  pair('pr4.t', 'Your own models, multiple profiles', '自配模型，多套切换');
+  pair('pr4.d', 'Multiple OpenAI-compatible model profiles: endpoint, API key, model name and extra request parameters. Save and switch anytime.', '支持多套 OpenAI 兼容模型配置：服务地址、密钥、模型名与自定义请求参数，保存后随时切换。');
+
+  // Workflow
+  pair('sec.flow.t', 'Get started in four steps', '四步开始');
+  pair('st1.t', 'Connect a model', '连接模型');
+  pair('st1.d', 'Open Power BI Desktop or a .pbip project. Nexus detects and connects to the semantic model automatically.', '打开 Power BI Desktop 或 .pbip 项目，Nexus 自动识别并连接语义模型。');
+  pair('st2.t', 'Browse & edit', '浏览与编辑');
+  pair('st2.d', 'Explore tables, columns, measures in the model tree. Edit with the DAX editor or AI chat.', '在模型树中查看表、列、度量值；用 DAX 编辑器或 AI 对话修改模型。');
+  pair('st3.t', 'Query & validate', '查询验证');
+  pair('st3.d', 'Run queries in the DAX query builder. Preview results instantly to confirm your logic.', '用 DAX 查询构建器运行查询，结果即时预览，确认逻辑正确。');
+  pair('st4.t', 'Save & reuse', '保存与复用');
+  pair('st4.d', 'Save measures to the model. Store common DAX as function templates or publish to the marketplace.', '保存度量值到模型；把常用 DAX 存为函数模板，或发布到函数市场。');
+
+  // Download
+  pair('sec.dl.t', 'Download Nexus', '下载 Nexus');
+  pair('sec.dl.d', 'Windows 10/11 x64 · WebView2 Runtime required · Power BI Desktop needed for live model features (PBIP/TMDL editing works offline).', 'Windows 10/11 x64 · 需要 WebView2 运行时 · 实时模型功能需要 Power BI Desktop（PBIP/TMDL 编辑可离线使用）。');
+  pair('dl.full.t', 'Full installer', '完整版安装包');
+  pair('dl.full.d', 'nexus-installer-latest.exe · about 73 MB · bundles the .NET 8 runtime, installs offline', 'nexus-installer-latest.exe · 约 73 MB · 内置 .NET 8 运行时，可离线安装');
+  pair('dl.full.btn', 'Download full', '下载完整版');
+  pair('dl.lite.t', 'Lite installer', '轻量版安装包');
+  pair('dl.lite.d', 'nexus-installer-lite-latest.exe · about 14 MB · downloads the .NET 8 runtime during installation', 'nexus-installer-lite-latest.exe · 约 14 MB · 安装时联网下载 .NET 8 运行时');
+  pair('dl.lite.btn', 'Download lite', '下载轻量版');
+  pair('dl.gh', 'GitHub Releases (all versions & MCP binary)', 'GitHub Releases（全部版本与 MCP 程序）');
+  pair('dl.sum', 'SHA256SUMS.txt checksums', 'SHA256SUMS.txt 校验文件');
+  pair('dl.hash.t', 'Verify SHA-256 before installing', '安装前校验 SHA-256');
+  pair('dl.hash.d', 'After downloading, open PowerShell in the installer folder and run the command below. The output should match the corresponding line in SHA256SUMS.txt:', '下载后，在安装包所在目录打开 PowerShell 执行以下命令，输出应与 SHA256SUMS.txt 中对应行一致：');
+  pair('dl.note', 'The installer is not code-signed, so Windows SmartScreen may show a warning — choose "More info" → "Run anyway". Nexus is licensed under PolyForm Noncommercial 1.0.0: free for personal, education and other noncommercial use, source on GitHub; commercial use requires prior written permission from the author.', '安装包未做代码签名，Windows SmartScreen 可能弹出警告，请选择「更多信息」→「仍要运行」。Nexus 采用 PolyForm Noncommercial 1.0.0 许可：个人、教育及其他非商业用途免费，源码在 GitHub 公开；商业用途需事先获得作者书面许可。');
+
+  // Support
+  pair('sec.sup.t', 'Support development', '支持开发');
+  pair('sec.sup.d', 'Nexus is free for personal, education and other noncommercial use, with source on GitHub. If it saved you time, buy the author a coffee ☕', 'Nexus 对个人、教育及其他非商业用途免费，源码公开在 GitHub。如果它为你节省了时间，欢迎请作者喝杯咖啡 ☕');
+  pair('sup.qr1', 'Support via WeChat', '微信扫码赞助');
+  pair('sup.qr2', 'Support via Alipay', '支付宝扫码赞助');
+
+  // Docs page
+  pair('doc.toc.t', 'Contents', '目录');
+  pair('doc.head.t', 'Documentation', '功能文档');
+  pair('doc.head.d', 'Detailed guides and real screenshots for every Nexus module.', 'Nexus 全部功能模块的详细说明与真实界面截图。');
+  pair('doc.shots.note', 'All screenshots are real captures of the app, taken separately for the Chinese and English interfaces. The settings navigation at the top of some screenshots is from an earlier layout; the features and options shown are still present in the current version.', '所有截图均来自真实应用界面，中英文界面分别截取。部分截图顶部的设置导航为较早版本布局，所示功能与选项在当前版本仍然保留。');
+  pair('doc.latest.t', 'v2.2.12–2.2.15: search, sync, cloud and stability', 'v2.2.12–2.2.15：搜索、同步、云端与稳定性');
+  pair('doc.latest.d', 'Recent releases focus on settings efficiency, backup and migration, cloud reports, and AI chat stability.', '最近几个版本聚焦设置效率、备份迁移、云端报表和 AI 对话稳定性。');
+  pair('doc.lt1.t', 'Settings search & unified selectors', '设置搜索与统一下拉');
+  pair('doc.lt1.d', 'Search model, sync, backup, integration and about options. Settings and modeling tools now share searchable dropdowns.', '在设置页搜索模型配置、同步、备份、集成和关于选项；设置器与建模工具中的选择器统一为支持搜索的下拉。');
+  pair('doc.lt2.t', 'Sync & backup', '同步与备份');
+  pair('doc.lt2.d', 'Create local backups with optional password encryption, and import or export configuration, conversations and project copies. Automatic backups exclude keys by default.', '创建可选口令加密的本地备份，导入导出配置、会话和项目副本；自动备份默认不含密钥。');
+  pair('doc.lt3.t', 'Cloud reports & Nexus Insight', '云端报表与灵枢 AI');
+  pair('doc.lt3.d', 'Browse Power BI cloud workspaces and reports, then ask the Nexus Insight panel beside the report about the current report.', '浏览 Power BI 云端工作区和报表，打开报表后使用右侧「灵枢」面板提问。');
+  pair('doc.lt4.t', 'PBIP editing & save-time validation', 'PBIP 项目编辑与保存校验');
+  pair('doc.lt4.d', 'Open and edit PBIP project files directly, and validate TMDL / DAX before saving. Experimental gate is off by default and can be enabled explicitly in settings.', '直接打开和编辑 PBIP 项目文件，保存前校验 TMDL / DAX；实验功能默认关闭，可在设置中开启。');
+  pair('doc.lt5.t', 'HTML visualization workspace', 'HTML 可视化工作区');
+  pair('doc.lt5.d', 'Edit, preview and test HTML measures in an isolated workspace. Treat HTML as untrusted content and avoid loading secrets or unsafe external resources.', '编辑、预览和测试 HTML 度量值；预览环境隔离，检查可视化效果时避免加载不安全的外部资源。');
+  pair('doc.lt6.t', 'AI chat fixes (v2.2.15)', 'AI 对话修复（v2.2.15）');
+  pair('doc.lt6.d', 'Fixes garbled Chinese in streaming output, first-turn persistence for the default session, and session list ordering by update time.', '修复流式输出中文乱码、默认会话首轮消息落盘，以及会话列表按更新时间排序的问题。');
+
+  pair('doc.start.t', 'Getting started', '快速上手');
+  pair('doc.start.d', 'Open Power BI Desktop or a .pbip project, pick the connection in Nexus, and start browsing the model, writing DAX or chatting with AI.', '打开 Power BI Deskto{{PERSON_2mncpcsn}}一个 .pbip 项目，在 Nexus 中选择连接，即可开始浏览模型、写 DAX 或与 AI 对话。');
+  pair('doc.shot.getting_started', 'Choose "Connect Power BI Desktop" or "Open PBIP Project" to start browsing the model, writing DAX or chatting with AI.', '选择「连接 Power BI Desktop」或「打开 PBIP 项目」，即可开始浏览模型、写 DAX 或与 AI 对话。');
+
+  pair('doc.model.t', 'Model View & Lineage', '模型视图与血缘关系');
+  pair('doc.model.d', 'Browse tables, columns and measures grouped by table. Click any measure to see its DAX, format string and display folder. Switch to the lineage graph to visualize dependencies.', '左侧模型树按表分组显示列和度量值。点击任意度量值，属性面板即时显示 DAX 定义、格式字符串、显示文件夹。顶部切换到血缘图，可视化该度量值依赖哪些其他度量值和列。');
+  pair('doc.shot.model', 'Model view: model tree on the left, properties on the right, lineage / batch actions / model tools / DAX query / HTML editor tabs above.', '模型视图：左侧模型树，右侧属性面板，顶部切换血缘 / 批量操作 / 模型工具 / DAX 查询 / HTML 编辑器。');
+
+  pair('doc.editor.t', 'DAX Editor', 'DAX 编辑器');
+  pair('doc.editor.d', 'CodeMirror-based DAX editor with autocomplete, signature hints, doc popups, formatting, find/replace. Drag from the model tree to insert references, or use the visual query builder.', '基于 CodeMirror 的专业 DAX 编辑环境。函数补全、签名提示、文档浮窗、格式化、查找替换。支持从模型树拖拽节点插入引用，以及 DAX 查询构建器可视化拼查询。');
+  pair('doc.editor.li1', 'Autocomplete: type a function name to see candidates with parameter signatures', '函数补全：输入函数名即弹出候选列表，含参数签名');
+  pair('doc.editor.li2', 'Doc popup: select a function to see full documentation, parameters and examples', '文档浮窗：选中函数显示完整说明、参数列表和示例');
+  pair('doc.editor.li3', "Drag to reference: drag measures/columns from the model tree to insert [Measure] or 'Table'[Column]", "拖拽引用：从模型树拖拽度量值/列到编辑器，自动生成 [Measure] 或 'Table'[Column]");
+  pair('doc.editor.li4', 'Query builder: columns → filters → TOPN → Ctrl+Enter to run', 'DAX 查询构建器：选列 → 加筛选 → 设 TOPN → Ctrl+Enter 执行');
+  pair('doc.shot.autocomplete', 'Autocomplete: type SUM, CALCULATE etc. to see signature hints and doc popups.', '函数补全：输入 SUM、CALCULATE 等函数名，自动弹出签名提示和文档浮窗。');
+  pair('doc.shot.daxquery', 'DAX query builder: compose queries visually, Ctrl+Enter to run, preview results, save measures in one click.', 'DAX 查询构建器：可视化拼查询，Ctrl+Enter 执行，结果表格预览，一键保存度量值。');
+
+  pair('doc.ai.t', 'AI Assistant', 'AI 智能对话');
+  pair('doc.ai.d', 'Describe changes in natural language. AI plans the steps and lists every write operation for your approval. Supports @ references, / command palette, context usage indicator and auto-compaction.', '用自然语言描述你要做什么，AI 规划修改步骤并逐项列出要写回模型的操作。每一步都需要你审批，不自动执行。支持 @ 引用模型对象、/ 命令面板、上下文用量指示与自动压缩。');
+  pair('doc.ai.li1', '@ references: type @ to pick tables / measures / library functions', '@ 引用：输入 @ 弹出表 / 度量值 / 库函数列表，精准定位模型对象');
+  pair('doc.ai.li2', 'Requirement preview: AI lists the plan, you approve each tool call', '需求预览：AI 列出修改计划，你确认后逐项审批工具调用');
+  pair('doc.ai.li3', 'Context compaction: long conversations auto-compact, usage bar shows remaining space', '上下文压缩：长对话自动压缩历史，用量条实时显示剩余空间');
+  pair('doc.ai.li4', 'Multi-session: independent sessions in tabs', '多会话并行：标签页切换，每个会话独立保存');
+  pair('doc.shot.ai_chat', 'AI chat entry: model picker, permission settings, web search toggle and example prompts. Write operations are approved per tool call inside the conversation.', 'AI 对话入口：模型选择、权限设置、联网搜索开关与示例提问。写模型操作在对话中逐项审批。');
+
+  pair('doc.ref.t', 'DAX Library & Marketplace', 'DAX 函数库与市场');
+  pair('doc.ref.d', '508 DAX functions in 16 categories with search, favorites and one-click insert. The marketplace offers community packages, and you can save model measures as template functions with {{Table}} placeholders.', '508 个 DAX 函数按 16 个分类整理，支持搜索、收藏、一键插入编辑器。函数市场提供社区函数包，也可以把模型度量值保存为带 {{Table}} 占位符的模板函数。');
+  pair('doc.shot.ref', 'DAX function reference: 508 functions in 16 categories, search, favorite, one-click insert.', 'DAX 函数参考：508 个函数按 16 个分类整理，搜索、收藏、一键插入。');
+  pair('doc.shot.lib', 'Function marketplace: install community packages, manage local .daxlib files.', '函数市场：一键安装社区函数包，管理本地 .daxlib 文件。');
+
+  pair('doc.tools.t', 'Modeling Tools', '建模工具');
+  pair('doc.tools.d', 'One-click generation of field parameter tables, date tables (lunar calendar), time-intelligence measures (YoY / QoQ / MTD / YTD) and holiday tables.', '一键生成字段参数表、日期表（含农历）、时间智能度量值（YoY / QoQ / MTD / YTD）、节假日表。省去重复劳动，专注业务逻辑。');
+  pair('doc.shot.tools', 'Modeling tools: field parameters, date tables, time intelligence, holiday tables — one click generation.', '建模工具：字段参数、日期表、时间智能、节假日表，一键生成。');
+
+  pair('doc.html.t', 'HTML visualization workspace', 'HTML 可视化工作区');
+  pair('doc.html.d', 'Edit, preview and test HTML measures in a dedicated workspace. The isolated preview helps inspect rendering, but HTML remains untrusted content — do not load secrets or unsafe external resources.', '在工作区编辑、预览和测试 HTML 度量值，让模型里的 HTML 可视化开发更直观。预览在隔离环境中运行，HTML 内容应按不可信内容处理，不要加载密钥或不安全的外部资源。');
+  pair('doc.html.li1', 'Edit and preview side by side: check rendering right after changing HTML', '编辑与预览并排：修改 HTML 后立即检查渲染效果');
+  pair('doc.html.li2', 'Isolated preview: inspect layout and styles, not a substitute for security review', '隔离预览：帮助检查布局与样式，不代替安全审查');
+  pair('doc.html.li3', 'Debug HTML measures together with DAX queries and AI chat', '结合 DAX 查询与 AI 对话调试 HTML 度量值');
+  pair('doc.shot.html', 'Real HTML editor UI (light mode; no Power BI connected on this machine, so it shows the empty state — an English legend is included at the bottom of the image). ① HTML Editor tab ② editor actions: Refresh and Apply & save (writes the edited HTML back to the measure) ③ workspace toolbar: Template, Desktop, bold, Copy source, Download ④ live HTML preview canvas, whose yellow banner warns that the preview may differ from actual Power BI rendering ⑤ HTML source · live preview panel, with Diff / Source / Expand / Hide source / diff along the bottom. Back up important measures before saving; no measure snapshot is created automatically.', 'HTML 编辑器真实界面（浅色日间模式；本机未连接 Power BI，故为空状态，图内底部附中文图例）。① 「HTML 编辑器」标签页 ② 编辑器操作：刷新、应用并保存（把编辑后的 HTML 写回度量值） ③ 工作区工具栏：模板、桌面、加粗、复制源码、下载 ④ 实时 HTML 预览画布，顶部黄色提示条说明预览可能与实际 Power BI 渲染有差异 ⑤ HTML 源码 · 实时预览面板，底部可切换差异 / 源码 / 展开未改动 / 隐藏源码 · 差异。保存前请先备份重要度量值，系统不会自动创建度量值快照。');
+
+  pair('doc.pbip.t', 'PBIP / TMDL Offline Editing', 'PBIP / TMDL 离线编辑');
+  pair('doc.pbip.d', 'Open a .pbip project folder and browse or edit TMDL files without starting Power BI Desktop, with TMDL / DAX validation on save. This feature is behind an experimental gate and is off by default; enable it explicitly in settings and back up your project first.', '直接打开 .pbip 项目文件夹，无需启动 Power BI Desktop 即可浏览和编辑 TMDL 文件，保存时校验 TMDL / DAX。该功能为实验开关，默认关闭；请先在设置中显式开启，并在开启前备份项目。');
+
+  pair('doc.sync.t', 'Sync & backup', '同步与备份');
+  pair('doc.sync.d', 'Create local backups in Settings → Sync & Backup, with optional password encryption. Import and export configuration, conversations and project copies through supported sync channels for reinstalls and device migration.', '在设置的「同步与备份」中创建本地备份，可选口令加密；通过支持的同步通道导入导出配置、会话和项目副本，方便重装与换机迁移。');
+  pair('doc.sync.li1', 'Local backups: optional password encryption, sensitive data (API keys) excluded by default', '本地备份：可选口令加密，敏感数据（API 密钥）默认排除');
+  pair('doc.sync.li2', 'Automatic backups: no keys, not encrypted, for everyday recovery', '自动备份：不含密钥且不加密，用于日常恢复');
+  pair('doc.sync.li3', 'Import/export: configuration, conversations and project copies travel with the backup', '导入导出：配置、会话与项目副本随备份迁移');
+  pair('doc.shot.sync', 'Sync & backup: local backup, password encryption, sensitive data and conversation options. The settings navigation at the top is from an earlier layout; the options shown match the current version.', '同步与备份：本地备份、口令加密、敏感数据与会话选项。截图顶部设置导航为较早版本布局，所示选项与当前版本一致。');
+
+  pair('doc.cloud.t', 'Cloud reports & Nexus Insight', '云端报表与灵枢 AI');
+  pair('doc.cloud.d', 'Sign in to Power BI cloud environments, browse workspaces and reports, and open reports right inside the app. The Nexus Insight (灵枢) panel beside the report is your report data assistant: it reads the real context of the current report (pages, visuals, slicer states) and answers strictly from that information — no invented visual names or numbers.', '登录 Power BI 云端环境，浏览工作区和报表，直接在应用内打开报表。报表右侧的「灵枢」（Nexus Insight）面板是你的报表数据助手：它读取当前报表的真实上下文（页面、图表清单、切片器状态），回答必须依据这些真实信息，不编造图表名或数值。');
+  pair('doc.cloud.li1', 'Understand the current report: list pages and visuals, read visual summary data (up to 200 rows) and filter states', '读懂当前报表：列出页面与图表，读取图表汇总数据（最多 200 行）与筛选状态');
+  pair('doc.cloud.li2', 'Operate the report view: navigate pages, set filters and slicers, apply bookmarks, sort visuals by field', '操控报表视图：跳转页面、设置筛选器与切片器、应用书签、按字段排序图表');
+  pair('doc.cloud.li3', 'Report view only: navigation, filtering and sorting run on the embedded report — it does not directly modify the cloud semantic model', '只作用于报表视图：翻页、筛选、排序等操作在当前嵌入式报表上执行，不直接修改云端语义模型');
+  pair('doc.cloud.li4', 'Answers in your language, citing visuals by title and unique Name for easy cross-checking', '多语言回答：用你提问的语言回答，引用图表时给出标题与唯一 Name 方便对照');
+  pair('doc.shot.cloud', 'Real cloud reports UI (light mode, signed in to a Power BI cloud environment; the account, workspace names and report names — including the type subtitles — are irreversibly redacted with solid blocks). ① workspace search box (Search workspaces...) ② the currently selected row in the workspace list: the whole row is redacted, so the selection is marked by the circle rather than a visible highlight, with only a thin blue edge left on the right ③ reports in the selected workspace, with the report count at the far right ④ Sign out (Refresh sits to its left and reloads workspaces and reports). Cloud features depend on your sign-in, tenant permissions and network availability.', '云端报表真实界面（浅色日间模式，已登录 Power BI 云端环境；账号、工作区名与报表名（含类型副标题）均已用实心色块不可逆打码）。① 工作区搜索框（搜索工作区...） ② 工作区列表中的当前选中行：整行已打码，选中状态由圈选标示，行右侧仅剩一条蓝色边 ③ 所选工作区下的报表列表，右上角数字为报表数量 ④ 退出登录（其左侧为刷新，可重新拉取工作区与报表）。云端能力取决于登录状态、租户权限与网络可用性。');
+  pair('doc.shot.cloudlogin', 'Cloud sign-in page — light-mode interface illustration with demo data, not a real screenshot. ① cloud environment switch: 21Vianet (China) / Global ② Account (Email) and Password ③ Tenant ID and Client ID (21Vianet requires an app registration in your own tenant; the link beside the label opens the portal) ④ Advanced settings and Remember account, password and tenant ID ⑤ Sign in. The workspaces and reports you can browse after signing in depend on your tenant permissions.', '云端登录页浅色界面示意（演示数据，非真实截图）。① 云环境切换：世纪互联 / 国际版 ② 账号（邮箱）与密码 ③ 租户 ID 与客户端 ID（世纪互联需在自有租户注册应用，点标签旁链接打开门户） ④ 高级设置与记住账号、密码和租户 ID ⑤ 登录。登录后可浏览的工作区与报表取决于租户权限。');
+  pair('doc.shot.cloudreport', 'Report view + Nexus Insight sidebar — light-mode interface illustration with demo data, not a real report screenshot. ① Insight toggle in the top bar: show/hide the panel ② current-page context (page name · visual count · cloud environment) and model picker ③ the assistant answer: a get_visuals_data tool card shows Arguments and a Result table, and the conclusion cites demo figures with the source visual title and Name ④ question input and send. Insight only reads the current report context for self-service analysis and does not directly modify the cloud semantic model; answers depend on the availability of your configured model.', '报表视图 + 灵枢（Nexus Insight）侧栏浅色界面示意（演示数据，非真实报表截图）。① 顶栏灵枢开关：展开/收起侧栏 ② 当前页面上下文（页名 · 图表数 · 云环境）与模型选择 ③ 助手回答：get_visuals_data 工具卡展示参数与结果表，结论引用演示数值并给出来源图表标题与 Name ④ 提问输入框与发送。灵枢只读取当前报表上下文做自助分析，不直接修改云端语义模型；回答取决于所配置模型的可用性。');
+
+  pair('doc.mcp.t', 'MCP Server', 'MCP 服务器');
+  pair('doc.mcp.d', 'Built-in stdio MCP server lets Claude Desktop / Code and other MCP clients inspect and modify your connected semantic model. Read model structure, run DAX queries, create and edit measures via the MCP protocol.', 'Nexus 内置 stdio MCP 服务器，让 Claude Desktop / Code 等 MCP 客户端查看并修改你连接的语义模型。通过 MCP 协议，AI 工具可以读取模型结构、执行 DAX 查询、创建和修改度量值。');
+  pair('doc.shot.mcp', 'MCP settings: start the built-in MCP server, copy the config to Claude Desktop.', 'MCP 设置：启动内置 MCP 服务器，复制配置到 Claude Desktop。');
+
+  pair('doc.settings.t', 'Settings & model profiles', '设置与模型配置');
+  pair('doc.settings.d', 'Settings are grouped into AI Models, General, Sync & Backup, Integrations and About, with keyword search to find options quickly.', '设置页按 AI Models、General、Sync & Backup、Integrations、About 分组，支持关键词搜索快速定位选项。');
+  pair('doc.settings.li1', 'Model profiles: multiple OpenAI-compatible profiles with endpoint, API key, model name and extra request parameters; test the connection and switch anytime', '模型配置：多套 OpenAI 兼容配置，自定义服务地址、密钥、模型名与额外请求参数，支持测试连接与随时切换');
+  pair('doc.settings.li2', 'Optional features: web search toggle, Agnes image understanding and more, enabled as needed', '可选功能：联网搜索开关、Agnes 图片理解等，按需要开启');
+  pair('doc.settings.li3', 'Sync & backup: local backups, password encryption and import/export', '同步与备份：本地备份、口令加密与导入导出');
+  pair('doc.settings.li4', 'Integrations: local connection port, access token, MCP and more in one place', '集成：本地连接端口、访问令牌、MCP 等选项集中管理');
+  pair('doc.shot.settings', 'Model profiles: endpoint, API key, model name and extra request parameters. The settings navigation at the top is from an earlier layout; newer versions reorganized the categories and added search.', '模型配置：自定义服务地址、密钥、模型名与额外请求参数。截图顶部设置导航为较早版本布局，新版本已按功能重组并支持搜索。');
+
+  pair('doc.more.t', 'Shortcuts & More', '快捷键与更多');
+  pair('doc.more.li1.t', 'Shortcuts', '快捷键');
+  pair('doc.more.li1', 'Ctrl+Enter run query · Ctrl+S save measure · Ctrl+F find/replace · Ctrl+/ command palette', 'Ctrl+Enter 执行查询 · Ctrl+S 保存度量值 · Ctrl+F 查找替换 · Ctrl+/ 命令面板');
+  pair('doc.more.li2.t', 'System requirements', '系统要求');
+  pair('doc.more.li2', 'Windows 10/11 x64 · WebView2 Runtime · Power BI Desktop (live model features)', 'Windows 10/11 x64 · WebView2 运行时 · Power BI Desktop（实时模型功能）');
+  pair('doc.more.li3.t', 'Command line', '命令行');
+  pair('doc.more.li3', 'nexus-rust.exe mcp-serve to start the MCP server · --pbip <path> to open a PBIP project', 'nexus-rust.exe mcp-serve 启动 MCP 服务器 · --pbip <path> 打开 PBIP 项目');
+  pair('doc.more.li4.t', 'Build from source', '构建');
+  pair('doc.more.li4', 'git clone → cargo tauri build, output in target/release/', 'git clone → cargo tauri build，产物在 target/release/');
+  pair('doc.shot.shortcuts', 'Keyboard shortcuts reference. Press F1 in the app to view.', '快捷键速查表，应用内按 F1 查看。');
+
+  // Release page
+  pair('rel.head.t', 'Release notes', '发布说明');
+  pair('rel.head.d', 'Changes for each release, in Chinese and English.', '每个版本的变更记录，中文与英文对照。');
+  pair('rel.dl.link', 'Download installers & SHA-256 verification', '下载安装包与 SHA-256 校验');
+  pair('rel.gh.link', 'All releases on GitHub', 'GitHub 全部 Release');
+
+  // ---- Rich release notes (bilingual, rendered by release.html) ----
+  const RICH = {
+    "2216": {
+      en: { tag: "v2.2.16", title: "Warm light-theme site refresh and connection filter fix", date: "2026-12-31", lead: "Current main line. This release redesigns the GitHub Pages site in a warm light theme, replaces visible email addresses with a \"Contact the author\" mailto link, and fixes the Power BI connection filter width in the sidebar.", bullets: [
+        "GitHub Pages site fully redesigned in a warm light theme; the README is updated to match.",
+        "Visible email addresses in the app, README and site become a \"Contact the author\" mailto link.",
+        "New annotated screenshots for the HTML editor and cloud workflows; the login page and report + Nexus Insight interface mockups are rendered with demo data.",
+        "Homepage download buttons now point to the official GitHub Releases direct links (full/lite), fixing broken local installer links.",
+        "The Power BI connection filter at the bottom of the sidebar keeps a usable width when no model is connected."
+      ], link: { href: "docs.html#latest", label: "Read the updated documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.2.16", title: "暖色浅色版站点改版与连接筛选框修复", date: "2026-12-31", lead: "当前 main 主线版本。本次将 GitHub Pages 站点全面改版为暖色浅色主题，可见邮箱地址改为「联系作者」mailto 链接，并修复左下角 Power BI 连接筛选框的宽度问题。", bullets: [
+        "GitHub Pages 站点全面改版为暖色浅色主题，README 同步更新。",
+        "应用内、README 与站点的可见邮箱地址改为「联系作者」mailto 链接。",
+        "新增 HTML 编辑器与云端流程的圈选截图；登录页与报表+灵枢 AI 侧栏界面示意图使用演示数据渲染。",
+        "首页下载按钮改指 GitHub Releases 官方直链（full/lite），修复本地安装包坏链。",
+        "左下角 Power BI 连接筛选框在未连接时保持可用宽度，不再过窄。"
+      ], link: { href: "docs.html#latest", label: "查看更新后的文档" }, download: { label: "下载最新安装包" } }
+    },
+    "2215": {
+      en: { tag: "v2.2.15", title: "AI chat streaming and session fixes", date: "2026-12-31", lead: "Current main line. This patch fixes three AI chat issues: garbled Chinese characters in streaming replies, first-turn messages of the default session not being saved, and the conversation list not surfacing recently active sessions.", bullets: [
+        "Streaming decoding now buffers incomplete UTF-8 sequences across chunks, so Chinese text no longer appears garbled mid-stream.",
+        "The default session creates its conversation record before the first turn is written, so opening questions are persisted too.",
+        "Saving a conversation refreshes its updated timestamp, and the session list sorts by that timestamp so active conversations stay on top."
+      ], link: { href: "docs.html#ai", label: "AI chat documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.2.15", title: "AI 对话流式输出与会话修复", date: "2026-12-31", lead: "当前 main 主线版本。本次补丁修复了 AI 对话的三个问题：流式回复中文乱码、默认会话首轮消息未保存、会话列表不把最近活跃会话排在前面。", bullets: [
+        "流式解码按完整 UTF-8 序列处理，跨数据块的多字节字符先缓冲，中文不再乱码。",
+        "默认会话在首轮写入前补建会话记录，开场提问也能保存。",
+        "保存会话时刷新更新时间，会话列表按更新时间倒序，活跃会话排在最前。"
+      ], link: { href: "docs.html#ai", label: "查看 AI 对话文档" }, download: { label: "下载最新安装包" } }
+    },
+    "2214": {
+      en: { tag: "v2.2.14", title: "Sponsorship, sync and backup, and HTML workspace refinements", date: "2026-12-30", lead: "Sponsorship is unified around Afdian, the sync and backup interface is refined, and the HTML editor gains security guidance.", bullets: [
+        "Sponsorship is unified around Afdian (afdian.com/a/pbi-nexus); GitHub Sponsors is removed while WeChat and Alipay QR codes remain.",
+        "The sync and backup page is refined: local backups, optional password encryption, and import/export of configuration, conversations and project copies.",
+        "The HTML editor adds safe-preview guidance and fixes HTML rendering CSS."
+      ], link: { href: "docs.html#sync", label: "Sync & backup documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.2.14", title: "赞助入口、同步备份与 HTML 工作区完善", date: "2026-12-30", lead: "赞助渠道统一为爱发电，同步与备份界面完善，HTML 编辑器补充安全说明。", bullets: [
+        "赞助渠道统一为爱发电（afdian.com/a/pbi-nexus），移除 GitHub Sponsors，保留微信/支付宝二维码。",
+        "同步与备份页面完善：本地备份、可选口令加密、配置/会话/项目副本导入导出。",
+        "HTML 编辑器增加安全预览说明与 HTML 渲染 CSS 修复。"
+      ], link: { href: "docs.html#sync", label: "查看同步与备份文档" }, download: { label: "下载最新安装包" } }
+    },
+    "2213": {
+      en: { tag: "v2.2.13", title: "Sync, cloud reports, PBIP editing, and safer HTML workflows", date: "", lead: "This release expands Nexus beyond local model editing. It improves backup and migration, adds cloud report workflows, and tightens PBIP editing and HTML preview behavior.", bullets: [
+        "The settings area adds keyword search and consistent searchable selectors across settings and modeling workflows.",
+        "Sync and backup tools support local backups, optional password encryption, and import/export of configuration, conversations, and project copies.",
+        "Cloud reports let you sign in to supported Power BI cloud environments, browse workspaces, open reports, and use the Nexus Insight (灵枢) panel beside the report.",
+        "PBIP project editing adds save-time validation and remains behind an experimental gate; HTML editing receives safer preview guidance and rendering fixes."
+      ], link: { href: "docs.html#latest", label: "Read the updated documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.2.13", title: "同步、云端报表、PBIP 编辑与更安全的 HTML 工作流", date: "", lead: "这个版本把 Nexus 从本地模型编辑扩展到备份迁移、云端报表和更完整的项目工作流，同时加强了 PBIP 保存校验与 HTML 预览边界。", bullets: [
+        "设置区新增关键词搜索，并统一设置和建模流程中的可搜索选择器。",
+        "同步与备份支持本地备份、可选口令加密，以及配置、会话和项目副本的导入导出。",
+        "云端报表支持登录 Power BI 云端环境、浏览工作区、打开报表，并在报表旁使用灵枢 AI 面板。",
+        "PBIP 项目编辑增加保存时校验并保留实验开关；HTML 编辑器补充安全预览说明并修复渲染问题。"
+      ], link: { href: "docs.html#latest", label: "查看更新后的文档" }, download: { label: "下载最新安装包" } }
+    },
+    "2212": {
+      en: { tag: "v2.2.12", title: "Chat stability and network reliability", date: "", lead: "This patch focuses on chat persistence, attachment handling, network diagnostics, and more predictable connection behavior for OpenAI-compatible providers.", bullets: [
+        "Chat now saves the effective model and extra parameters with each turn, and attachment-only submissions no longer depend on extra text.",
+        "Reasoning summaries and tool-call arguments are normalized more carefully, reducing malformed provider requests and broken streamed content.",
+        "Network settings are grouped around direct access, system proxy, and custom proxy, with proxy diagnostics and system-proxy testing.",
+        "Installer and release improvements add ten languages with a selector, a separate MCP executable, SHA-256 checksums, and one-click upgrade scripts."
+      ], link: { href: "docs.html#settings", label: "Network and model settings" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.2.12", title: "对话稳定性与网络可靠性", date: "", lead: "本次补丁集中处理会话持久化、附件提交、网络诊断，以及 OpenAI 兼容服务商连接的可预期性。", bullets: [
+        "每轮对话会保存实际使用的模型与附加参数，只有附件时也不再依赖额外文字才能提交。",
+        "推理摘要和工具调用参数的整理更加严格，减少畸形服务商请求和损坏的流式内容。",
+        "网络设置围绕直连、系统代理和自定义代理重新组织，并提供代理诊断和系统代理测试。",
+        "安装与发布流程增加十种语言和语言选择器、独立 MCP 可执行文件、SHA-256 校验和以及一键升级脚本。"
+      ], link: { href: "docs.html#settings", label: "查看网络与模型设置" }, download: { label: "下载最新安装包" } }
+    },
+    "2121": {
+      en: { tag: "v2.1.2.1", title: "DAX editing, live connections, HTML editing, and visual workflows", date: "", lead: "This release connects DAX editing, model tools, live analysis, and visual workflows into one workspace, making measure maintenance and result validation more direct.", bullets: [
+        "The measure properties panel adds a DAX editing workspace, and DAX autocomplete supports table and measure names so you can modify and test measure logic directly in the workbench.",
+        "Live models can run DAX queries to retrieve table data and inspect analysis results in the results area; writing formulas no longer relies on guesswork.",
+        "New features such as the HTML editor, function templates, field parameters, and modeling tools help build a complete workflow from measure maintenance to visual presentation."
+      ], link: { href: "docs.html#editor", label: "DAX editor documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.1.2.1", title: "DAX 编辑、实时连接、HTML 编辑与可视化工作流", date: "", lead: "这次更新把 DAX 编辑、模型工具、实时分析和可视化工作流连成一个工作区，让度量值维护和结果验证更直接。", bullets: [
+        "度量值属性面板新增 DAX 编辑工作区，DAX 自动补全支持表名和度量值名，可直接在工作台中修改并测试度量值逻辑。",
+        "实时模型可以运行 DAX 查询、拉取表数据，并在结果区查看分析结果，写公式不再只能靠猜。",
+        "HTML 编辑器、函数模板、字段参数和建模工具等新功能，帮助形成从度量值维护到可视化呈现的完整链路。"
+      ], link: { href: "docs.html#editor", label: "查看 DAX 编辑器文档" }, download: { label: "下载最新安装包" } }
+    },
+    "2113": {
+      en: { tag: "v2.1.1.3", title: "Provider troubleshooting, proxy checks, and session diagnostics", date: "", lead: "This patch improves troubleshooting when a provider times out or a session cannot reconnect, while also refining the settings and model library experience.", bullets: [
+        "Connection tests distinguish provider, {{PERSON_3hdyiwx1}} and API endpoint failures, with DNS, HTTP status, timeout, and proxy observations preserved in the last-check dialog.",
+        "Network requests can use direct, system-proxy, or custom-proxy modes, and the request error includes proxy configuration to make failed calls easier to diagnose.",
+        "Sessions store the effective provider/model snapshot and extra parameters separately from the editable default profile, with invalid saved states cleared before loading.",
+        "The DAX library adds search, filtering, favorites, usage tracking, and model-aware column highlighting; the homepage language switcher now follows the page language."
+      ], link: { href: "docs.html#settings", label: "Network diagnostics documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.1.1.3", title: "服务商排障、代理检查与会话诊断", date: "", lead: "这次补丁重点改善服务商超时、会话无法重新连接时的排障体验，同时细化设置与模型库功能。", bullets: [
+        "连接测试区分服务商、模型和 API 地址异常，并在最近检查窗口保留 DNS、HTTP 状态、超时和代理观测结果。",
+        "网络请求支持直连、系统代理和自定义代理，错误信息包含代理配置，便于定位失败调用。",
+        "会话单独保存实际生效的服务商/模型快照和额外参数，不随默认配置静默改变，加载前清理无效状态。",
+        "DAX 函数库增加搜索、筛选、收藏、使用记录和模型列高亮；主页语言切换按钮跟随当前页面语言。"
+      ], link: { href: "docs.html#settings", label: "查看网络诊断文档" }, download: { label: "下载最新安装包" } }
+    },
+    "2112": {
+      en: { tag: "v2.1.1.2", title: "Conversation workspace, tool approval, and stable streaming output", date: "", lead: "This release makes long AI conversations easier to inspect and manage, while making tool calls, model parameters, and streaming replies more predictable.", bullets: [
+        "Sessions have readable custom names, rename/save/new-session history actions, draft persistence, and separate default-chat vs temporary-chat settings.",
+        "Thinking and analysis summaries are collapsed by default, and the trace panel exposes requests, tool calls, and approval records for review.",
+        "Tool approval distinguishes read-only access from per-tool write authorization, with expandable input/output and clearer status labels.",
+        "Streaming output keeps Unicode replacement characters instead of dropping them, while provider-specific reasoning and extra parameters are normalized before requests."
+      ], link: { href: "docs.html#ai", label: "AI chat documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.1.1.2", title: "会话工作区、工具审批与稳定流式输出", date: "", lead: "这次更新让长 AI 对话更容易查看和管理，同时让工具调用、模型参数和流式回复更可预测。", bullets: [
+        "会话支持自定义名称、重命名、保存、新建和历史记录，草稿可保留，默认对话与临时对话设置分开处理。",
+        "思考和分析摘要默认折叠，轨迹面板集中展示请求、工具调用和审批记录，方便回顾排查。",
+        "工具审批区分只读权限和按工具授权的写入操作，输入输出可展开，状态文案更清楚。",
+        "流式输出保留 Unicode 替代字符，避免中文截断静默丢失，并在请求前整理不同服务商的推理和额外参数。"
+      ], link: { href: "docs.html#ai", label: "查看 AI 对话文档" }, download: { label: "下载最新安装包" } }
+    },
+    "2110": {
+      en: { tag: "v2.1.1", title: "Global commands, Power BI model workflows, and HTML measures", date: "", lead: "Version 2.1.1 connects AI chat, model editing, reusable functions, HTML measures, and global search into a more complete workbench.", bullets: [
+        "The command palette and global search support slash commands, page jumping, model actions, AI settings, function templates, and local/cloud connection commands.",
+        "The DAX library supports reusable templates, placeholders, function bundles, search, favorites, usage history, and import/export for sharing common logic.",
+        "Power BI model workflows cover measures, tables, relationships, field parameters, date tables, batch generation, and DAX query validation.",
+        "HTML measures add draft saving, preview, incremental AI editing, version history, visual resources, and chart generation, with a separate editor workspace."
+      ], link: { href: "docs.html#model", label: "Model workflow documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.1.1", title: "全局命令、Power BI 模型工作流与 HTML 度量值", date: "", lead: "v2.1.1 将 AI 对话、模型编辑、函数复用、HTML 度量值和全局搜索串成更完整的工作台。", bullets: [
+        "命令面板和全局搜索支持斜杠命令、页面跳转、模型操作、AI 设置、函数模板以及本地/云端连接命令。",
+        "DAX 函数库支持可复用模板、占位符、函数包、搜索、收藏、使用记录和导入导出，便于共享常用逻辑。",
+        "Power BI 模型工作流覆盖度量值、表、关系、字段参数、日期表、批量生成和 DAX 查询验证。",
+        "HTML 度量值增加草稿保存、预览、AI 增量编辑、版本历史、可视化资源和图表生成，并提供独立编辑工作区。"
+      ], link: { href: "docs.html#model", label: "查看模型工作流文档" }, download: { label: "下载最新安装包" } }
+    },
+    "211": {
+      en: { tag: "v2.1.0", title: "Model overview, AI modeling, and product experience upgrades", date: "", lead: "Version 2.1 is a comprehensive update for Power BI model workflows, adding model overview, stronger AI modeling, visual creation, and broader settings.", bullets: [
+        "Model pages support overview cards, metadata search, measure references, relationship exploration, and multiple entry points for model inspection.",
+        "AI conversations add model context, reference parsing, conversation records, title generation, and export, making natural-language modeling easier to review.",
+        "Visual creation, measure generation, DAX queries, and model editing are integrated into a continuous workflow for moving from analysis need to model change.",
+        "Settings cover service providers, models, tokens, temperature, extra parameters, data sync, about, and usage details, with clearer validation and feedback."
+      ], link: { href: "docs.html#editor", label: "Feature documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.1.0", title: "模型总览、AI 建模与产品体验升级", date: "", lead: "v2.1 是面向 Power BI 模型工作流的综合更新，加入模型总览、更强的 AI 建模、可视化创建和更完整的设置能力。", bullets: [
+        "模型页面支持总览卡片、元数据搜索、度量值引用、关系探索和多种模型查看入口。",
+        "AI 对话加入模型上下文、引用解析、对话记录、标题生成和导出，让自然语言建模过程更容易回顾。",
+        "可视化创建、度量值生成、DAX 查询和模型编辑串成连续流程，便于从分析需求推进到模型变更。",
+        "设置覆盖服务商、模型、令牌、温度、额外参数、数据同步、关于和使用说明，校验与反馈更清楚。"
+      ], link: { href: "docs.html#editor", label: "查看功能文档" }, download: { label: "下载最新安装包" } }
+    },
+    "210": {
+      en: { tag: "v2.0.0", title: "Power BI extension and model assistant foundations", date: "", lead: "Version 2.0 establishes the foundation for the Power BI extension and semantic model assistant, covering project integration, model inspection, AI conversations, DAX, and user preferences.", bullets: [
+        "Power BI extension project structure, build configuration, visual settings, style resources, and report integration entry points.",
+        "Model library and search capabilities for browsing, filtering, and locating semantic models and model objects.",
+        "AI conversations, DAX query entry points, model detail views, and settings for connecting analysis questions with model operations.",
+        "Theme switching, responsive layout, and preferences for a more consistent experience across report sizes and usage habits."
+      ], link: { href: "docs.html#start", label: "Product documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.0.0", title: "Power BI 扩展与模型助手基础能力", date: "", lead: "v2.0 建立 Power BI 扩展和语义模型助手的基础能力，覆盖项目集成、模型查看、AI 对话、DAX 和用户偏好。", bullets: [
+        "提供 Power BI 扩展项目结构、构建配置、视觉对象设置、样式资源和报表集成入口。",
+        "模型库与搜索支持浏览、筛选和定位语义模型及模型对象。",
+        "AI 对话、DAX 查询入口、模型详情和设置能力，连接分析提问与模型操作。",
+        "主题切换、响应式布局和偏好设置，适配不同报表尺寸与使用习惯。"
+      ], link: { href: "docs.html#start", label: "查看产品文档" }, download: { label: "下载最新安装包" } }
+    },
+    "200": {
+      en: { tag: "Initial", title: "Initial public workbench", date: "", lead: "The initial Nexus release brings Power BI model viewing, editing, AI-assisted modeling, and reusable DAX assets into a single Windows desktop workspace.", bullets: [
+        "Connect to supported Power BI semantic models and inspect tables, columns, measures, relationships, and model metadata.",
+        "Use DAX editing, queries, function references, templates, modeling tools, and AI conversations to support day-to-day model maintenance.",
+        "Configure OpenAI-compatible providers, connection preferences, data synchronization, and desktop preferences from the settings area."
+      ], link: { href: "docs.html#start", label: "Browse the documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "初始版本", title: "Nexus 工作台首个公开版本", date: "", lead: "Nexus 初始版本将 Power BI 模型查看、编辑、AI 辅助建模和 DAX 资产复用整合到一个 Windows 桌面工作区。", bullets: [
+        "连接支持的 Power BI 语义模型，查看表、列、度量值、关系和模型元数据。",
+        "通过 DAX 编辑、查询、函数参考、模板、建模工具和 AI 对话支持日常模型维护。",
+        "在设置中配置 OpenAI 兼容服务商、连接偏好、数据同步和桌面使用选项。"
+      ], link: { href: "docs.html#start", label: "浏览产品文档" }, download: { label: "下载最新安装包" } }
+    }
   };
 
-  // 注册词条：en 原文、zh 译文。调用 i18nPair('key','English','中文')。
-  function pair(key, en, zh) {
-    DICT.en[key] = en;
-    DICT.zh[key] = zh;
-  }
+  function t(key) { const lang = localStorage.getItem('nexus_pages_lang') || 'zh'; return (DICT[lang] && DICT[lang][key]) || key; }
 
-  // 页面标题（init 用 key 取）
-  pair('_homeTitle', 'Nexus — Power BI semantic model workbench', 'Nexus — Power BI 语义模型工作台');
-  pair('_relTitle', 'Release notes — Nexus', '发布说明 — Nexus');
-  pair('_docTitle', 'Documentation — Nexus', '功能说明文档 — Nexus');
-
-  // ---- 导航 / 通用 ----
-  pair('nav.home', 'Home', '首页');
-  pair('nav.features', 'Features', '功能');
-  pair('nav.workflow', 'Get started', '上手');
-  pair('nav.security', 'Privacy', '安全');
-  pair('nav.release', 'Release notes', '发布说明');
-  pair('nav.docs', 'Documentation', '功能文档');
-  pair('nav.download', 'Download', '下载');
-  pair('btn.get', 'Get it free', '免费获取');
-  pair('lang.switch', 'EN', '中文');
-  pair('lang.title', 'Switch language', '切换语言');
-  pair('footer.made', 'Built with ♥ and Rust', '用 ♥ 和 Rust 构建');
-  pair('footer.rights', 'Nexus · Power BI semantic model workbench', 'Nexus · Power BI 语义模型工作台');
-  pair('support.tag', 'Support', '支持');
-  pair('support.title', 'Support Nexus', '支持 Nexus');
-  pair('support.desc', 'If Nexus helps your Power BI work, you can support its maintenance through Afdian.', '如果 Nexus 对你的 Power BI 工作有帮助，欢迎通过爱发电支持项目维护。');
-  pair('support.afdian.label', 'Afdian: ', '爱发电：');
-  pair('support.afdian.link', 'Sponsor Nexus', '赞助 Nexus');
-
-  // ---- 首页 hero ----
-  pair('hero.title1', 'The all-in-one workbench for', 'Power BI 语义模型的');
-  pair('hero.title2', 'Power BI semantic models', '全能工作台');
-  pair('hero.sub', 'DAX editing, model lineage, PBIP/TMDL offline editing, field parameters, function marketplace, MCP server and AI chat — one desktop app. Your data stays local.', 'DAX 编辑、模型血缘、PBIP/TMDL 离线编辑、字段参数、函数市场、MCP 服务器与 AI 对话 —— 一个桌面应用全装下，数据不出本机。');
-  pair('hero.download', 'Download Windows installer', '下载 Windows 安装包');
-  pair('hero.learn', 'Explore features', '了解全部功能');
-  pair('hero.s1', 'Modules', '功能模块');
-  pair('hero.s2', 'DAX functions', 'DAX 函数参考');
-  pair('hero.s3', 'Runs locally', '本地运行');
-  pair('hero.s4', 'UI languages', '语言界面');
-
-  // ---- 首页 sections ----
-  pair('sec.features.tag', 'Features', 'Features');
-  pair('sec.features.title', 'One app for the whole modeling workflow', '一个应用，覆盖建模全流程');
-  pair('sec.features.sub', 'From connecting a model and browsing its structure to writing DAX and letting AI edit it — every step has the right tool.', '从连接模型、浏览结构、写 DAX，到让 AI 直接改模型 —— 每一步都有顺手的工具。');
-  pair('sec.work.tag', 'Workflow', 'Workflow');
-  pair('sec.work.title', 'Get started in four steps', '四步开始');
-  pair('sec.work.sub', 'First time here? Follow this order.', '第一次使用按这个顺序走一遍即可。');
-
-  // 功能卡
-  pair('f.model.t', 'Model view & lineage', '模型视图与血缘');
-  pair('f.model.d', 'Browse tables, measures, relationships and lineage in one tree. Drag measures between display folders; right-click for quick actions.', '表 / 度量值树、关系血缘图、属性面板一站式浏览。拖拽移动度量值文件夹，右键即可增删改。');
-  pair('f.dax.t', 'DAX editor', 'DAX 编辑器');
-  pair('f.dax.d', 'Autocomplete, syntax highlighting, one-click formatting and find/replace. Drag a measure or column from the model tree to insert a reference.', '函数补全、语法高亮、一键格式化、查找替换。从模型树直接拖度量值或列进编辑器，引用自动生成。');
-  pair('f.query.t', 'Query builder', 'DAX 查询构建器');
-  pair('f.query.d', 'Build queries visually: pick tables, drag columns, set filters, then press Ctrl+Enter to see results before saving.', '可视化拼查询：选表、拖列、设筛选，Ctrl+Enter 直接执行看结果，验证度量值再落盘。');
-  pair('f.lib.t', 'Function marketplace', '函数市场');
-  pair('f.lib.d', 'Install community packages from the online library, or import/export .daxlib locally. Turn your measures into documented, reusable functions.', '在线库一键安装社区函数包，本地库导入导出 .daxlib。把常用度量值封装成带文档的函数，跨模型复用。');
-  pair('f.ai.t', 'AI assistant', 'AI 智能对话');
-  pair('f.ai.d', 'Edit models in natural language with @ references. Every write operation shows a preview and waits for your approval.', '自然语言改模型：@ 引用表、度量值或函数，AI 直接新增 / 修改 / 删除度量值。每次写操作先预览、经你审批才执行。');
-  pair('f.pbip.t', 'PBIP / TMDL offline', 'PBIP / TMDL 离线编辑');
-  pair('f.pbip.d', 'Edit TMDL files in a PBIP project without Power BI running, with built-in sync and backup.', '不连 Power BI 也能改模型：直接编辑 PBIP 目录里的 TMDL 文件，配合同步备份管理项目。');
-  pair('f.params.t', 'Field parameters & dates', '字段参数与日期工具');
-  pair('f.params.d', 'Generate field parameter tables, date tables, time-intelligence variants and holiday tables in one click.', '一键生成字段参数表、日期表、时间智能变体、节假日表 —— 常见建模体力活全部自动化。');
-  pair('f.mcp.t', 'MCP server', 'MCP 服务器');
-  pair('f.mcp.d', 'Built-in Model Context Protocol server lets external AI clients such as Claude query and modify your semantic model.', '内置 Model Context Protocol 服务器，让 Claude 等外部 AI 客户端直接查询与修改你的语义模型。');
-  pair('t.tree', 'Tree view', '结构树');
-  pair('t.lineage', 'Lineage', '血缘图');
-  pair('t.drag', 'Drag & drop', '拖拽整理');
-  pair('t.complete', 'Autocomplete', '智能补全');
-  pair('t.format', 'Formatting', '格式化');
-  pair('t.dragref', 'Drag to reference', '拖拽引用');
-  pair('t.visual', 'Visual', '可视化');
-  pair('t.instant', 'Instant run', '即时执行');
-  pair('t.online', 'Online library', '在线库');
-  pair('t.local', 'Local library', '本地库');
-  pair('t.daxlib', '.daxlib', '.daxlib');
-  pair('t.approve', 'Tool approval', '工具审批');
-  pair('t.at', '@ references', '@ 引用');
-  pair('t.multimodel', 'Multi-model', '多模型');
-  pair('t.pbip', 'PBIP', 'PBIP');
-  pair('t.tmdl', 'TMDL', 'TMDL');
-  pair('t.offline', 'Offline', '离线');
-  pair('t.params', 'Field params', '字段参数');
-  pair('t.date', 'Date table', '日期表');
-  pair('t.time', 'Time intelligence', '时间智能');
-  pair('t.mcp', 'MCP', 'MCP');
-  pair('t.extai', 'External AI', '外部 AI 接入');
-
-  // 四步
-  pair('w1.t', 'Connect a model', '连接模型');
-  pair('w1.d', 'Open a pbix in Power BI Desktop — Nexus connects to the local model automatically. You can also open a PBIP folder for offline editing.', '打开 Power BI Desktop 并载入 pbix，Nexus 自动连上本地模型；也可直接打开 PBIP 目录离线编辑。');
-  pair('w2.t', 'Find objects', '找到对象');
-  pair('w2.d', 'Browse the model tree, search for tables and measures, right-click for actions. The property panel shows DAX, formatting and dependencies.', '在模型视图的树里浏览表和度量值，支持搜索与右键操作；属性面板显示 DAX、格式与依赖。');
-  pair('w3.t', 'Write DAX or ask AI', '写 DAX 或让 AI 写');
-  pair('w3.d', 'Use the DAX editor with autocomplete and formatting, or describe what you need in AI chat and let it edit the model.', 'DAX 编辑器带函数补全与格式化；或在智能对话里描述需求，让 AI 直接改模型。');
-  pair('w4.t', 'Verify and save', '验证并保存');
-  pair('w4.d', 'Run a query to confirm the result before saving. AI writes are previewed and applied only after you approve.', '执行查询确认结果，再保存；AI 的写操作也会先预览、经你确认后才落盘。');
-
-  // 两块高亮
-  pair('hl.editor.tag', 'Editor', 'Editor');
-  pair('hl.editor.t', 'Write DAX like code', '写 DAX 像写代码一样顺');
-  pair('hl.editor.d', 'Press Ctrl+Space for autocomplete across 508 documented functions, Ctrl+Shift+F to format. Drag measures or columns into the editor to insert references.', 'Ctrl+Space 唤出函数补全，508 个函数全部带中文文档与示例；Ctrl+Shift+F 一键格式化对齐。');
-  pair('hl.editor.l1', 'Drag measures / columns from the model tree to insert references', '从模型树拖度量值 / 列进编辑器，引用自动生成');
-  pair('hl.editor.l2', 'Autocomplete with signatures and parameter docs', '函数补全带签名与参数说明');
-  pair('hl.editor.l3', 'Ctrl+F / Ctrl+H find and replace', 'Ctrl+F / Ctrl+H 查找替换');
-  pair('hl.editor.l4', 'Dark mode throughout', '夜间模式全程护眼');
-  pair('hl.ai.tag', 'AI Chat', 'AI Chat');
-  pair('hl.ai.t', 'AI does the work, you decide', '让 AI 动手，你把关');
-  pair('hl.ai.d', 'Describe what you need and use @ to reference objects. Each write shows a preview and only lands after you click Allow.', '对话里说明需求，用 @ 引用对象与函数库。AI 的每个写操作都先弹预览，你点允许才落盘 —— 安全感拉满。');
-  pair('hl.ai.l1', '@ reference tables, measures and library functions', '@ 引用表 / 度量值 / 库函数');
-  pair('hl.ai.l2', 'Tool calls require approval; remember your choice', '工具调用需审批，可记住选择');
-  pair('hl.ai.l3', 'Automatic context compaction near the limit', '上下文接近上限自动压缩');
-  pair('hl.ai.l4', 'Works with multiple OpenAI-compatible providers', '支持 OpenAI 兼容多家模型');
-  pair('mock.you', 'You:', '你：');
-  pair('mock.req', 'split @Total Sales into measures by region', '帮我把 @Total Sales 按区域拆成度量值');
-  pair('mock.nx', 'Nexus: creating 4 measures:', 'Nexus：将创建 4 个度量值：');
-  pair('mock.allow', '[ Preview DAX ]  [ ✓ Allow ]  [ ✗ Deny ]', '[ 预览 DAX ]  [ ✓ 允许 ]  [ ✗ 拒绝 ]');
-
-  // 隐私
-  pair('sec.priv.tag', 'Privacy', 'Privacy');
-  pair('sec.priv.t', 'Local-first: your data stays on your machine', '本地优先，数据不出你的电脑');
-  pair('sec.priv.d', 'Model data, config and chat history are stored locally. The network is used only when you send an AI message, browse the marketplace or check for updates.', '模型数据、配置、对话历史全部存本地；AI 只在你主动发消息时才联网。');
-  pair('pr1.t', 'Local storage', '本地存储');
-  pair('pr1.d', 'Connections, sessions and libraries live in your user profile — nothing is uploaded.', '连接信息、会话与函数库都在本机用户目录，不上传任何服务器。');
-  pair('pr2.t', 'Tool approval', '工具审批');
-  pair('pr2.d', 'Every AI write operation prompts for confirmation, with per-tool permissions.', 'AI 的写操作逐一弹窗确认，权限粒度到单个工具。');
-  pair('pr3.t', 'Network only when needed', '仅在需要时联网');
-  pair('pr3.d', 'Only AI chat, marketplace browsing and update checks touch the network.', '只有 AI 对话、函数市场浏览和更新检查访问网络。');
-  pair('pr4.t', 'Self-contained runtime', '自包含运行时');
-  pair('pr4.d', 'Native Rust + Tauri 2 app — install and run, no Python environment required.', 'Rust + Tauri 2 原生应用，安装即用，无需 Python 环境。');
-
-  // 下载
-  pair('dl.tag', 'Download', 'Download');
-  pair('dl.t', 'Get started for free', '免费开始使用');
-  pair('dl.d', 'PolyForm Noncommercial — free for personal, educational and other non-commercial use.', 'PolyForm Noncommercial 许可 —— 个人、教育与非商业用途免费。');
-  pair('dl.btn', 'Windows installer', 'Windows 安装包');
-  pair('dl.btn.full', 'Full version (includes .NET 8)', '完整版（内置 .NET 8）');
-  pair('dl.btn.lite', 'Lite version (~13 MB)', '轻量版（约 13 MB）');
-  pair('dl.repo', 'GitHub repository', 'GitHub 仓库');
-  pair('dl.note', 'Registers as a Power BI Desktop external tool on install · Windows 10/11 x64', '安装后自动注册为 Power BI Desktop 外部工具 · 支持 Windows 10/11 x64');
-  pair('dl.variant.note', 'The full version works offline. The lite version is smaller and fetches the .NET 8 runtime during installation.', '完整版离线可用；轻量版体积小，安装时联网自动获取 .NET 8 运行时。');
-  pair('dl.smartscreen', 'The installer is not code-signed, so Windows SmartScreen may display a warning. Choose "More info" → "Run anyway" to continue.', '安装包未做代码签名，Windows SmartScreen 可能弹出警告，请选择「更多信息」→「仍要运行」继续安装。');
-
-  pair('nav.latest', 'What’s new', '最新功能');
-  pair('hero.badge', 'Rust + Tauri 2 · Local-first · v2.2.14', 'Rust + Tauri 2 · 本地优先 · v2.2.14');
-  pair('sec.latest.tag', 'What’s new', '最新功能');
-  pair('sec.latest.title', 'More control for daily Power BI work', '让日常 Power BI 工作更顺手');
-  pair('sec.latest.sub', 'The v2.2.14 main line adds focused tools for setup, recovery, cloud reports and safer editing.', 'v2.2.14 当前主线补齐设置、恢复、云端报表与更安全编辑所需的实用工具。');
-  pair('f.settings.t', 'Settings search & unified UI', '设置搜索与统一 UI');
-  pair('f.settings.d', 'Find settings by keyword and use consistent searchable dropdowns throughout the app.', '按关键词查找设置，应用内下拉选择器统一并支持搜索。');
-  pair('f.sync.t', 'Sync and backup', '同步与备份');
-  pair('f.sync.d', 'Create optional encrypted backups and sync configuration, conversations and project copies through supported channels.', '创建可选口令加密的备份，并通过支持的通道同步配置、会话与项目副本。');
-  pair('f.cloud.t', 'Cloud reports', '云端报表');
-  pair('f.cloud.d', 'Sign in to supported Power BI cloud environments, browse workspaces and reports, and open a report in the work area.', '登录支持的 Power BI 云端环境，浏览工作区与报表，并在工作区打开报表。');
-  pair('f.insight.t', 'Nexus Insight / 灵枢', 'Nexus Insight / 灵枢');
-  pair('f.insight.d', 'Ask questions about the current report in the side panel. Availability depends on the configured cloud and model connection.', '在报表旁的侧栏询问当前报表。实际可用性取决于已配置的云端环境与模型连接。');
-  pair('f.pbipgate.t', 'PBIP experimental gate', 'PBIP 实验开关');
-  pair('f.pbipgate.d', 'PBIP project operations require an explicit setting and remain off by default. Back up your project before enabling it.', 'PBIP 项目操作需要显式开启设置，默认关闭；开启前请先备份项目。');
-  pair('f.htmleditor.t', 'HTML editor preview safety', 'HTML 编辑器预览安全');
-  pair('f.htmleditor.d', 'Edit and preview HTML measures in the workspace, but treat previewed HTML as untrusted and avoid secrets or unsafe external resources.', '可在工作区编辑并预览 HTML 度量值，但要把预览内容当作不可信内容，避免放入密钥或不安全外链。');
-  pair('t.search', 'Searchable', '可搜索');
-  pair('t.backup', 'Recovery', '可恢复');
-  pair('t.cloud', 'Power BI cloud', 'Power BI 云端');
-  pair('t.ai', 'AI side panel', 'AI 侧栏');
-  pair('t.experiment', 'Off by default', '默认关闭');
-  pair('t.warning', 'Untrusted HTML', '不可信 HTML');
-  // 发布说明
-  pair('rel.head.t', 'Release notes', '发布说明');
-  pair('rel.current', 'current main', '当前 main');
-  pair('rel.v2213.t', 'Unified sponsorship, sync/backup improvements and HTML editor safety', '赞助入口统一、同步备份改进与 HTML 编辑器安全提示');
-  pair('rel.v2212.t', 'Settings search, sync/backup, cloud reports and safer experimental editing', '设置搜索、同步备份、云端报表与更安全的实验性编辑');
-  pair('rel.v2212.1', '<b>Settings</b>: keyword search and consistent searchable dropdowns make larger settings pages easier to navigate.', '<b>设置</b>：关键词搜索与统一的可搜索下拉选择器，让设置项更多时也能快速定位。');
-  pair('rel.v2212.2', '<b>Sync and backup</b>: keep encrypted local backups and synchronize supported configuration, conversation and project copies.', '<b>同步与备份</b>：保留可选加密的本地备份，并同步支持的配置、会话与项目副本。');
-  pair('rel.v2212.3', '<b>Cloud reports</b>: browse supported workspaces and reports, then open the Nexus Insight side panel beside the report.', '<b>云端报表</b>：浏览支持的工作区与报表，并在报表旁打开灵枢侧栏。');
-  pair('rel.v2212.4', '<b>PBIP safety gate</b>: project operations stay disabled until the experimental setting is explicitly enabled.', '<b>PBIP 安全开关</b>：在设置中显式开启实验功能前，项目操作保持禁用。');
-  pair('rel.v2212.5', '<b>HTML editor</b>: source editing and live preview are available, with a reminder to treat previewed HTML as untrusted.', '<b>HTML 编辑器</b>：支持源码编辑与实时预览，并明确提醒将预览 HTML 视为不可信内容。');
-  pair('rel.v2212.6', '<b>No fabricated screenshots</b>: the docs use text cards where current cloud or HTML-editor captures are not available.', '<b>文档说明</b>：云端与 HTML 编辑器暂无真实截图的位置使用文字卡片，不生成伪造图片。');
-
-  // 功能文档
-  pair('doc.latest.t', 'Latest features in v2.2.14', 'v2.2.14 最新功能');
-  pair('doc.latest.d', 'These capabilities are documented as text cards because the repository does not currently contain screenshots for the cloud report and HTML editor flows.', '云端报表与 HTML 编辑器流程当前没有对应真实截图，因此这里使用文字卡片说明，不生成占位图片。');
-  pair('doc.latest.settings.t', 'Settings search and unified selectors', '设置搜索与统一选择器');
-  pair('doc.latest.settings.d', 'Use the settings search box to filter sections by keyword. The app also uses a consistent searchable dropdown for longer lists.', '用设置页搜索框按关键词筛选分区；较长的选项列表使用统一的可搜索下拉选择器。');
-  pair('doc.latest.sync.t', 'Sync and backup', '同步与备份');
-  pair('doc.latest.sync.d', 'Backups can protect configuration, conversations and project copies. Supported remote channels include a folder, WebDAV and a private GitHub repository; review the target and credentials before enabling automatic sync.', '备份可保护配置、会话与项目副本。支持文件夹、WebDAV 与 GitHub 私有仓库通道；开启自动同步前请确认目标位置和凭据。');
-  pair('doc.latest.cloud.t', 'Cloud reports and Nexus Insight', '云端报表与灵枢');
-  pair('doc.latest.cloud.d', 'The cloud page supports supported Power BI cloud environments, workspace/report browsing and a report view with the Nexus Insight (灵枢) side panel. Login, tenant and model availability affect what can be opened.', '云端页面支持相应 Power BI 云端环境、工作区/报表浏览，以及带 Nexus Insight（灵枢）侧栏的报表视图。登录、租户和模型可用性会影响实际可打开内容。');
-  pair('doc.latest.pbip.t', 'PBIP experimental switch', 'PBIP 实验开关');
-  pair('doc.latest.pbip.d', 'PBIP project operations are guarded by the `pbip_experimental` setting and are off by default. Enable only when you understand the risk and have a recent backup.', 'PBIP 项目操作受 `pbip_experimental` 设置保护，默认关闭。只有在理解风险且已有最新备份时才建议开启。');
-  pair('doc.latest.html.t', 'HTML editor preview', 'HTML 编辑器预览');
-  pair('doc.latest.html.d', 'The editor exposes source and live-preview areas for HTML measures. Preview HTML is untrusted content: do not paste API keys, tokens or sensitive data, and avoid unsafe external scripts/resources.', '编辑器为 HTML 度量值提供源码区与实时预览区。预览 HTML 属于不可信内容：不要粘贴 API Key、Token 或敏感数据，也不要加载不安全的外部脚本/资源。');
-
-  // 发布说明
-  pair('rel.head.t', 'Release notes', '发布说明');
-  pair('rel.head.d', 'What changed in each version — new features, fixes and improvements.', '每个版本改了什么 —— 新功能、修复与改进。');
-  pair('rel.latest', 'LATEST', '最新');
-  pair('rel.v2113.t', 'Fixed lite installer wrongly treating 32-bit .NET 8 as ready', '修复轻量版误判 .NET 8 已安装导致模型写入不可用');
-  pair('rel.v2112.t', 'Fixed unresponsive buttons, added full and lite installers', '修复按钮点击无响应，新增完整版/轻量版双安装包');
-  pair('rel.v2110.t', 'Fixed v2.1.9 startup crash and external tool icon white background', '修复 v2.1.9 启动崩溃与外部工具图标白底');
-  pair('rel.v2110.1', '<b>Startup crash fixed</b>: v2.1.9 could fail to launch because the window icon was an ICO file while the build only supported PNG images. The window now uses the PNG icon.', '<b>启动崩溃修复</b>：v2.1.9 窗口图标使用 ICO，而构建未启用 ICO 解码，导致部分机器双击后无法启动。现已改用 PNG 图标。');
-  pair('rel.v2110.2', '<b>External tool icon</b> is transparent again, so it no longer shows a white square in Power BI dark mode.', '<b>外部工具图标</b>改回透明底，Power BI 夜间模式下不再出现白色方块。');
-  pair('rel.v211.t', 'Smoother drag & drop, reliable confirmations, smarter Agnes probe', '拖拽更顺、确认可靠、Agnes 探针更聪明');
-  pair('rel.v211.1', '<b>Model tree drag & drop</b> now works — a Tauri native-drag conflict is resolved. Drag measures into folders or into the DAX editor and query builder.', '<b>模型树拖拽</b>修复：解决 Tauri 原生拖放冲突，现在可以把度量值拖进文件夹、DAX 编辑器与查询构建器。');
-  pair('rel.v211.2', '<b>Move measures to folder</b> falls back to TOM/CLR when local XMLA is unavailable, preserving DAX expressions and formatting.', '<b>度量值移文件夹</b>在本地 XMLA 不可用时自动降级 TOM/CLR，不改动原有表达式与格式。');
-  pair('rel.v211.3', '<b>Confirmation dialogs</b> fixed: cancel really cancels. The Tauri dialog plugin had turned <code>confirm()</code> async, making every guard pass.', '<b>二次确认</b>修复：取消真的取消了。Tauri dialog 插件曾把 <code>confirm()</code> 变成异步，导致所有守卫失效。');
-  pair('rel.v211.4', '<b>Permissions panel</b> opens from the chat page — all overlays were un-nested from the hidden settings page.', '<b>权限面板</b>可从对话页弹出 —— 所有浮层已移出隐藏的设置页。');
-  pair('rel.v211.5', '<b>Agnes connection test</b> no longer pins a model name: it checks <code>/v1/models</code> so model iteration cannot break it.', '<b>Agnes 测试连接</b>不再绑定具体模型：改查 <code>/v1/models</code>，模型迭代也不会误报失败。');
-  pair('rel.v211.6', '<b>DAX Function Reference</b> in English mode now shows English examples, English groups and 508 English descriptions.', '<b>DAX 函数速查</b>英文模式下示例、分类与 508 条描述全部英文。');
-  pair('rel.v211.7', '<b>External tool icon</b> now matches the desktop icon (PNG from <code>icons/128x128.png</code>).', '<b>外部工具图标</b>与桌面图标一致（使用 <code>icons/128x128.png</code> 的 PNG）。');
-  pair('rel.v210.t', 'English UI, local library and package info stability', '英文界面、本地库与包信息稳定性');
-  pair('rel.v210.1', '<b>Bilingual UI</b> rebuilt on a direction-guarded dictionary so English mode never translates English back to Chinese.', '<b>双语界面</b>重构为带方向守卫的词典，英文模式不会把英文再译回中文。');
-  pair('rel.v210.2', '<b>Local library</b> parses internal functions and manifest metadata correctly; the Package info button no longer freezes.', '<b>本地库</b>正确解析内部函数与 manifest 元数据；「包信息」按钮不再卡死。');
-  pair('rel.v210.3', '<b>Function marketplace</b> shows online package descriptions.', '<b>函数市场</b>正确展示在线包描述。');
-  pair('rel.v210.4', '<b>Field parameters</b> page no longer throws <code>api is not defined</code>.', '<b>字段参数</b>页不再报 <code>api is not defined</code>。');
-  pair('rel.v200.t', 'Pure Rust / Tauri 2 rewrite', '纯 Rust / Tauri 2 重写');
-  pair('rel.v200.1', 'Migrated the full Python GUI to a native Rust + Tauri 2 desktop app; no Python runtime required.', '将完整 Python GUI 迁移为原生 Rust + Tauri 2 桌面应用，不再依赖 Python 运行时。');
-  pair('rel.v200.2', 'Standalone NSIS installer installs the app and registers Nexus as a Power BI external tool.', '独立 NSIS 安装包一键安装应用并注册为 Power BI 外部工具。');
-  pair('rel.v200.3', 'Local-first storage, sync/backup, MCP server and AI chat with tool approval.', '本地优先存储、同步备份、MCP 服务器与带工具审批的 AI 对话。');
-
-  // 功能文档
-  pair('doc.head.t', 'Documentation', '功能说明文档');
-  pair('doc.head.d', 'A practical guide to every module in Nexus.', 'Nexus 各模块的实用说明。');
-  pair('doc.toc', 'Contents', '目录');
-  pair('doc.get.t', 'Getting started & connecting', '入门与连接');
-  pair('doc.get.d', 'Install the Windows installer; Nexus registers itself as a Power BI Desktop external tool. Open a pbix in Desktop and Nexus connects to the local model automatically. Use the self-check in Settings if a connection fails — it shows a copyable diagnostic dialog.', '运行 Windows 安装包后，Nexus 会注册为 Power BI Desktop 外部工具。在 Desktop 打开 pbix 即自动连接本地模型。连接失败时用设置里的自检，它会给出可复制的诊断详情。');
-  pair('doc.model.t', 'Model view', '模型视图');
-  pair('doc.model.d', 'The tree shows tables and measures with search and context menus. The property panel shows DAX, display folder, format string and dependencies. Drag measures onto a folder header to move them; drag measures or columns into the DAX editor or query builder to insert references.', '树形结构展示表与度量值，支持搜索和右键菜单；属性面板显示 DAX、显示文件夹、格式字符串与依赖。把度量值拖到文件夹标题可移动；拖到 DAX 编辑器或查询构建器可插入引用。');
-  pair('doc.dax.t', 'DAX editor & query builder', 'DAX 编辑器与查询构建器');
-  pair('doc.dax.d', 'The editor supports autocomplete, syntax highlighting, formatting and find/replace. The query builder lets you compose DAX visually and run it with Ctrl+Enter to verify results before saving.', '编辑器支持补全、高亮、格式化与查找替换。查询构建器可可视化拼 DAX，用 Ctrl+Enter 执行验证后再保存。');
-  pair('doc.ref.t', 'DAX function reference', 'DAX 函数速查');
-  pair('doc.ref.d', '508 functions with descriptions and examples, filterable by category or name. Examples and descriptions follow the UI language — switch to English and everything renders in English. Copy an example straight into the editor.', '508 个函数带描述与示例，可按分类或名称筛选。示例与描述跟随界面语言 —— 切到英文后全部显示为英文。示例可一键复制到编辑器。');
-  pair('doc.lib.t', 'Function marketplace', '函数市场');
-  pair('doc.lib.d', 'Browse the online library to install community packages, or switch to the local library to manage your own. Import/export .daxlib files, edit package metadata, and wrap a model measure into a documented reusable function.', '在线库可浏览并安装社区包；本地库管理自己的函数。支持导入导出 .daxlib、编辑包元数据，以及把模型度量值封装为带文档的可复用函数。');
-  pair('doc.shot.model', 'Model view: structure tree, property panel and modeling shortcuts', '模型视图：结构树、属性面板与建模入口');
-  pair('doc.shot.ref', 'DAX function reference: categories, descriptions and copyable examples', 'DAX 函数速查：分类、说明与可复制示例');
-  pair('doc.shot.lib', 'Function marketplace: online packages, metadata and batch install', '函数市场：在线包、元数据与批量安装');
-  pair('doc.ai.t', 'AI assistant', 'AI 智能对话');
-  pair('doc.ai.d', 'Describe changes in natural language. Type @ to reference tables, measures or library functions; / opens the command palette. Every write operation shows a preview and waits for approval — you can remember a tool choice. Context usage is shown in the header and compacts automatically near the limit.', '用自然语言描述修改需求。输入 @ 引用表、度量值或库函数；输入 / 打开命令面板。每次写操作都会预览并等待审批，可记住工具选择。顶部显示上下文占用，接近上限会自动压缩。');
-  pair('doc.pbip.t', 'PBIP / TMDL offline editing', 'PBIP / TMDL 离线编辑');
-  pair('doc.pbip.d', 'Point Nexus at a PBIP project folder to edit TMDL files without Power BI Desktop running. Sync and backup keep a copy of configuration, conversations and projects across machines.', '指定 PBIP 项目目录即可在不启动 Desktop 的情况下编辑 TMDL。同步备份可在多设备间保留配置、会话与项目副本。');
-  pair('doc.tools.t', 'Modeling tools', '建模工具集');
-  pair('doc.tools.d', 'Generate field parameter tables, date tables, time-intelligence measure variants and holiday tables from the model view. Batch formatting, rename rules and relationship lineage are also available.', '在模型视图一键生成字段参数表、日期表、时间智能度量值变体与节假日表。另提供批量格式化、重命名规则与关系血缘。');
-  pair('doc.mcp.t', 'MCP server', 'MCP 服务器');
-  pair('doc.mcp.d', 'Nexus exposes a Model Context Protocol server so external AI clients (e.g. Claude) can inspect and modify the connected semantic model through a defined tool set.', 'Nexus 内置 Model Context Protocol 服务器，外部 AI 客户端（如 Claude）可通过标准工具集查看和修改已连接的语义模型。');
-  pair('doc.settings.t', 'Settings & privacy', '设置与隐私');
-  pair('doc.settings.d', 'Settings cover appearance (auto/light/dark), network timeouts, model providers and keys, conversation context thresholds and self-check. Model data, config and conversations are stored locally; the network is only used for AI chat, marketplace and update checks. Licensed under PolyForm Noncommercial — free for non-commercial use.', '设置页包含外观（自动/白天/夜间）、网络超时、模型与密钥、对话上下文阈值和自检。模型数据、配置与会话全部本地存储；仅 AI 对话、函数市场与更新检查联网。采用 PolyForm Noncommercial 许可 —— 非商业用途免费。');
-  pair('doc.keys.t', 'Keyboard shortcuts', '快捷键');
-  pair('doc.keys.d', 'A quick reference of the most used shortcuts:', '常用快捷键速查：');
-  pair('doc.short1', 'New measure (model view)', '新增度量值（模型视图）');
-  pair('doc.short2', 'Save editing measure', '保存正在编辑的度量值');
-  pair('doc.short3', 'DAX autocomplete', '触发 DAX 函数补全');
-  pair('doc.short4', 'Format DAX', '格式化 DAX');
-  pair('doc.short5', 'Run query', '执行查询');
-  pair('doc.short6', 'Send chat message', '发送消息');
-  pair('doc.short7', '@ reference / command palette', '@ 引用 / 命令面板');
-
-
-  pair('doc.shot.get.zh', 'Getting started: connection status on the port row', '入门：端口下拉框上的连接状态提示');
-  pair('doc.shot.get.en', 'Getting started: connection status on the port row (English UI)', '入门：端口下拉框上的连接状态提示（英文界面）');
-  pair('doc.shot.dax.zh', 'DAX autocomplete: function signatures and parameter hints', 'DAX 补全：函数签名与参数提示');
-  pair('doc.shot.dax.en', 'DAX autocomplete: function signatures and parameter hints (English UI)', 'DAX 补全：函数签名与参数提示（英文界面）');
-  pair('doc.shot.overview', 'Screenshots follow the selected interface language. Use the language switch in the top-right corner.', '点击右上角语言按钮切换界面语言后，下方截图与说明会同步切换。');
-    pair('doc.shot.getting_started', 'Getting started: connection status shown in the expanded sidebar', '入门：展开侧栏后的 Power BI 连接状态');
-    pair('doc.shot.model_view', 'Model view: structure tree, property panel and modeling shortcuts', '模型视图：结构树、属性面板与建模入口');
-    pair('doc.shot.dax_autocomplete', 'DAX editor: typed expression and function autocomplete dropdown', 'DAX 编辑器：已输入表达式与函数补全下拉');
-    pair('doc.shot.dax_query', 'Query builder: filters, generated DAX and live results', '查询构建器：筛选、生成 DAX 与实时结果');
-    pair('doc.shot.dax_reference', 'DAX function reference: categories, descriptions and copyable examples', 'DAX 函数速查：分类、说明与可复制示例');
-    pair('doc.shot.function_market', 'Function marketplace: online packages, metadata and batch install', '函数市场：在线包、元数据与批量安装');
-    pair('doc.shot.ai_chat', 'AI assistant: request, preview and tool approval', 'AI 智能对话：需求、预览与工具审批');
-    pair('doc.shot.html_report', 'HTML report: saved locally with a clickable link in chat history', 'HTML 报告：本地保存与聊天链接');
-    pair('doc.shot.modeling_tools', 'Modeling utilities: batch generation results', '建模工具：批量生成结果');
-    pair('doc.shot.mcp', 'MCP server: client configuration and ready status', 'MCP 服务器：客户端配置与就绪状态');
-    pair('doc.shot.settings', 'Settings: appearance, language, updates and self-check', '设置页：外观、语言、更新与自检');
-    pair('doc.shot.shortcuts', 'Keyboard shortcuts for editing and chat', '编辑与对话的快捷键');
-  pair('doc.shot.model', 'Model view: structure tree, property panel and modeling shortcuts', '模型视图：结构树、属性面板与建模入口');
-  pair('doc.shot.dax', 'DAX autocomplete: function signatures and parameter hints', 'DAX 补全：函数签名与参数提示');
-  pair('doc.shot.query', 'Query builder: visual filters, generated DAX and live results', '查询构建器：可视化筛选、生成的 DAX 与实时结果');
-  pair('doc.shot.ref', 'DAX function reference: categories, descriptions and copyable examples', 'DAX 函数速查：分类、说明与可复制示例');
-  pair('doc.shot.lib', 'Function marketplace: online packages, metadata and batch install', '函数市场：在线包、元数据与批量安装');
-  pair('doc.shot.ai', 'AI assistant: natural-language request, preview and tool approval', 'AI 智能对话：自然语言需求、预览与工具审批');
-  pair('doc.shot.report', 'HTML report: saved locally with a clickable link in chat history', 'HTML 报告：保存到本地，聊天记录中保留可点击链接');
-  pair('doc.shot.pbip', 'PBIP / TMDL: offline project and measure editing', 'PBIP / TMDL：离线项目与度量值编辑');
-  pair('doc.shot.tools', 'Modeling utilities: batch results for field parameters, date tables and time intelligence', '建模工具：字段参数、日期表与时间智能的批量结果');
-  pair('doc.shot.mcp', 'MCP server: client configuration and ready status', 'MCP 服务器：客户端配置与就绪状态');
-  pair('doc.shot.settings', 'Settings: appearance, language, updates, privacy and self-check', '设置页：外观、语言、更新、隐私与自检');
-  pair('doc.shot.keys', 'Keyboard shortcuts for editing and chat', '编辑与对话的快捷键');
-  pair('doc.report.t', 'HTML reports', 'HTML 报告');
-  pair('doc.report.d', 'AI chat can generate HTML reports and save them locally. Chat history keeps a clickable link that opens the report in the system browser without reloading the app.', '智能对话可以生成 HTML 报告并保存到本地文件夹。聊天记录里保留可点击链接，点击后用系统默认浏览器打开，不会重载应用窗口。');
-  /** 首次访问按浏览器语言/时区猜测语言；之后永远尊重用户的手动选择。 */
-  function detectLang() {
-    try {
-      var langs = navigator.languages && navigator.languages.length
-        ? navigator.languages
-        : [navigator.language || ''];
-      for (var i = 0; i < langs.length; i++) {
-        var tag = String(langs[i] || '').toLowerCase();
-        if (tag.indexOf('zh') === 0) return 'zh';
-        // 第一个有效语言就定调，避免 en-US 之后误判
-        if (tag) return 'en';
-      }
-    } catch (e) { /* 忽略 */ }
-    try {
-      // 浏览器语言缺失时，用中文区时区兜底（只认明确的中文时区，其余一律英文）。
-      var tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
-      if (/^Asia\/(Shanghai|Chongqing|Harbin|Urumqi|Taipei|Hong_Kong|Macau|Singapore)$/.test(tz)) return 'zh';
-    } catch (e2) { /* 忽略 */ }
-    return 'en';
-  }
-
-  function currentLang() {
-    var saved = null;
-    try { saved = localStorage.getItem(KEY); } catch (e) { /* 忽略 */ }
-    if (saved === 'en' || saved === 'zh') return saved;
-    // 首次访问：按浏览器语言自动判断，并记为用户的当前选择。
-    var guessed = detectLang();
-    try { localStorage.setItem(KEY, guessed); } catch (e2) { /* 忽略 */ }
-    return guessed;
+  function syncShots(lang) {
+    document.querySelectorAll('[data-shot] img[data-zh-src]').forEach(function (img) {
+      const src = lang === 'en' ? img.dataset.enSrc : img.dataset.zhSrc;
+      const alt = lang === 'en' ? img.dataset.enAlt : img.dataset.zhAlt;
+      if (src) img.src = src;
+      if (alt) img.alt = alt;
+    });
+    document.querySelectorAll('[data-zh-label]').forEach(function (el) {
+      const label = lang === 'en' ? el.dataset.enLabel : el.dataset.zhLabel;
+      if (label) el.textContent = label;
+    });
   }
 
   function apply(lang) {
-    var dict = DICT[lang] || DICT.zh;
+    localStorage.setItem('nexus_pages_lang', lang);
     document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
-    document.title = dict['_title'] || document.title;
-    var nodes = document.querySelectorAll('[data-i18n]');
-    for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i];
-      var v = dict[el.getAttribute('data-i18n')];
+    document.querySelectorAll('[data-i18n]').forEach(el => {
+      const v = DICT[lang][el.dataset.i18n];
       if (v !== undefined) el.textContent = v;
-    }
-    var phs = document.querySelectorAll('[data-i18n-ph]');
-    for (var j = 0; j < phs.length; j++) {
-      var v2 = dict[phs[j].getAttribute('data-i18n-ph')];
-      if (v2 !== undefined) phs[j].setAttribute('placeholder', v2);
-    }
-    var btn = document.querySelector('.lang-btn');
-    if (btn) {
-      btn.textContent = lang === 'zh' ? 'EN' : '中文';
-      btn.setAttribute('aria-label', dict['lang.title']);
-    }
-    try { localStorage.setItem(KEY, lang); } catch (e) {}
+    });
+    syncShots(lang);
+    const btn = document.getElementById('lang-btn');
+    if (btn) btn.textContent = lang === 'en' ? '中文' : 'EN';
+    document.dispatchEvent(new CustomEvent('nexus-langchange', { detail: { lang: lang } }));
   }
 
-  window.NexusPagesI18n = {
-    init: function (titleKey) {
-      DICT.en['_title'] = DICT.en[titleKey] || document.title;
-      DICT.zh['_title'] = DICT.zh[titleKey] || document.title;
-      apply(currentLang());
-      var btn = document.querySelector('.lang-btn');
-      if (btn) {
-        btn.addEventListener('click', function () {
-          apply(currentLang() === 'zh' ? 'en' : 'zh');
-        });
-      }
-    },
-    t: function (key) { return (DICT[currentLang()] || {})[key] || key; }
-  };
+  function init(titleKey) {
+    const lang = localStorage.getItem('nexus_pages_lang') || 'zh';
+    apply(lang);
+    if (titleKey) document.title = t(titleKey);
+    const btn = document.getElementById('lang-btn');
+    if (btn) btn.addEventListener('click', () => {
+      const next = (localStorage.getItem('nexus_pages_lang') || 'zh') === 'en' ? 'zh' : 'en';
+      apply(next);
+      if (titleKey) document.title = t(titleKey);
+    });
+  }
+
+  window.NexusPagesI18n = { t, apply, init, syncShots, RICH, currentLang: () => localStorage.getItem('nexus_pages_lang') || 'zh' };
+
+  // Pages boot from an external script so the CSP meta (script-src 'self') stays intact.
+  function autoInit() {
+    const page = document.body && document.body.dataset.page;
+    const titles = { index: 'meta.index.title', docs: 'meta.docs.title', release: 'meta.release.title' };
+    if (page && titles[page]) init(titles[page]);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', autoInit);
+  else autoInit();
 })();

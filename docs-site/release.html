@@ -3,230 +3,45 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Release notes — Nexus</title>
-<meta name="description" content="Nexus release notes: what changed in each version.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:;">
+<title>发布说明 — Nexus</title>
+<meta name="description" content="Nexus 版本发布说明与更新历史：AI 对话、DAX 编辑、PBIP/TMDL、同步备份、云端报表、HTML 编辑器与 MCP 服务器。">
 <link rel="icon" type="image/png" href="icon.png">
 <link rel="stylesheet" href="site.css">
 </head>
-<body>
+<body data-page="release">
 
-<nav>
-  <div class="wrap nav-in">
-    <a class="logo" href="index.html"><img class="mark-img" src="icon.png" alt="Nexus icon">Nexus</a>
-    <div class="links">
-      <a href="index.html" data-i18n="nav.home">首页</a>
-      <a href="release.html" class="active" data-i18n="nav.release">发布说明</a>
-      <a href="docs.html" data-i18n="nav.docs">功能文档</a>
-      <a href="index.html#latest" data-i18n="nav.latest">最新功能</a>
-      <a href="index.html#download" data-i18n="nav.download">下载</a>
-    </div>
-    <button class="lang-btn" type="button" aria-label="Switch language">EN</button>
+<nav class="nav"><div class="container nav-inner">
+  <a class="brand" href="index.html"><img src="icon.png" alt="Nexus">Nexus<span>Power BI</span></a>
+  <div class="nav-links">
+    <a href="index.html" data-i18n="nav.home">首页</a>
+    <a href="docs.html" data-i18n="nav.docs">文档</a>
+    <a href="release.html" class="active" data-i18n="nav.release">发布说明</a>
+    <a href="index.html#latest" data-i18n="nav.news">新功能</a>
+    <a href="index.html#download" data-i18n="nav.download">下载</a>
   </div>
-</nav>
+  <button class="lang-btn" id="lang-btn">EN</button>
+</div></nav>
 
-<div class="page-head">
-  <div class="wrap">
-    <span class="sec-tag">CHANGELOG</span>
-    <h1 data-i18n="rel.head.t">发布说明</h1>
-    <p data-i18n="rel.head.d">每个版本改了什么 —— 新功能、修复与改进。</p>
+<header class="hero"><div class="container">
+  <div class="badge"><span data-i18n="hero.badge">Latest: v2.2.16</span></div>
+  <h1 data-i18n="rel.head.t" style="margin-top:20px">发布说明</h1>
+  <p class="hero-sub" data-i18n="rel.head.d">每个版本的变更记录，中文与英文对照。</p>
+  <p class="hero-sub" style="font-size:14px;margin-top:12px"><a href="index.html#download" data-i18n="rel.dl.link">下载安装包与 SHA-256 校验</a> · <a href="https://github.com/Damonsoul/pbi-extension-nexus/releases" target="_blank" rel="noopener" data-i18n="rel.gh.link">GitHub 全部 Release</a></p>
+</div></header>
+
+<div class="container" id="rich-root"></div>
+
+<footer class="footer"><div class="container">
+  <div class="foot-row">
+    <span data-i18n="footer.built">用 ♥ 为 Power BI 社区构建</span>
+    <span><a href="https://github.com/Damonsoul/pbi-extension-nexus" target="_blank" rel="noopener">GitHub</a> · <a href="https://polyformproject.org/licenses/noncommercial/1.0.0" target="_blank" rel="noopener">PolyForm Noncommercial 1.0.0</a> · <a href="docs.html" data-i18n="nav.docs">文档</a></span>
   </div>
-</div>
-
-<section style="padding-top:20px">
-  <div class="wrap">
-    <div class="release">
-
-      <article class="release-item latest rv" id="v2-2-14">
-        <h2>v2.2.14 <span class="release-date" data-i18n="rel.current">当前 main</span> <span class="badge-new" data-i18n="rel.latest">最新</span></h2>
-        <p class="lead" data-i18n="rel.v2213.t">赞助入口统一、同步备份改进与 HTML 编辑器安全提示</p>
-        <ul class="rich-list" data-rich="v2213"></ul>
-      </article>
-
-      <article class="release-item rv" id="v2-2-12">
-        <h2>v2.2.12 <span class="release-date">2026-12-29</span></h2>
-        <p class="lead" data-i18n="rel.v2212.t">设置搜索、同步备份、云端报表与更安全的实验性编辑</p>
-        <ul class="rich-list" data-rich="v2212"></ul>
-      </article>
-
-      <article class="release-item rv" id="v2-1-13">
-        <h2>v2.1.13 <span class="release-date">2026-12-06</span></h2>
-        <p class="lead" data-i18n="rel.v2113.t">修复轻量版误判 .NET 8 已安装导致模型写入不可用</p>
-        <ul class="rich-list" data-rich="v2113"></ul>
-      </article>
-
-      <article class="release-item rv" id="v2-1-12">
-        <h2>v2.1.12 <span class="release-date">2026-12-06</span></h2>
-        <p class="lead" data-i18n="rel.v2112.t">修复按钮点击无响应，新增完整版/轻量版双安装包</p>
-        <ul class="rich-list" data-rich="v2112"></ul>
-      </article>
-
-      <article class="release-item rv" id="v2-1-10">
-        <h2>v2.1.10 <span class="release-date">2026-12-06</span></h2>
-        <p class="lead" data-i18n="rel.v2110.t">修复 v2.1.9 启动崩溃与外部工具图标白底</p>
-        <ul class="rich-list" data-rich="v2110"></ul>
-      </article>
-
-      <article class="release-item rv" id="v2-1-1">
-        <h2>v2.1.1 <span class="release-date">2026-11-30</span></h2>
-        <p class="lead" data-i18n="rel.v211.t">拖拽更顺、确认可靠、Agnes 探针更聪明</p>
-        <ul class="rich-list" data-rich="v211"></ul>
-      </article>
-
-      <article class="release-item rv" id="v2-1-0">
-        <h2>v2.1.0 <span class="release-date">2026-11</span></h2>
-        <p class="lead" data-i18n="rel.v210.t">英文界面、本地库与包信息稳定性</p>
-        <ul class="rich-list" data-rich="v210"></ul>
-      </article>
-
-      <article class="release-item rv" id="v2-0-0">
-        <h2>v2.0.0 <span class="release-date">2026-11</span></h2>
-        <p class="lead" data-i18n="rel.v200.t">纯 Rust / Tauri 2 重写</p>
-        <ul>
-          <li data-i18n="rel.v200.1">将完整 Python GUI 迁移为原生 Rust + Tauri 2 桌面应用，不再依赖 Python 运行时。</li>
-          <li data-i18n="rel.v200.2">独立 NSIS 安装包一键安装应用并注册为 Power BI 外部工具。</li>
-          <li data-i18n="rel.v200.3">本地优先存储、同步备份、MCP 服务器与带工具审批的 AI 对话。</li>
-        </ul>
-      </article>
-
-    </div>
-  </div>
-</section>
-
-<section class="support" id="support">
-  <div class="wrap">
-    <div class="sec-head rv">
-      <span class="sec-tag" data-i18n="support.tag">Support</span>
-      <h2 data-i18n="support.title">Support Nexus</h2>
-      <p data-i18n="support.desc">If Nexus helps your Power BI work, you can support its maintenance through Afdian.</p>
-    </div>
-    <div class="support-grid">
-      <div class="support-card rv"><h3>微信支付 / WeChat Pay</h3><img src="assets/wechat-qr.png" alt="微信收款码 / WeChat Pay QR code"></div>
-      <div class="support-card rv"><h3>支付宝 / Alipay</h3><img src="assets/alipay-qr.png" alt="支付宝收款码 / Alipay QR code"></div>
-    </div>
-    <p class="support-contact"><span data-i18n="support.afdian.label">Afdian: </span><a href="https://afdian.com/a/pbi-nexus" data-i18n="support.afdian.link">Sponsor Nexus</a> · 作者邮箱 / Author email：<a href="mailto:chenmaowei96@gmail.com">chenmaowei96@gmail.com</a></p>
-  </div>
-</section>
-
-<footer>
-  <div class="wrap foot">
-    <div data-i18n="footer.rights">Nexus · Power BI 语义模型工作台</div>
-    <div><span data-i18n="footer.made">用 ♥ 和 Rust 构建</span> · <a href="https://polyformproject.org/licenses/noncommercial/1.0.0" style="color:var(--brand)">PolyForm Noncommercial</a></div>
-  </div>
-</footer>
+  <p>© 2025–2026 Damon Soul. <span data-i18n="footer.license">Free for personal, education and other noncommercial use — source on GitHub.</span></p>
+  <p>💬 <a href="mailto:chenmaowei96@gmail.com" data-i18n="footer.contact">联系作者</a> · <a href="https://github.com/Damonsoul/pbi-extension-nexus/issues" target="_blank" rel="noopener">GitHub Issues</a></p>
+</div></footer>
 
 <script src="i18n.js"></script>
-<script>
-// 内容来自本地静态词典（非用户输入），用 innerHTML 渲染 <b>/<code> 富文本。
-NexusPagesI18n.init('_relTitle');
-(function () {
-  var RICH = {
-    en: {
-      v2213: [
-        '<b>Sponsorship</b>: the project support entry now points to <a href="https://afdian.com/a/pbi-nexus">Afdian</a> as the sole support destination.',
-        '<b>Support options</b>: the About page, README and docs site explain WeChat Pay and Alipay sponsorship with verified QR assets and keep the author email contact.',
-        '<b>Reliability</b>: synchronized backup improvements and the HTML measure editor safety warning are included in this release.',
-        '<b>UI</b>: settings row/card layout and localized support copy are synchronized across the desktop app and docs site.'
-      ],
-      v2212: [
-        '<b>Settings</b>: keyword search and consistent searchable dropdowns make larger settings pages easier to navigate.',
-        '<b>Sync and backup</b>: keep encrypted local backups and synchronize supported configuration, conversation and project copies.',
-        '<b>Cloud reports</b>: browse supported workspaces and reports, then open the Nexus Insight side panel beside the report.',
-        '<b>PBIP safety gate</b>: project operations stay disabled until the experimental setting is explicitly enabled; it is off by default.',
-        '<b>HTML editor</b>: source editing and live preview are available; treat previewed HTML as untrusted and keep secrets out of it.',
-        '<b>Documentation</b>: cloud and HTML-editor sections use text cards where no real screenshot is available.'
-      ],
-      v2113: [
-        '<b>Fixed</b>: the lite installer checked both the 64-bit and 32-bit .NET directories, so a machine with only the <i>32-bit</i> .NET 8 runtime was wrongly treated as ready. Nexus is a 64-bit process and cannot load it, which left model writes (creating tables, measures, TOM/CLR operations) failing.',
-        'The check now looks only at the 64-bit runtime, and after installing it verifies the result and tells you clearly if it is still missing.',
-        'Nexus also reports "only 32-bit runtime found" instead of a generic missing-runtime message.'
-      ],
-      v2112: [
-        '<b>Critical fix</b>: v2.1.9 onwards, all buttons (sidebar, window controls, theme switch) stopped responding because the new CSP caused Tauri to inject script hashes, which per spec disables <code>unsafe-inline</code> and silently blocked every inline handler.',
-        '<b>Two installers</b>: a full build with the .NET 8 runtime bundled for offline installs, and a lite build (~13 MB) that downloads the runtime during setup.',
-        '<b>Installer languages</b>: ten languages with a selector, English first.',
-        '<b>Docs site</b>: auto-detects Chinese/English from the browser, and the mobile navigation is visible again.'
-      ],
-      v2110: [
-        '<b>Startup crash fixed</b>: v2.1.9 could fail to launch because the window icon was an ICO file while the build only supported PNG images. The window now uses the PNG icon.',
-        '<b>External tool icon</b> is transparent again, so it no longer shows a white square in Power BI dark mode.'
-      ],
-      v211: [
-        '<b>Model tree drag &amp; drop</b> now works — a Tauri native-drag conflict is resolved. Drag measures into folders or into the DAX editor and query builder.',
-        '<b>Move measures to folder</b> falls back to TOM/CLR when local XMLA is unavailable, preserving DAX expressions and formatting.',
-        '<b>Confirmation dialogs</b> fixed: cancel really cancels. The Tauri dialog plugin had turned <code>confirm()</code> async, making every guard pass.',
-        '<b>Permissions panel</b> opens from the chat page — all overlays were un-nested from the hidden settings page.',
-        '<b>Agnes connection test</b> no longer pins a model name: it checks <code>/v1/models</code> so model iteration cannot break it.',
-        '<b>DAX Function Reference</b> in English mode now shows English examples, English groups and 508 English descriptions.',
-        '<b>External tool icon</b> now matches the desktop icon (PNG from <code>icons/128x128.png</code>).'
-      ],
-      v210: [
-        '<b>Bilingual UI</b> rebuilt on a direction-guarded dictionary so English mode never translates English back to Chinese.',
-        '<b>Local library</b> parses internal functions and manifest metadata correctly; the Package info button no longer freezes.',
-        '<b>Function marketplace</b> shows online package descriptions.',
-        '<b>Field parameters</b> page no longer throws <code>api is not defined</code>.'
-      ]
-    },
-    zh: {
-      v2213: [
-        '<b>赞助入口</b>：项目统一使用<a href="https://afdian.com/a/pbi-nexus">爱发电</a>作为唯一赞助入口。',
-        '<b>赞助方式</b>：关于页、README 与文档站说明微信支付和支付宝赞助，配套已核对的二维码，并保留作者邮箱联系方式。',
-        '<b>可靠性</b>：本版包含同步备份改进与 HTML 度量值编辑器安全提示。',
-        '<b>界面</b>：设置页行式卡片布局和赞助文案在桌面应用、双语词典与文档站保持同步。'
-      ],
-      v2212: [
-        '<b>设置</b>：关键词搜索与统一的可搜索下拉选择器，让设置项更多时也能快速定位。',
-        '<b>同步与备份</b>：保留可选加密的本地备份，并同步支持的配置、会话与项目副本。',
-        '<b>云端报表</b>：浏览支持的工作区与报表，并在报表旁打开灵枢侧栏。',
-        '<b>PBIP 安全开关</b>：在设置中显式开启实验功能前，项目操作保持禁用，默认关闭。',
-        '<b>HTML 编辑器</b>：支持源码编辑与实时预览，并明确提醒将预览 HTML 视为不可信内容。',
-        '<b>文档说明</b>：云端与 HTML 编辑器暂无真实截图的位置使用文字卡片，不生成伪造图片。'
-      ],
-      v2113: [
-        '<b>修复</b>：轻量版安装器同时检查 64 位与 32 位 .NET 目录，只要任一侧存在 8.x 就判定为已安装。当机器上只有 <b>32 位</b> .NET 8 时会被误判 —— Nexus 是 64 位进程，加载不了 32 位运行时，于是建表、建度量值等模型写入全部失败。',
-        '现在只检查 64 位运行时，安装后还会复核结果；仍未装上时会明确提示，而不是静默降级。',
-        'Nexus 对「只找到 32 位运行时」给出专门提示，不再笼统显示未安装。'
-      ],
-      v2112: [
-        '<b>严重修复</b>：从 v2.1.9 起，所有按钮（侧边栏、窗口控制、主题切换）点了没反应 —— 新 CSP 让 Tauri 注入脚本哈希，按规范这会使 <code>unsafe-inline</code> 失效，从而静默拒绝所有内联事件处理器。',
-        '<b>双安装包</b>：完整版内置 .NET 8 运行时、可离线安装；轻量版约 13 MB，安装时联网获取运行时。',
-        '<b>安装器多语言</b>：支持 10 种语言并提供语言选择器，English 优先。',
-        '<b>文档站</b>：按浏览器语言自动切换中英文；手机端导航恢复可见。'
-      ],
-      v2110: [
-        '<b>启动崩溃修复</b>：v2.1.9 窗口图标使用 ICO，而构建未启用 ICO 解码，导致部分机器双击后无法启动。现已改用 PNG 图标。',
-        '<b>外部工具图标</b>改回透明底，Power BI 夜间模式下不再出现白色方块。'
-      ],
-      v211: [
-        '<b>模型树拖拽</b>修复：解决 Tauri 原生拖放冲突，现在可以把度量值拖进文件夹、DAX 编辑器与查询构建器。',
-        '<b>度量值移文件夹</b>在本地 XMLA 不可用时自动降级 TOM/CLR，不改动原有表达式与格式。',
-        '<b>二次确认</b>修复：取消真的取消了。Tauri dialog 插件曾把 <code>confirm()</code> 变成异步，导致所有守卫失效。',
-        '<b>权限面板</b>可从对话页弹出 —— 所有浮层已移出隐藏的设置页。',
-        '<b>Agnes 测试连接</b>不再绑定具体模型：改查 <code>/v1/models</code>，模型迭代也不会误报失败。',
-        '<b>DAX 函数速查</b>英文模式下示例、分类与 508 条描述全部英文。',
-        '<b>外部工具图标</b>与桌面图标一致（使用 <code>icons/128x128.png</code> 的 PNG）。'
-      ],
-      v210: [
-        '<b>双语界面</b>重构为带方向守卫的词典，英文模式不会把英文再译回中文。',
-        '<b>本地库</b>正确解析内部函数与 manifest 元数据；「包信息」按钮不再卡死。',
-        '<b>函数市场</b>正确展示在线包描述。',
-        '<b>字段参数</b>页不再报 <code>api is not defined</code>。'
-      ]
-    }
-  };
-  function paint() {
-    var lang = localStorage.getItem('nexus_pages_lang') === 'en' ? 'en' : 'zh';
-    document.querySelectorAll('.rich-list').forEach(function (ul) {
-      var items = RICH[lang][ul.getAttribute('data-rich')];
-      ul.innerHTML = items.map(function (s) { return '<li>' + s + '</li>'; }).join('');
-    });
-  }
-  paint();
-  document.querySelector('.lang-btn').addEventListener('click', function () { setTimeout(paint, 0); });
-  var io = new IntersectionObserver((es) => {
-    es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('on'); io.unobserve(e.target); } });
-  }, { threshold: 0.1 });
-  document.querySelectorAll('.rv').forEach((el) => io.observe(el));
-})();
-</script>
+<script src="release.js"></script>
 </body>
 </html>
