@@ -3185,9 +3185,10 @@ pub fn token_reset(state: State<'_, Arc<AppState>>, session_id: String) -> Resul
 /// 扫描本地 Power BI Desktop 实例（端口 / 报表名 / PID），供左下角连接区使用。
 /// 启动时自检 .NET 8 / hostfxr / 托管桥接是否可用，供前端提示安装运行时。
 ///
-/// 两个命令都会做重活（CoreCLR 初始化、PowerShell/WMI 进程与端口枚举，耗时 1~10 秒），
-/// 必须 `async` + `spawn_blocking`：同步 `#[tauri::command]` 在 Windows 上直接跑在
-/// WebView2 的 UI 线程里，会把整个窗口卡死到扫描结束。
+/// 两个命令都可能做重活（CoreCLR 初始化、TRC 缺名称时的 PowerShell/WMI 枚举），
+/// 仍必须 `async` + `spawn_blocking`：同步 `#[tauri::command]` 在 Windows 上直接跑在
+/// WebView2 的 UI 线程里，会把整个窗口卡死到扫描结束。WMI 已改为按需触发，
+/// 但文件系统扫描与降权环境的兜底枚举不能占用 UI 线程。
 #[tauri::command]
 pub async fn dotnet_status() -> Result<Value, String> {
     tokio::task::spawn_blocking(crate::core::native_dotnet::dotnet_status)
@@ -3221,21 +3222,33 @@ pub async fn xmla_connect(state: State<'_, Arc<AppState>>, port: u16) -> Result<
     }
     logging::info_with(MOD, "开始连接", &[("port", port.to_string())]);
 
-    // 优先 HTTP XMLA（3s 超时）；本地 PBI Desktop 通常仅开放 MSOLAP TCP，
-    // 此时通过 PowerShell + ADOMD.NET 查询 DBSCHEMA_CATALOGS 降级获取数据库名。
+    // HTTP XMLA 只服务于云端/远程 AS；本地 PBI Desktop 仅开放 MSOLAP TCP。
+    // http_xmla_reachable 是 300ms 空 SOAP 探测且按端口永久缓存（OnceLock），
+    // 判定为本地实例后直接走 ADOMD，跳过注定失败的 3s timeout(catalogs()) 空转；
+    // 云端/远程 AS 仍完整保留原来的 HTTP XMLA + 3s 超时分支。
     let http_started = std::time::Instant::now();
-    let http_probe =
-        tokio::time::timeout(std::time::Duration::from_secs(3), xmla::catalogs(port)).await;
-    let http_db = http_probe
-        .as_ref()
-        .ok()
-        .and_then(|res| res.as_ref().ok())
-        .and_then(|info| {
-            info.get("catalogs")
-                .and_then(|v| v.get(0))
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-        });
+    let (http_db, http_reason) = if crate::core::tom_write::http_xmla_reachable(port).await {
+        let http_probe =
+            tokio::time::timeout(std::time::Duration::from_secs(3), xmla::catalogs(port)).await;
+        let db = http_probe
+            .as_ref()
+            .ok()
+            .and_then(|res| res.as_ref().ok())
+            .and_then(|info| {
+                info.get("catalogs")
+                    .and_then(|v| v.get(0))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            });
+        let reason = match &http_probe {
+            Err(_) => "超时(3s)".to_string(),
+            Ok(Err(e)) => e.clone(),
+            Ok(Ok(_)) => "(无结果)".to_string(),
+        };
+        (db, reason)
+    } else {
+        (None, "本地 MSOLAP TCP 端口，跳过 HTTP 探测".to_string())
+    };
     logging::info_with(
         MOD,
         if http_db.is_some() {
@@ -3246,14 +3259,7 @@ pub async fn xmla_connect(state: State<'_, Arc<AppState>>, port: u16) -> Result<
         &[
             ("port", port.to_string()),
             ("elapsed_ms", http_started.elapsed().as_millis().to_string()),
-            (
-                "reason",
-                match &http_probe {
-                    Err(_) => "超时(3s)".to_string(),
-                    Ok(Err(e)) => e.clone(),
-                    Ok(Ok(_)) => "(无结果)".to_string(),
-                },
-            ),
+            ("reason", http_reason),
         ],
     );
 
@@ -3269,6 +3275,7 @@ pub async fn xmla_connect(state: State<'_, Arc<AppState>>, port: u16) -> Result<
                 ("elapsed_ms", started.elapsed().as_millis().to_string()),
             ],
         );
+        xmla::remember_catalog(port, &db);
         *state.pbi.lock().map_err(|e| e.to_string())? =
             Some(json!({"port": port, "catalog": db, "transport": "xmla-http"}));
         return Ok(
@@ -3365,25 +3372,24 @@ pub async fn xmla_connect(state: State<'_, Arc<AppState>>, port: u16) -> Result<
                 .and_then(Value::as_str)
                 .unwrap_or("adomd")
                 .to_string();
+            xmla::remember_catalog(port, &db);
             *state.pbi.lock().map_err(|e| e.to_string())? =
                 Some(json!({"port": port, "catalog": db, "transport": transport}));
-            // 成功连接后预热 TOM，后续模型工具写入直接复用同一连接。
-            let native_ok =
-                tokio::task::spawn_blocking(crate::core::native_dotnet::native_available)
-                    .await
-                    .unwrap_or(false);
-            if native_ok {
-                let tom = tokio::task::spawn_blocking(move || {
-                    crate::core::native_dotnet::connect_tom(port)
+            // TOM 预热改为后台运行：连接已经成功，不应被 ~400ms 的 connect_tom
+            // 断连/重连阻塞，更不应因预热报错让整个连接失败。ensure_tom 按端口
+            // 复用托管连接（同端口直接返回），因此与后续工具调用不产生竞态；
+            // 运行时不可用时预热失败被忽略，原有 PowerShell 降级路径仍保留。
+            tokio::spawn(async move {
+                let _ = tokio::task::spawn_blocking(move || {
+                    crate::core::native_dotnet::ensure_tom(port)
                 })
-                .await
-                .map_err(|e| format!("TOM 预热任务异常：{e}"))?;
-                tom?;
-            }
+                .await;
+            });
             Ok(json!({"success": true, "port": port, "database": db,
                       "msg": format!("已连接: {db}"), "transport": transport}))
         }
         Err(raw) => {
+            xmla::forget_catalog(port);
             let elapsed = started.elapsed().as_millis();
             let detail = pbi_diag::build_failure(&raw, port);
             logging::error_with(
@@ -3608,6 +3614,12 @@ pub async fn xmla_available(port: u16) -> Result<bool, String> {
 
 #[tauri::command]
 pub async fn xmla_model_tree(port: u16, catalog: String) -> Result<Value, String> {
+    // 连接阶段已记住 catalog；调用方未传时复用，避免空 catalog 走一遍无效查询。
+    let catalog = if catalog.trim().is_empty() {
+        xmla::cached_catalog(port).unwrap_or_default()
+    } else {
+        catalog
+    };
     let key = format!("{port}:{catalog}");
     if let Some(tree) = crate::state::cached_model_tree(&key, 60) {
         return Ok(tree);

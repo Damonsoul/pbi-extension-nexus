@@ -458,17 +458,19 @@ Get-Process | Where-Object { $_.MainWindowTitle } | ForEach-Object { $titles[[st
     match_instances(&raw)
 }
 
-/// 扫描本机 Power BI Desktop 实例端口。
+/// 纯逻辑：判断是否需要执行 PowerShell/WMI 采集。
 ///
-/// 名称来源（按可靠性排序）：
-/// 1. FlightRecorderCurrent.trc 的 PackagePath —— 报表文件名，纯文件系统、不依赖进程权限；
-/// 2. WMI 进程枚举 —— 命令行/窗口标题，权限不足时自动降级；
-/// 3. 兜底 "Power BI Desktop"。
-/// 实例清单（端口）以文件系统 msmdsrv.port.txt 为准，确保降权环境仍能发现。
-pub fn scan_ports() -> Vec<PbiPort> {
-    let fs_instances = scan_workspace_instances();
-    let wmi = scan_via_wmi();
+/// 文件系统源（msmdsrv.port.txt + FlightRecorderCurrent.trc）已经能给出端口与
+/// 报表名时，WMI 只剩 pid 这一项信息，而 pid 在连接链路里完全没被使用；此时
+/// 跳过 WMI 可以省掉 1~10 秒的子进程枚举。只有 FS 源为空（降权环境）或某个
+/// 端口缺少 TRC 名称（需要窗口标题/命令行兜底）时才真正执行 WMI。
+pub fn needs_wmi(fs_instances: &[(u16, Option<String>)]) -> bool {
+    fs_instances.is_empty() || fs_instances.iter().any(|(_, name)| name.is_none())
+}
 
+/// 纯逻辑：合并文件系统实例与 WMI 结果为最终实例列表。
+/// `wmi` 允许为空，表示「本次没有执行 WMI」（此时 pid 为 0，不影响连接）。
+pub fn merge_instances(fs_instances: Vec<(u16, Option<String>)>, wmi: &[PbiPort]) -> Vec<PbiPort> {
     let mut instances: Vec<PbiPort> = Vec::new();
     for (port, trc_name) in fs_instances {
         // TRC PackagePath is the full report name (e.g. "YDF违章数据 - 自驾业务").
@@ -490,9 +492,42 @@ pub fn scan_ports() -> Vec<PbiPort> {
     }
     // 若文件系统源为空但 WMI 有结果（罕见），直接用 WMI
     if instances.is_empty() {
-        instances = wmi;
+        instances = wmi.to_vec();
     }
     instances.sort_by(|a, b| a.name.cmp(&b.name).then(a.port.cmp(&b.port)));
+    instances
+}
+
+/// 扫描本机 Power BI Desktop 实例端口。
+///
+/// 名称来源（按可靠性排序）：
+/// 1. FlightRecorderCurrent.trc 的 PackagePath —— 报表文件名，纯文件系统、不依赖进程权限；
+/// 2. WMI 进程枚举 —— 命令行/窗口标题，仅在 TRC 缺名称时按需执行；
+/// 3. 兜底 "Power BI Desktop"。
+/// 实例清单（端口）以文件系统 msmdsrv.port.txt 为准，确保降权环境仍能发现。
+pub fn scan_ports() -> Vec<PbiPort> {
+    let started = std::time::Instant::now();
+    let fs_instances = scan_workspace_instances();
+    // WMI 是有子进程开销的重活（Get-CimInstance / Get-NetTCPConnection，1~10s）。
+    // FS 扫描实测 0~1ms，且已附带报表名，因此只在必要时才付这笔代价。
+    let wmi_needed = needs_wmi(&fs_instances);
+    let wmi = if wmi_needed {
+        scan_via_wmi()
+    } else {
+        Vec::new()
+    };
+    let instances = merge_instances(fs_instances, &wmi);
+    if !cfg!(test) {
+        crate::core::logging::info_with(
+            "pbi.scan",
+            "扫描完成",
+            &[
+                ("elapsed_ms", started.elapsed().as_millis().to_string()),
+                ("count", instances.len().to_string()),
+                ("wmi", wmi_needed.to_string()),
+            ],
+        );
+    }
     instances
 }
 
@@ -657,5 +692,63 @@ mod tests {
         let r = scan(js);
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].name, "唯一报表");
+    }
+
+    #[test]
+    fn wmi_is_skipped_when_trc_names_are_complete() {
+        // 常见情况：TRC 给出全部报表名 → 不执行 PowerShell/WMI 子进程。
+        let fs = vec![
+            (51690u16, Some("报表甲".to_string())),
+            (52001u16, Some("季度销售".to_string())),
+        ];
+        assert!(!needs_wmi(&fs));
+        let merged = merge_instances(fs, &[]);
+        assert_eq!(merged.len(), 2);
+        // pid 未采集时为 0，但名称/多实例/排序（按名称，原有行为）都保持。
+        // "季"(U+5B63) < "报"(U+62A5)，因此季度销售排在前面。
+        assert_eq!(merged[0].name, "季度销售");
+        assert_eq!(merged[0].port, 52001);
+        assert_eq!(merged[0].pid, 0);
+        assert_eq!(merged[1].name, "报表甲");
+        assert_eq!(merged[1].port, 51690);
+    }
+
+    #[test]
+    fn wmi_is_required_when_name_missing_or_fs_empty() {
+        assert!(needs_wmi(&[]));
+        assert!(needs_wmi(&[(51690, None)]));
+        assert!(needs_wmi(&[(51690, Some("A".into())), (52001, None)]));
+        // FS 为空时（降权环境）仍以 WMI 结果为准，保证能发现实例。
+        let wmi = vec![PbiPort {
+            port: 54321,
+            name: "来自 WMI".into(),
+            pid: 100,
+        }];
+        let merged = merge_instances(vec![], &wmi);
+        assert_eq!(merged, wmi);
+    }
+
+    #[test]
+    fn wmi_fills_only_missing_names_and_pids() {
+        let wmi = vec![
+            PbiPort {
+                port: 51690,
+                name: "窗口标题兜底".into(),
+                pid: 100,
+            },
+            PbiPort {
+                port: 52001,
+                name: "不该覆盖".into(),
+                pid: 110,
+            },
+        ];
+        let merged = merge_instances(vec![(51690, None), (52001, Some("TRC 全名".into()))], &wmi);
+        let a = merged.iter().find(|x| x.port == 51690).unwrap();
+        let b = merged.iter().find(|x| x.port == 52001).unwrap();
+        // TRC 名称优先，WMI 只补缺名称的实例；pid 来自 WMI 匹配。
+        assert_eq!(a.name, "窗口标题兜底");
+        assert_eq!(a.pid, 100);
+        assert_eq!(b.name, "TRC 全名");
+        assert_eq!(b.pid, 110);
     }
 }

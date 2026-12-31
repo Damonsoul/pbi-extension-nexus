@@ -8,10 +8,11 @@
 //! - 遇到 TLS/SSPI 加密帧时给出明确错误与替代路径（HTTP XMLA / PowerShell + ADOMD.NET）。
 
 use serde_json::{json, Map, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration as StdDuration;
 
 const MSOLAP_DEFAULT_TIMEOUT_SECS: u64 = 60;
@@ -155,9 +156,40 @@ fn execute_body(statement: &str, catalog: &str) -> String {
     )
 }
 
+/// 连接成功后按端口记住 catalog 名，避免 catalogs()/模型树重复做 Discover。
+/// 每次成功连接都会覆盖写入，因此同一端口被新实例复用时不会读到旧数据库名。
+static CATALOG_CACHE: OnceLock<Mutex<HashMap<u16, String>>> = OnceLock::new();
+
+fn catalog_cache() -> &'static Mutex<HashMap<u16, String>> {
+    CATALOG_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub fn cached_catalog(port: u16) -> Option<String> {
+    catalog_cache().lock().ok()?.get(&port).cloned()
+}
+
+pub fn remember_catalog(port: u16, db: &str) {
+    if port == 0 || db.is_empty() {
+        return;
+    }
+    if let Ok(mut cache) = catalog_cache().lock() {
+        cache.insert(port, db.to_string());
+    }
+}
+
+pub fn forget_catalog(port: u16) {
+    if let Ok(mut cache) = catalog_cache().lock() {
+        cache.remove(&port);
+    }
+}
+
 pub async fn catalogs(port: u16) -> Result<Value, String> {
     if port == 0 {
         return Err("XMLA 端口号无效".to_string());
+    }
+    // 连接阶段已经查过 catalog：直接复用，省掉一次 HTTP Discover 往返。
+    if let Some(db) = cached_catalog(port) {
+        return Ok(json!({"success": true, "catalogs": [db], "cached": true}));
     }
     if !crate::core::tom_write::http_xmla_reachable(port).await {
         return Err(
@@ -188,6 +220,9 @@ pub async fn catalogs(port: u16) -> Result<Value, String> {
         return Err(
             "XMLA 端点可达，但没有发现数据库（可能是 thin report / Direct Lake 模型）".to_string(),
         );
+    }
+    if let Some(db) = names.first() {
+        remember_catalog(port, db);
     }
     Ok(json!({"success": true, "catalogs": names}))
 }
@@ -1423,6 +1458,42 @@ mod tests {
         assert!(err.contains("合法 JSON"));
         let v = parse_powershell_json("{\"success\":true}", "").unwrap();
         assert_eq!(v["success"], true);
+    }
+
+    #[test]
+    fn catalog_cache_roundtrip_and_invalidation() {
+        // 用不常见端口，避免与并行测试/真实实例缓存串味。
+        let port = 61234;
+        forget_catalog(port);
+        assert_eq!(cached_catalog(port), None);
+        assert_eq!(remember_catalog(port, ""), ()); // 空名不入缓存
+        assert_eq!(cached_catalog(port), None);
+        remember_catalog(port, "db-first");
+        assert_eq!(cached_catalog(port).as_deref(), Some("db-first"));
+        // 同端口重连到新实例时以最后一次连接结果为准。
+        remember_catalog(port, "db-second");
+        assert_eq!(cached_catalog(port).as_deref(), Some("db-second"));
+        forget_catalog(port);
+        assert_eq!(cached_catalog(port), None);
+    }
+
+    #[tokio::test]
+    async fn catalogs_returns_cached_catalog_without_http_probe() {
+        // 绑定一个只有 TCP 监听、没有 HTTP XMLA 的端口；有缓存时应直接命中，
+        // 连 300ms http_xmla_reachable 探测都不用做。
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().unwrap().port();
+        remember_catalog(port, "cached-db");
+        let started = std::time::Instant::now();
+        let v = tokio::time::timeout(std::time::Duration::from_millis(200), catalogs(port))
+            .await
+            .expect("缓存命中不应超时")
+            .expect("缓存命中应返回 catalog");
+        assert_eq!(v["catalogs"][0], "cached-db");
+        assert_eq!(v["cached"], true);
+        assert!(started.elapsed() < std::time::Duration::from_millis(200));
+        forget_catalog(port);
+        drop(listener);
     }
 
     #[tokio::test]
