@@ -319,6 +319,27 @@ pub fn find_table_markdown(payload: &Value) -> Option<String> {
     if payload.get("error").is_some() {
         return None;
     }
+    // 现行 model_lookup 返回 {"success":true,"results":[{"kind":"table","name","columns","measures"}]}
+    if let Some(results) = payload.get("results").and_then(|v| v.as_array()) {
+        let lines: Vec<String> = results
+            .iter()
+            .filter(|r| r.get("kind").and_then(|v| v.as_str()) == Some("table"))
+            .map(|r| {
+                let table = r.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let cols = r.get("columns").and_then(|v| v.as_u64()).unwrap_or(0);
+                let measures = r.get("measures").and_then(|v| v.as_u64()).unwrap_or(0);
+                format!(
+                    "✅ **Table {}**: {} cols · {} measures",
+                    table, cols, measures
+                )
+            })
+            .collect();
+        return if lines.is_empty() {
+            None
+        } else {
+            Some(lines.join("\n"))
+        };
+    }
     if !payload
         .get("exists")
         .and_then(|v| v.as_bool())
@@ -344,6 +365,38 @@ pub fn find_table_markdown(payload: &Value) -> Option<String> {
 pub fn find_measure_markdown(payload: &Value) -> Option<String> {
     if payload.get("error").is_some() {
         return None;
+    }
+    // 现行 model_lookup 返回 {"success":true,"results":[{"kind":"measure","table","name","expression","format_string"}]}
+    if let Some(results) = payload.get("results").and_then(|v| v.as_array()) {
+        let blocks: Vec<String> = results
+            .iter()
+            .filter(|r| r.get("kind").and_then(|v| v.as_str()) == Some("measure"))
+            .map(|r| {
+                let name = r.get("name").and_then(|v| v.as_str()).unwrap_or("");
+                let table = r.get("table").and_then(|v| v.as_str()).unwrap_or("");
+                let expr = r.get("expression").and_then(|v| v.as_str()).unwrap_or("");
+                let mut lines = vec![
+                    format!("✅ **Measure {}** (table `{}`)", name, table),
+                    "".into(),
+                    "```dax".into(),
+                    expr.into(),
+                    "```".into(),
+                ];
+                if let Some(fmt) = r
+                    .get("format_string")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.is_empty())
+                {
+                    lines.push(format!("Format: `{}`", fmt));
+                }
+                lines.join("\n")
+            })
+            .collect();
+        return if blocks.is_empty() {
+            None
+        } else {
+            Some(blocks.join("\n\n"))
+        };
     }
     if !payload
         .get("exists")
@@ -378,6 +431,32 @@ pub fn find_measure_markdown(payload: &Value) -> Option<String> {
 pub fn search_model_markdown(payload: &Value) -> Option<String> {
     if payload.get("error").is_some() {
         return None;
+    }
+    // 现行 model_lookup 返回 {"success":true,"results":[{"kind":"table|measure|column","name",...}]}
+    if let Some(results) = payload.get("results").and_then(|v| v.as_array()) {
+        let mut lines = Vec::new();
+        let mut total = 0usize;
+        for (kind, label) in [
+            ("table", "Tables"),
+            ("measure", "Measures"),
+            ("column", "Columns"),
+        ] {
+            let names: Vec<String> = results
+                .iter()
+                .filter(|r| r.get("kind").and_then(|v| v.as_str()) == Some(kind))
+                .map(|r| format!("`{}`", r.get("name").and_then(|v| v.as_str()).unwrap_or("")))
+                .collect();
+            if names.is_empty() {
+                continue;
+            }
+            total += names.len();
+            lines.push(format!("**{}**: {}", label, names.join(", ")));
+        }
+        return if total == 0 {
+            None
+        } else {
+            Some(lines.join("\n"))
+        };
     }
     let mut lines = Vec::new();
     let mut total = 0usize;
@@ -541,6 +620,50 @@ mod tests {
         let (value, kind, _) = display_for_tool("get_model_schema", &payload.to_string());
         assert_eq!(kind, "html");
         assert!(value.contains("flowchart LR"));
+    }
+
+    #[test]
+    fn find_table_results_array_displays_as_markdown() {
+        // agent_tools::model_lookup 现行返回 {"success":true,"results":[{"kind":"table",...}]}
+        let payload = json!({"success": true, "results": [
+            {"kind": "table", "name": "Sales", "columns": 12, "measures": 3}
+        ]});
+        let (value, kind, _) = display_for_tool("find_table", &payload.to_string());
+        assert_eq!(kind, "markdown");
+        assert!(value.contains("✅ **Table Sales**: 12 cols · 3 measures"));
+    }
+
+    #[test]
+    fn find_measure_results_array_displays_dax_block() {
+        let payload = json!({"success": true, "results": [
+            {"kind": "measure", "table": "Sales", "name": "Total", "expression": "SUM(Sales[Amount])", "format_string": "#,0"}
+        ]});
+        let (value, kind, _) = display_for_tool("find_measure", &payload.to_string());
+        assert_eq!(kind, "markdown");
+        assert!(value.contains("✅ **Measure Total** (table `Sales`)"));
+        assert!(value.contains("```dax\nSUM(Sales[Amount])\n```"));
+        assert!(value.contains("Format: `#,0`"));
+    }
+
+    #[test]
+    fn search_model_results_array_groups_by_kind() {
+        let payload = json!({"success": true, "results": [
+            {"kind": "table", "name": "Sales"},
+            {"kind": "measure", "name": "Total Sales"},
+            {"kind": "column", "name": "Amount"}
+        ]});
+        let (value, kind, _) = display_for_tool("search_model", &payload.to_string());
+        assert_eq!(kind, "markdown");
+        assert!(value.contains("**Tables**: `Sales`"));
+        assert!(value.contains("**Measures**: `Total Sales`"));
+        assert!(value.contains("**Columns**: `Amount`"));
+    }
+
+    #[test]
+    fn results_array_without_matching_kind_falls_back_to_json() {
+        let payload = json!({"success": true, "results": [{"kind": "column", "name": "Amount"}]});
+        let (_, kind, _) = display_for_tool("find_table", &payload.to_string());
+        assert_ne!(kind, "markdown");
     }
 
     #[test]

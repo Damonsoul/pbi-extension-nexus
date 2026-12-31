@@ -1796,6 +1796,12 @@ async function loadToolRegistry() {
             container.innerHTML = '';
 
             const groups = res.groups || [];
+            // allowed_tools 为空表示「除可选 HTML 图表组外全部启用」（与后端 selected() 一致）。
+            // 面板必须按真实生效状态回显，否则会显示 0/N 全未勾选，用户随手保存就把其余工具全关了。
+            const rawAllowed = Array.isArray(res.allowed) ? res.allowed : [];
+            const effectiveAllowed = rawAllowed.length
+                ? rawAllowed
+                : groups.filter(g => !g.optional).flatMap(g => (g.tools || []).map(t => t.name));
             if (groups.length === 0) {
                 container.innerHTML = '<div class="text-center text-muted my-3" data-i18n="No tools require approval">No tools require approval</div>';
                 return;
@@ -1806,7 +1812,7 @@ async function loadToolRegistry() {
             groups.forEach((group, gi) => {
                 const groupId = `toolGroup${gi}`;
                 // 计算该组已勾选数量
-                const checkedCount = group.tools.filter(t => res.allowed.includes(t.name)).length;
+                const checkedCount = group.tools.filter(t => effectiveAllowed.includes(t.name)).length;
                 const totalCount = group.tools.length;
                 const allChecked = checkedCount === totalCount && totalCount > 0;
                 const someChecked = checkedCount > 0 && !allChecked;
@@ -1837,7 +1843,7 @@ async function loadToolRegistry() {
                         <div class="accordion-body p-0">${hintHtml}`;
 
                 group.tools.forEach(tool => {
-                    const isChecked = res.allowed.includes(tool.name) ? 'checked' : '';
+                    const isChecked = effectiveAllowed.includes(tool.name) ? 'checked' : '';
                     accordionHtml += `
                     <label class="list-group-item d-flex gap-3 bg-transparent py-2">
                         <input class="form-check-input flex-shrink-0 tool-checkbox" type="checkbox"
@@ -1918,6 +1924,8 @@ async function saveToolPermissions() {
 }
 
 let pendingApprovalQueue = [];
+// 已通过按钮提交审批时置真，避免 hidden 事件把同一次请求再当成「用户关掉弹窗」补发一次拒绝
+let approvalSubmitting = false;
 
 function _renderApprovalModal(toolName, b64Args, b64Doc, requestId) {
     currentPendingTool = toolName;
@@ -1949,7 +1957,18 @@ function showToolApprovalModal(toolName, b64Args, b64Doc, requestId) {
         // Serialize approvals: two concurrent chats must not overwrite the
         // visible arguments/request id while the first dialog is still open.
         document.getElementById('toolApprovalModal').addEventListener('hidden.bs.modal', () => {
+            const abandonedId = currentApprovalRequestId;
+            const abandonedTool = currentPendingTool;
             currentApprovalRequestId = "";
+            // 用户用 X / Esc / 点遮罩关掉弹窗时不会走按钮，必须补发一次拒绝，
+            // 否则 Rust 侧审批门会一直等到超时（5 分钟），聊天界面看起来卡死。
+            if (abandonedId && !approvalSubmitting) {
+                try {
+                    const pending = appBridge.api.submit_tool_approval(false, false, abandonedTool, abandonedId);
+                    if (pending && typeof pending.catch === "function") pending.catch(() => {});
+                } catch (e) {}
+            }
+            approvalSubmitting = false;
             const next = pendingApprovalQueue.shift();
             if (next) {
                 _renderApprovalModal(next[0], next[1], next[2], next[3]);
@@ -1982,6 +2001,7 @@ async function submitToolApproval(decision) {
     const requestId = currentApprovalRequestId;
 
     if (toolApprovalModalInstance) {
+        approvalSubmitting = true;
         toolApprovalModalInstance.hide();
     }
 
