@@ -23,7 +23,7 @@
   pair('meta.release.title', 'Release Notes — Nexus', '发布说明 — Nexus');
 
   // Hero
-  pair('hero.badge', 'v2.2.16', 'v2.2.16');
+  pair('hero.badge', 'v2.2.17', 'v2.2.17');
   pair('hero.badge.os', 'Windows 10/11 x64', 'Windows 10/11 x64');
   pair('hero.title1', 'The complete workbench', 'Power BI 语义模型的');
   pair('hero.title2', 'for Power BI semantic models', '全能工作台');
@@ -54,7 +54,7 @@
 
   // Latest
   pair('sec.latest.t', 'Recent updates', '近期更新');
-  pair('sec.latest.d', 'v2.2.16 refreshes the docs site in a warm light theme and fixes the sidebar connection filter width. v2.2.15 fixed garbled Chinese in streaming AI replies and session persistence/ordering; v2.2.12–2.2.14 brought settings search, sync and backup, cloud reports and more.', 'v2.2.16 带来暖色浅色版文档站点改版与左下角连接筛选框宽度修复；v2.2.15 修复了 AI 对话的流式中文乱码与会话落盘、排序问题；v2.2.12–2.2.14 带来了设置搜索、同步备份、云端报表等能力。');
+  pair('sec.latest.d', 'v2.2.17 turns the docs table of contents into a collapsible drawer on mobile and fixes narrow-screen navigation, touch targets and heading sizes. v2.2.16 refreshed the docs site in a warm light theme and fixed the sidebar connection filter width; v2.2.15 fixed garbled Chinese in streaming AI replies and session persistence/ordering.', 'v2.2.17 将文档页目录改为移动端折叠抽屉，并修复窄屏导航、触控尺寸与标题字号；v2.2.16 带来暖色浅色版文档站点改版与左下角连接筛选框宽度修复；v2.2.15 修复了 AI 对话的流式中文乱码与会话落盘、排序问题。');
   pair('lt.pages.t', 'Warm light-theme site & contact refresh (v2.2.16)', '暖色版站点与联系入口改版（v2.2.16）');
   pair('lt.pages.d', 'The GitHub Pages site is redesigned in a warm light theme; visible emails become a "Contact the author" mailto link; download buttons point to official GitHub Releases links; the sidebar connection filter keeps a usable width when disconnected.', 'GitHub Pages 站点改版为暖色浅色主题；可见邮箱改为「联系作者」mailto 链接；下载按钮改指 GitHub Releases 官方直链；左下角连接筛选框未连接时不再过窄。');
   pair('lt.chat.t', 'AI chat fixes (v2.2.15)', 'AI 对话体验修复（v2.2.15）');
@@ -253,15 +253,27 @@
 
   // ---- Rich release notes (bilingual, rendered by release.html) ----
   const RICH = {
+    "2217": {
+      en: { tag: "v2.2.17", title: "Mobile-friendly docs pages", date: "2026-12-31", lead: "Current main line. On narrow screens the documentation table of contents becomes a collapsible drawer, and navigation, touch target sizes and heading sizes are adjusted for mobile.", bullets: [
+        "The docs table of contents is now a collapsible drawer on mobile, with open/close labels available in both languages.",
+        "Mobile navigation and touch target sizes are adjusted so links and controls are easy to tap on narrow screens.",
+        "Heading sizes are tuned for small screens so long titles no longer dominate the page."
+      ], link: { href: "docs.html", label: "Read the documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.2.17", title: "文档页移动端适配", date: "2026-12-31", lead: "当前 main 主线版本。窄屏下文档页目录改为可折叠抽屉，并调整移动端导航、触控尺寸与标题字号。", bullets: [
+        "文档页目录在移动端改为可折叠抽屉，打开/关闭按钮提供中英文标签。",
+        "移动端导航与触控尺寸调整，窄屏下链接和控件更容易点按。",
+        "标题字号针对小屏优化，长标题不再占据过多版面。"
+      ], link: { href: "docs.html", label: "查看功能文档" }, download: { label: "下载最新安装包" } }
+    },
     "2216": {
-      en: { tag: "v2.2.16", title: "Warm light-theme site refresh and connection filter fix", date: "2026-12-31", lead: "Current main line. This release redesigns the GitHub Pages site in a warm light theme, replaces visible email addresses with a \"Contact the author\" mailto link, and fixes the Power BI connection filter width in the sidebar.", bullets: [
+      en: { tag: "v2.2.16", title: "Warm light-theme site refresh and connection filter fix", date: "2026-12-31", lead: "Previous main line. This release redesigns the GitHub Pages site in a warm light theme, replaces visible email addresses with a \"Contact the author\" mailto link, and fixes the Power BI connection filter width in the sidebar.", bullets: [
         "GitHub Pages site fully redesigned in a warm light theme; the README is updated to match.",
         "Visible email addresses in the app, README and site become a \"Contact the author\" mailto link.",
         "New annotated screenshots for the HTML editor and cloud workflows; the login page and report + Nexus Insight interface mockups are rendered with demo data.",
         "Homepage download buttons now point to the official GitHub Releases direct links (full/lite), fixing broken local installer links.",
         "The Power BI connection filter at the bottom of the sidebar keeps a usable width when no model is connected."
       ], link: { href: "docs.html#latest", label: "Read the updated documentation" }, download: { label: "Download the latest build" } },
-      zh: { tag: "v2.2.16", title: "暖色浅色版站点改版与连接筛选框修复", date: "2026-12-31", lead: "当前 main 主线版本。本次将 GitHub Pages 站点全面改版为暖色浅色主题，可见邮箱地址改为「联系作者」mailto 链接，并修复左下角 Power BI 连接筛选框的宽度问题。", bullets: [
+      zh: { tag: "v2.2.16", title: "暖色浅色版站点改版与连接筛选框修复", date: "2026-12-31", lead: "上一版 main 主线版本。本次将 GitHub Pages 站点全面改版为暖色浅色主题，可见邮箱地址改为「联系作者」mailto 链接，并修复左下角 Power BI 连接筛选框的宽度问题。", bullets: [
         "GitHub Pages 站点全面改版为暖色浅色主题，README 同步更新。",
         "应用内、README 与站点的可见邮箱地址改为「联系作者」mailto 链接。",
         "新增 HTML 编辑器与云端流程的圈选截图；登录页与报表+灵枢 AI 侧栏界面示意图使用演示数据渲染。",
