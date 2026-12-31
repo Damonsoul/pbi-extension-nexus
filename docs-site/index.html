@@ -162,15 +162,33 @@
   <div class="dl-panel">
     <div class="dl-row">
       <div><h3 data-i18n="dl.full.t">完整版安装包</h3><p data-i18n="dl.full.d">nexus-installer-latest.exe · 约 73 MB · 内置 .NET 8 运行时，可离线安装</p></div>
-      <a href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-latest.exe" class="btn btn-primary btn-small" data-i18n="dl.full.btn">下载完整版</a>
+      <a href="nexus-installer-latest.exe" download class="btn btn-primary btn-small" data-i18n="dl.full.btn">下载完整版</a>
     </div>
     <div class="dl-row">
       <div><h3 data-i18n="dl.lite.t">轻量版安装包</h3><p data-i18n="dl.lite.d">nexus-installer-lite-latest.exe · 约 14 MB · 安装时联网下载 .NET 8 运行时</p></div>
-      <a href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-lite-latest.exe" class="btn btn-secondary btn-small" data-i18n="dl.lite.btn">下载轻量版</a>
+      <a href="nexus-installer-lite-latest.exe" download class="btn btn-secondary btn-small" data-i18n="dl.lite.btn">下载轻量版</a>
     </div>
     <div class="dl-links">
       <a href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest" target="_blank" rel="noopener" data-i18n="dl.gh">GitHub Releases（全部版本与 MCP 程序）</a>
       <a href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/SHA256SUMS.txt" target="_blank" rel="noopener" data-i18n="dl.sum">SHA256SUMS.txt 校验文件</a>
+    </div>
+    <div class="dl-sources">
+      <p class="dl-sources-lead" data-i18n="dl.source.pages">上方按钮使用本站固定名直链（由 GitHub Pages 提供），建议优先尝试。</p>
+      <p class="dl-sources-row"><span data-i18n="dl.source.github">GitHub 备用链接</span>：
+        <a id="download-github-full" href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-latest.exe">Full</a>
+        <button class="link-button" id="download-copy-full" type="button" data-i18n="dl.copy">复制链接</button>
+        · <a id="download-github-lite" href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-lite-latest.exe">Lite</a>
+        <button class="link-button" id="download-copy-lite" type="button" data-i18n="dl.copy">复制链接</button>
+      </p>
+      <p class="dl-sources-row">
+        <a id="download-github-sums" href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/SHA256SUMS.txt" data-i18n="dl.source.checksum">SHA256SUMS.txt 校验文件（GitHub Release）</a>
+        · <a id="download-github-stable-sum" href="https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-latest.sha256.txt" data-i18n="dl.source.stable.checksum">稳定安装包校验文件</a>
+      </p>
+      <p class="dl-sources-row" id="download-mirror-row" hidden><span data-i18n="dl.source.mirror">已验证的备用镜像</span>：
+        <a id="download-mirror-full" href="">Full</a> · <a id="download-mirror-lite" href="">Lite</a>
+      </p>
+      <p class="dl-sources-row" id="download-copy-status" aria-live="polite"></p>
+      <p class="dl-note" data-i18n="dl.cn.note">中国大陆用户：GitHub、GitHub Pages 或轻量版安装时的 .NET 下载可能受网络影响；请优先使用本站直链，失败时手动尝试 GitHub 备用链接，并核对 SHA-256。仓库目前没有已验证的国内镜像。</p>
     </div>
     <div class="dl-hash">
       <h4 data-i18n="dl.hash.t">安装前校验 SHA-256</h4>
@@ -206,6 +224,8 @@
   <p>© 2025–2026 Damon Soul. <span data-i18n="footer.license">Free for personal, education and other noncommercial use — source on GitHub.</span></p>
 </div></footer>
 
+<script src="download-config.js"></script>
+<script src="downloads.js"></script>
 <script src="i18n.js"></script>
 </body>
 </html>

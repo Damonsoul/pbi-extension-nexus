@@ -38,6 +38,8 @@ Get the latest Windows installer and MCP binary from [GitHub Releases](https://g
 
 The installer is not code-signed, so Windows SmartScreen may display a warning. Choose **More info** → **Run anyway** to continue.
 
+For users in mainland China (or anyone hitting GitHub limits), the [documentation site's Download section](https://damonsoul.github.io/pbi-extension-nexus/index.html#download) serves the same fixed-name installers directly from GitHub Pages, with explicit GitHub Release backup links and copy-link buttons. Each release publishes `SHA256SUMS.txt` and `nexus-installer-latest.sha256.txt` (stable full-installer checksum), so you can verify a download with `Get-FileHash .\nexus-installer-latest.exe -Algorithm SHA256`. Downloads are never silently redirected to a mirror: a backup mirror appears only if the owner configures a verified HTTPS endpoint.
+
 ### Requirements
 
 - Windows 10/11 x64
@@ -96,7 +98,7 @@ Other MCP clients: run `nexus-mcp.exe` with stdio transport. Full tool list: [do
 
 ### Updates
 
-Settings → About has a **Check for updates** button. It points to the official repository (`Damonsoul/pbi-extension-nexus`) by default, so GitHub Release checks and one-click installation work out of the box; set `updater_repo` to `owner/repo` in the app config to override it with your own fork.
+Settings → About has a **Check for updates** button. It points to the official repository (`Damonsoul/pbi-extension-nexus`) by default, so GitHub Release checks and one-click installation work out of the box; set `updater_repo` to `owner/repo` in the app config to override it with your own fork. The updater only reads GitHub Release assets and the published SHA-256 manifest — it never silently switches to a mirror. If GitHub is unreachable, use the documentation site's download links manually and verify the SHA-256 checksum.
 
 ### License and support
 
@@ -135,6 +137,8 @@ Support the project through [Afdian](https://afdian.com/a/pbi-nexus), or the WeC
 - [轻量版安装包（nexus-installer-lite-latest.exe）](https://github.com/Damonsoul/pbi-extension-nexus/releases/latest/download/nexus-installer-lite-latest.exe)：约 14 MB，安装时联网下载 .NET 8 运行时。
 
 安装包未做代码签名，Windows SmartScreen 可能弹出警告，请选择「更多信息」→「仍要运行」继续安装。
+
+中国大陆用户（或访问 GitHub 受限时）可优先使用[文档站点的下载区](https://damonsoul.github.io/pbi-extension-nexus/index.html#download)：同样的固定名安装包由 GitHub Pages 直出，并给出明确的 GitHub Release 备用链接与一键复制按钮。每个 Release 都会发布 `SHA256SUMS.txt` 和 `nexus-installer-latest.sha256.txt`（稳定完整版校验文件），下载后可用 `Get-FileHash .\nexus-installer-latest.exe -Algorithm SHA256` 核对。下载不会静默切换镜像：只有在项目所有者配置了已验证的 HTTPS 端点时才会显示备用镜像。
 
 ### 环境要求
 
@@ -194,7 +198,7 @@ claude mcp list
 
 ### 更新
 
-设置 → 关于 提供“检查更新”按钮。默认指向官方仓库 `Damonsoul/pbi-extension-nexus`，开箱即可从 GitHub Release 检查并一键安装；如需改用 fork，可在应用配置里把 `updater_repo` 设为 `owner/repo` 覆盖默认值。
+设置 → 关于 提供“检查更新”按钮。默认指向官方仓库 `Damonsoul/pbi-extension-nexus`，开箱即可从 GitHub Release 检查并一键安装；如需改用 fork，可在应用配置里把 `updater_repo` 设为 `owner/repo` 覆盖默认值。更新器只读取 GitHub Release 资产与已发布的 SHA-256 清单，不会静默切换到镜像；若 GitHub 不可达，请从文档站点的下载链接手动下载并核对 SHA-256。
 
 ### 许可与支持
 

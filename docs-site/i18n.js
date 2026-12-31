@@ -133,6 +133,17 @@
   pair('dl.hash.d', 'After downloading, open PowerShell in the installer folder and run the command below. The output should match the corresponding line in SHA256SUMS.txt:', '下载后，在安装包所在目录打开 PowerShell 执行以下命令，输出应与 SHA256SUMS.txt 中对应行一致：');
   pair('dl.note', 'The installer is not code-signed, so Windows SmartScreen may show a warning — choose "More info" → "Run anyway". Nexus is licensed under PolyForm Noncommercial 1.0.0: free for personal, education and other noncommercial use, source on GitHub; commercial use requires prior written permission from the author.', '安装包未做代码签名，Windows SmartScreen 可能弹出警告，请选择「更多信息」→「仍要运行」。Nexus 采用 PolyForm Noncommercial 1.0.0 许可：个人、教育及其他非商业用途免费，源码在 GitHub 公开；商业用途需事先获得作者书面许可。');
 
+  // Download sources (mainland China access & checksum verification)
+  pair('dl.source.pages', 'The buttons above use this-site fixed-name direct links (served by GitHub Pages). Try these first.', '上方按钮使用本站固定名直链（由 GitHub Pages 提供），建议优先尝试。');
+  pair('dl.source.github', 'Explicit GitHub backup', 'GitHub 备用链接');
+  pair('dl.source.checksum', 'SHA256SUMS.txt checksums (GitHub Release)', 'SHA256SUMS.txt 校验文件（GitHub Release）');
+  pair('dl.source.stable.checksum', 'Stable installer checksum', '稳定安装包校验文件');
+  pair('dl.source.mirror', 'Verified backup mirror (owner-configured)', '已验证的备用镜像');
+  pair('dl.copy', 'Copy link', '复制链接');
+  pair('dl.copy.ok', 'Copied', '已复制');
+  pair('dl.copy.fail', 'Copy failed — right-click the link to copy it', '复制失败——请右键链接手动复制');
+  pair('dl.cn.note', 'Users in mainland China: GitHub, GitHub Pages or the .NET download used by the lite installer may be affected by network conditions. Try the this-site link first, then the explicit GitHub backup, and verify SHA-256. No verified mainland mirror is currently provided.', '中国大陆用户：GitHub、GitHub Pages 或轻量版安装时的 .NET 下载可能受网络影响；请优先使用本站直链，失败时手动尝试 GitHub 备用链接，并核对 SHA-256。仓库目前没有已验证的国内镜像。');
+
   // Support
   pair('sec.sup.t', 'Support development', '支持开发');
   pair('sec.sup.d', 'Nexus is free for personal, education and other noncommercial use, with source on GitHub. If it saved you time, buy the author a coffee ☕', 'Nexus 对个人、教育及其他非商业用途免费，源码公开在 GitHub。如果它为你节省了时间，欢迎请作者喝杯咖啡 ☕');
