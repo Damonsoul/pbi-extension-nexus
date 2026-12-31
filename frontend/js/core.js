@@ -37,16 +37,21 @@ function toggleSidebar() {
 
 window.addEventListener('appBridgeready', async function() {
     applySidebarState();
-    try {
-        const runtime = await appBridge.api.dotnet_status();
-        if (runtime && runtime.available === false && typeof showNexusToast === 'function') {
-            // 安装器已自动安装运行时；仍缺失时提示功能降级（连接/查询正常，模型写入走降级路径）。
-            var msg = (window.nexusT && window.nexusT('Model write features run in compatibility mode. Install the .NET 8 runtime for best performance.'))
-                || 'Model write features run in compatibility mode. Install the .NET 8 runtime for best performance.';
-            showNexusToast(msg);
-        }
-    } catch (e) { /* 自检失败不阻断启动 */ }
-    await scanPorts(true);
+    // 自检与端口扫描互不依赖：两个命令在 Rust 侧都是 spawn_blocking，
+    // 同时发起可避免 CoreCLR 初始化的耗时串行叠加到实例列表出现之前。
+    const runtimeReady = (async function() {
+        try {
+            const runtime = await appBridge.api.dotnet_status();
+            if (runtime && runtime.available === false && typeof showNexusToast === 'function') {
+                // 安装器已自动安装运行时；仍缺失时提示功能降级（连接/查询正常，模型写入走降级路径）。
+                var msg = (window.nexusT && window.nexusT('Model write features run in compatibility mode. Install the .NET 8 runtime for best performance.'))
+                    || 'Model write features run in compatibility mode. Install the .NET 8 runtime for best performance.';
+                showNexusToast(msg);
+            }
+        } catch (e) { /* 自检失败不阻断启动 */ }
+    })();
+    const portsReady = scanPorts(true);
+    await Promise.all([runtimeReady, portsReady]);
     loadSettings();
     loadBranding(); 
     if (typeof initModelView === 'function') initModelView();
@@ -297,7 +302,8 @@ async function scanPorts(isAutoInit = false) {
     if (isAutoInit && instances.length > 0) {
         // 启动时自动连接第一个已运行的 Power BI Desktop 实例。
         s.value = String(instances[0].port);
-        setTimeout(() => connectPBI(), 100);
+        // 扫描完成后立即发起自动连接，不再额外空等固定的 100ms。
+        connectPBI();
     } else if (instances.length === 0) {
         const container = document.getElementById('model-tree-container');
         if (container) container.innerHTML = '<div class="text-center p-5 text-muted"><i class="bi bi-exclamation-circle fs-2"></i><br>No running Power BI Desktop detected</div>';
