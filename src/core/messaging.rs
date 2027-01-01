@@ -1,4 +1,4 @@
-//! 消息平台集成（Telegram / Discord / 飞书 / 企业微信）的纯函数层。
+//! 消息平台集成（Telegram / Discord / 飞书 / Lark / 企业微信 / 钉钉）的纯函数层。
 //!
 //! 这里只负责"配置 ↔ 报文"的转换、长度切分与响应解析，不发请求、不碰配置文件，
 //! 方便做单元测试；实际的 HTTP 调用在 `commands.rs::msg_send` 里。
@@ -7,14 +7,17 @@
 //! - Telegram：按 Unicode 码点计 4096 上限；解析模式被拒时回退为纯文本重发一次。
 //! - Discord：2000 字符上限，优先在换行处切、其次空格、最后硬切；未闭合的代码块
 //!   标记会带到下一段，避免后半段渲染成"半个代码块"。
-//! - 飞书：先发富文本 post（md 标签，≤28KB），被拒则退回 text；token 带过期缓存。
+//! - 飞书 / Lark：先发富文本 post（md 标签，≤28KB），被拒则退回 text；token 带过期缓存。
+//!   两者 API 完全一致，只是域名不同（feishu → open.feishu.cn，lark → open.larksuite.com）。
 //! - 企业微信：text 2048 字节 / markdown 4096 字节上限，按字节截断；token 带过期缓存。
+//! - 钉钉：自定义群机器人 webhook，发 markdown（≤20000 字节，超长截断并注明）；
+//!   有加签密钥时按 timestamp + "\n" + secret 做 HMAC-SHA256 加签。
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 /// 支持的消息平台标识（与配置里 `platform` 字段一致）。
-pub const PLATFORMS: [&str; 4] = ["telegram", "discord", "feishu", "wecom"];
+pub const PLATFORMS: [&str; 6] = ["telegram", "discord", "feishu", "wecom", "lark", "dingtalk"];
 
 /// 各平台单条消息的长度上限。
 pub const TELEGRAM_TEXT_LIMIT: usize = 4096;
@@ -24,12 +27,18 @@ pub const FEISHU_POST_LIMIT_BYTES: usize = 28 * 1024;
 pub const FEISHU_TEXT_CHUNK_LIMIT: usize = 20_000;
 pub const WECOM_TEXT_LIMIT_BYTES: usize = 2048;
 pub const WECOM_MARKDOWN_LIMIT_BYTES: usize = 4096;
+/// 钉钉 markdown 正文上限（官方限制 20000 字节）。
+pub const DINGTALK_MARKDOWN_LIMIT_BYTES: usize = 20_000;
+/// 钉钉 markdown 超长截断后追加的提示。
+pub const DINGTALK_TRUNCATED_NOTE: &str = "\n\n…（内容过长，已截断）";
+/// 钉钉通知标题缺省值（正文第一行为空时使用）。
+pub const DINGTALK_DEFAULT_TITLE: &str = "Nexus 通知";
 
 /// 单个消息平台账号配置（存在 config.json 的 `msg_platforms` 数组里）。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct MsgPlatform {
     pub id: String,
-    /// "telegram" | "discord" | "feishu" | "wecom"
+    /// "telegram" | "discord" | "feishu" | "wecom" | "lark" | "dingtalk"
     pub platform: String,
     /// 用户自定义名称
     pub name: String,
@@ -56,15 +65,23 @@ pub struct MsgPlatform {
     /// 企业微信 Agent ID
     #[serde(default)]
     pub agent_id: String,
+    /// 钉钉自定义群机器人 webhook（完整 URL，含 access_token）
+    #[serde(default)]
+    pub webhook: String,
+    /// 钉钉群机器人加签密钥（可选；留空表示未开启加签）
+    #[serde(default)]
+    pub secret: String,
 }
 
 impl MsgPlatform {
     /// 按平台返回"发送前必须非空"的字段名列表（用于配置校验与前端提示）。
+    /// 钉钉的 secret 是可选的加签密钥，不在必填列表里。
     pub fn required_fields(&self) -> &'static [&'static str] {
         match self.platform.as_str() {
             "telegram" | "discord" => &["bot_token", "chat_id"],
-            "feishu" => &["app_id", "app_secret", "chat_id"],
+            "feishu" | "lark" => &["app_id", "app_secret", "chat_id"],
             "wecom" => &["corp_id", "corp_secret", "agent_id"],
+            "dingtalk" => &["webhook"],
             _ => &[],
         }
     }
@@ -80,6 +97,8 @@ impl MsgPlatform {
                 "corp_id" => &self.corp_id,
                 "corp_secret" => &self.corp_secret,
                 "agent_id" => &self.agent_id,
+                "webhook" => &self.webhook,
+                "secret" => &self.secret,
                 _ => "",
             }
         };
@@ -476,7 +495,53 @@ pub fn parse_discord_response(body: &Value) -> Result<Option<String>, String> {
 }
 
 // ---------------------------------------------------------------------------
-// 飞书
+// 平台展示名 / 飞书 & Lark 端点
+// ---------------------------------------------------------------------------
+
+/// 平台类型的中文展示名（用于系统提示词）；未知类型原样返回。
+pub fn platform_label(platform: &str) -> &str {
+    match platform {
+        "telegram" => "Telegram",
+        "discord" => "Discord",
+        "feishu" => "飞书",
+        "lark" => "Lark",
+        "wecom" => "企业微信",
+        "dingtalk" => "钉钉",
+        other => other,
+    }
+}
+
+/// 飞书 Open API 域名。
+pub const FEISHU_BASE_URL: &str = "https://open.feishu.cn";
+/// Lark（国际版飞书）Open API 域名。
+pub const LARK_BASE_URL: &str = "https://open.larksuite.com";
+
+/// 飞书 / Lark 共用同一套 Open API，只是域名不同：lark 走 open.larksuite.com。
+pub fn feishu_api_base(platform: &str) -> &'static str {
+    match platform {
+        "lark" => LARK_BASE_URL,
+        _ => FEISHU_BASE_URL,
+    }
+}
+
+/// tenant_access_token 端点（按平台选域名）。
+pub fn feishu_token_url(platform: &str) -> String {
+    format!(
+        "{}/open-apis/auth/v3/tenant_access_token/internal",
+        feishu_api_base(platform)
+    )
+}
+
+/// 发消息端点（receive_id_type=chat_id，按平台选域名）。
+pub fn feishu_message_url(platform: &str) -> String {
+    format!(
+        "{}/open-apis/im/v1/messages?receive_id_type=chat_id",
+        feishu_api_base(platform)
+    )
+}
+
+// ---------------------------------------------------------------------------
+// 飞书 / Lark
 // ---------------------------------------------------------------------------
 
 /// 飞书 tenant_access_token 请求体。
@@ -495,7 +560,7 @@ pub fn parse_feishu_token_response(body: &Value) -> Result<(String, i64), String
             Ok((t.to_string(), expire.max(60)))
         }
         _ => Err(format!(
-            "Feishu token error: code={} msg={}",
+            "Feishu/Lark token error: code={} msg={}",
             body.get("code").map(Value::to_string).unwrap_or_default(),
             body.get("msg").and_then(Value::as_str).unwrap_or("unknown")
         )),
@@ -558,7 +623,7 @@ pub fn parse_feishu_message_response(body: &Value) -> Result<Option<String>, Str
             .and_then(Value::as_str)
             .map(str::to_string)),
         _ => Err(format!(
-            "Feishu message error: code={} msg={}",
+            "Feishu/Lark message error: code={} msg={}",
             body.get("code").map(Value::to_string).unwrap_or_default(),
             body.get("msg").and_then(Value::as_str).unwrap_or("unknown")
         )),
@@ -657,7 +722,110 @@ pub fn parse_wecom_message_response(body: &Value) -> Result<Option<String>, Stri
 }
 
 // ---------------------------------------------------------------------------
-// Token 缓存（飞书 / 企业微信共用）
+// 钉钉（自定义群机器人 webhook）
+// ---------------------------------------------------------------------------
+
+/// 钉钉加签：`"{timestamp_ms}\n{secret}"` 做 HMAC-SHA256（key = secret）→ Base64 → urlencode。
+/// `timestamp_ms` 为毫秒时间戳，必须与请求 URL 里的 timestamp 参数一致。
+pub fn dingtalk_sign(timestamp_ms: i64, secret: &str) -> String {
+    use base64::Engine as _;
+    let string_to_sign = format!("{timestamp_ms}\n{secret}");
+    let mac = crate::core::sync::hmac_sha256(secret.as_bytes(), string_to_sign.as_bytes());
+    let b64 = base64::engine::general_purpose::STANDARD.encode(mac);
+    percent_encode_component(&b64)
+}
+
+/// RFC 3986 组件编码：只保留 unreserved 字符（A-Z a-z 0-9 - . _ ~），其余按 %XX 转义。
+pub fn percent_encode_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 3);
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                out.push(b as char)
+            }
+            _ => out.push_str(&format!("%{:02X}", b)),
+        }
+    }
+    out
+}
+
+/// 拼出最终请求 URL：有 secret 时追加 `&timestamp=..&sign=..`；没 secret 原样返回。
+pub fn dingtalk_signed_url(webhook: &str, secret: &str, timestamp_ms: i64) -> String {
+    let base = webhook.trim();
+    let secret = secret.trim();
+    if secret.is_empty() {
+        return base.to_string();
+    }
+    let sep = if base.ends_with('?') || base.ends_with('&') {
+        ""
+    } else if base.contains('?') {
+        "&"
+    } else {
+        "?"
+    };
+    format!(
+        "{base}{sep}timestamp={timestamp_ms}&sign={}",
+        dingtalk_sign(timestamp_ms, secret)
+    )
+}
+
+/// 钉钉 markdown 正文：超过 20000 字节时按字节截断（UTF-8 安全）并注明已截断。
+pub fn dingtalk_markdown_text(content: &str) -> String {
+    if content.len() <= DINGTALK_MARKDOWN_LIMIT_BYTES {
+        return content.to_string();
+    }
+    let budget = DINGTALK_MARKDOWN_LIMIT_BYTES.saturating_sub(DINGTALK_TRUNCATED_NOTE.len());
+    let mut out = truncate_bytes(content, budget);
+    out.push_str(DINGTALK_TRUNCATED_NOTE);
+    out
+}
+
+/// 钉钉通知标题（会话列表里显示）：取正文第一行非空内容，去掉 markdown 前缀，限 64 字。
+pub fn dingtalk_title(content: &str) -> String {
+    let line = content
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("");
+    let cleaned = line
+        .trim_start_matches(|c: char| matches!(c, '#' | '>' | '*' | '-' | ' '))
+        .trim();
+    if cleaned.is_empty() {
+        DINGTALK_DEFAULT_TITLE.to_string()
+    } else {
+        truncate_chars(cleaned, 64)
+    }
+}
+
+/// 钉钉 markdown 消息请求体：`{"msgtype":"markdown","markdown":{"title":..,"text":..}}`。
+pub fn build_dingtalk_markdown_payload(content: &str) -> Value {
+    json!({
+        "msgtype": "markdown",
+        "markdown": {
+            "title": dingtalk_title(content),
+            "text": dingtalk_markdown_text(content),
+        }
+    })
+}
+
+/// 钉钉机器人响应：`{"errcode":0,"errmsg":"ok"}` 才算成功；非 0 返回错误信息。
+pub fn parse_dingtalk_response(body: &Value) -> Result<Option<String>, String> {
+    match body.get("errcode").and_then(Value::as_i64) {
+        Some(0) => Ok(None),
+        _ => Err(format!(
+            "DingTalk message error: errcode={} errmsg={}",
+            body.get("errcode")
+                .map(Value::to_string)
+                .unwrap_or_default(),
+            body.get("errmsg")
+                .and_then(Value::as_str)
+                .unwrap_or("unknown")
+        )),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Token 缓存（飞书 / Lark / 企业微信共用）
 // ---------------------------------------------------------------------------
 
 /// 一条缓存的 access token。
@@ -1222,5 +1390,140 @@ mod tests {
         assert_eq!(fail["success"], false);
         assert_eq!(fail["error"], "boom");
         assert!(fail.get("message_id").is_none());
+    }
+
+    // ---- Lark / 钉钉 ----
+
+    #[test]
+    fn missing_fields_lark_and_dingtalk() {
+        // Lark 与飞书字段完全一致
+        assert_eq!(
+            platform("lark").missing_fields(),
+            vec!["app_id", "app_secret", "chat_id"]
+        );
+        let mut lark = platform("lark");
+        lark.app_id = "cli_1".into();
+        lark.app_secret = "sec".into();
+        lark.chat_id = "oc_1".into();
+        assert!(lark.missing_fields().is_empty());
+        // 钉钉只有 webhook 必填，secret 可选
+        assert_eq!(platform("dingtalk").missing_fields(), vec!["webhook"]);
+        assert_eq!(platform("dingtalk").required_fields(), &["webhook"]);
+        let mut dt = platform("dingtalk");
+        dt.webhook = "https://oapi.dingtalk.com/robot/send?access_token=x".into();
+        assert!(dt.missing_fields().is_empty());
+    }
+
+    #[test]
+    fn feishu_and_lark_select_base_url() {
+        assert_eq!(feishu_api_base("feishu"), "https://open.feishu.cn");
+        assert_eq!(feishu_api_base("lark"), "https://open.larksuite.com");
+        assert_eq!(
+            feishu_message_url("feishu"),
+            "https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id"
+        );
+        assert_eq!(
+            feishu_message_url("lark"),
+            "https://open.larksuite.com/open-apis/im/v1/messages?receive_id_type=chat_id"
+        );
+        // 两者只差域名，路径完全一致
+        assert_eq!(
+            feishu_token_url("lark").replace("open.larksuite.com", "open.feishu.cn"),
+            feishu_token_url("feishu")
+        );
+        assert!(feishu_token_url("feishu").starts_with("https://open.feishu.cn/"));
+        assert!(feishu_token_url("lark").starts_with("https://open.larksuite.com/"));
+    }
+
+    #[test]
+    fn platform_label_covers_all_platforms() {
+        for p in PLATFORMS {
+            assert_ne!(platform_label(p), p, "platform {p} 应有展示名");
+        }
+        assert_eq!(platform_label("feishu"), "飞书");
+        assert_eq!(platform_label("lark"), "Lark");
+        assert_eq!(platform_label("wecom"), "企业微信");
+        assert_eq!(platform_label("dingtalk"), "钉钉");
+        assert_eq!(platform_label("mystery"), "mystery");
+    }
+
+    #[test]
+    fn dingtalk_sign_matches_known_vector() {
+        // 已知向量（用 node crypto 独立算出）：
+        // HMAC-SHA256(key=secret, msg="{ts}\n{secret}") → base64 → urlencode
+        assert_eq!(
+            dingtalk_sign(1_700_000_000_000, "SECtestsecret"),
+            "7LVwF0dAF3%2F%2BMRRulbpE4y72Ogzykc6bS2nG4I99T4s%3D"
+        );
+        assert_eq!(
+            dingtalk_sign(1_700_000_000_000, ""),
+            "wQEehkxzIwBWYeCJy%2BICeNfgZqNPmpFiMFDT6Qxm81Y%3D"
+        );
+    }
+
+    #[test]
+    fn dingtalk_signed_url_appends_or_keeps_webhook() {
+        let hook = "https://oapi.dingtalk.com/robot/send?access_token=abc";
+        // 没有 secret：webhook 原样返回
+        assert_eq!(dingtalk_signed_url(hook, "", 1_700_000_000_000), hook);
+        assert_eq!(dingtalk_signed_url(hook, "   ", 1_700_000_000_000), hook);
+        assert_eq!(
+            dingtalk_signed_url(hook, "SECtestsecret", 1_700_000_000_000),
+            format!(
+                "{hook}&timestamp=1700000000000&sign=7LVwF0dAF3%2F%2BMRRulbpE4y72Ogzykc6bS2nG4I99T4s%3D"
+            )
+        );
+        // 没有 query 的 URL 用 ? 起头
+        let noq = dingtalk_signed_url("https://example.com/send", "s", 1);
+        assert!(noq.starts_with("https://example.com/send?timestamp=1&sign="));
+    }
+
+    #[test]
+    fn percent_encode_component_escapes_reserved() {
+        assert_eq!(percent_encode_component("aZ0-._~"), "aZ0-._~");
+        assert_eq!(percent_encode_component("a+b/c="), "a%2Bb%2Fc%3D");
+    }
+
+    #[test]
+    fn dingtalk_markdown_payload_truncates_and_titles() {
+        let payload = build_dingtalk_markdown_payload("# 销售日报\n**GMV** 增长 12%");
+        assert_eq!(payload["msgtype"], "markdown");
+        assert_eq!(payload["markdown"]["title"], "销售日报");
+        assert_eq!(payload["markdown"]["text"], "# 销售日报\n**GMV** 增长 12%");
+        // 空正文 → 默认标题
+        assert_eq!(dingtalk_title("   \n  "), DINGTALK_DEFAULT_TITLE);
+        assert_eq!(
+            build_dingtalk_markdown_payload("  ").pointer("/markdown/title"),
+            Some(&json!(DINGTALK_DEFAULT_TITLE))
+        );
+        // 超长截断：≤ 20000 字节且带提示
+        let long = "字".repeat(10_000); // 30000 字节
+        let p = build_dingtalk_markdown_payload(&long);
+        let text = p["markdown"]["text"].as_str().unwrap();
+        assert!(
+            text.len() <= DINGTALK_MARKDOWN_LIMIT_BYTES,
+            "len={}",
+            text.len()
+        );
+        assert!(text.ends_with(DINGTALK_TRUNCATED_NOTE));
+        // 未超长不截断、不加提示
+        let ok_text = "字".repeat(6000); // 18000 字节
+        let p2 = build_dingtalk_markdown_payload(&ok_text);
+        assert_eq!(p2["markdown"]["text"].as_str().unwrap(), ok_text);
+    }
+
+    #[test]
+    fn dingtalk_response_requires_errcode_zero() {
+        assert_eq!(
+            parse_dingtalk_response(&json!({ "errcode": 0, "errmsg": "ok" })),
+            Ok(None)
+        );
+        let bad =
+            parse_dingtalk_response(&json!({ "errcode": 310000, "errmsg": "sign not match" }));
+        let msg = bad.unwrap_err();
+        assert!(msg.contains("310000"), "{msg}");
+        assert!(msg.contains("sign not match"), "{msg}");
+        // 缺 errcode 也算失败
+        assert!(parse_dingtalk_response(&json!({ "errmsg": "oops" })).is_err());
     }
 }

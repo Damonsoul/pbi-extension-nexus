@@ -2082,6 +2082,32 @@ test('cloudMatchPlatform：名称精确 → 名称包含 → id → 平台类型
     assert.equal(M(mixed, 'telegram').platform.id, 'a');
 });
 
+test('cloudMatchPlatform + send_message：支持 dingtalk / lark 平台类型', async () => {
+    const env = makeCloudEnv({});
+    const M = env.window.NexusCloud.cloudMatchPlatform;
+    const list = [
+        { id: 'm_dt', name: '钉钉值班群', platform: 'dingtalk', enabled: true },
+        { id: 'm_lk', name: 'Lark 群', platform: 'lark', enabled: true },
+    ];
+    assert.equal(M(list, 'dingtalk').platform.id, 'm_dt', '平台类型 dingtalk 可按类型匹配');
+    assert.equal(M(list, 'lark').platform.id, 'm_lk', '平台类型 lark 可按类型匹配');
+    assert.equal(M(list, '钉钉值班群').platform.id, 'm_dt', '按名称匹配钉钉');
+    assert.equal(M(list, 'm_lk').platform.id, 'm_lk', '按 id 匹配 Lark');
+
+    const calls = [];
+    const { exec } = envWithTools({
+        get_msg_platforms: async () => ({ success: true, platforms: list }),
+        msg_send: async (id, content, image) => {
+            calls.push({ id, content, image });
+            return { success: true, platform: 'dingtalk', message_id: null };
+        },
+    });
+    const out = await exec('send_message', { platform: 'dingtalk', content: '## 日报\n- 完成' });
+    assert.equal(out.success, true);
+    assert.equal(out.platform_id, 'm_dt');
+    assert.deepEqual(plain(calls), [{ id: 'm_dt', content: '## 日报\n- 完成', image: null }]);
+});
+
 test('工具 send_message：按名称匹配平台并调用 msg_send(platform_id, content, image)', async () => {
     const calls = [];
     const { exec } = envWithTools({

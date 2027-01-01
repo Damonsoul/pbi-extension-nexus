@@ -5507,8 +5507,11 @@ pub async fn msg_send(
     match platform.platform.as_str() {
         "telegram" => send_telegram(&client, &platform, &content, image, timeout).await,
         "discord" => send_discord(&client, &platform, &content, image, timeout).await,
-        "feishu" => send_feishu(&client, state.inner(), &platform, &content, timeout).await,
+        "feishu" | "lark" => {
+            send_feishu(&client, state.inner(), &platform, &content, timeout).await
+        }
         "wecom" => send_wecom(&client, state.inner(), &platform, &content, timeout).await,
+        "dingtalk" => send_dingtalk(&client, &platform, &content, timeout).await,
         other => Err(format!("Unsupported message platform: {other}")),
     }
 }
@@ -5660,7 +5663,17 @@ async fn send_discord(
     msg_outcome("discord", last_id)
 }
 
-/// 取飞书 tenant_access_token：先看内存缓存，过期/没有才请求；成功写入缓存。
+/// 飞书 / Lark 的显示名（两者 API 相同，仅域名不同）。
+fn feishu_label(platform: &str) -> &'static str {
+    if platform == "lark" {
+        "Lark"
+    } else {
+        "Feishu"
+    }
+}
+
+/// 取飞书 / Lark 的 tenant_access_token：先看内存缓存，过期/没有才请求；成功写入缓存。
+/// 域名按 `p.platform` 选择（feishu → open.feishu.cn，lark → open.larksuite.com）。
 async fn feishu_token(
     client: &reqwest::Client,
     st: &AppState,
@@ -5668,7 +5681,9 @@ async fn feishu_token(
     timeout: std::time::Duration,
 ) -> Result<String, String> {
     use crate::core::messaging as m;
-    let key = format!("feishu:{}", p.app_id);
+    let label = feishu_label(&p.platform);
+    // 缓存 key 带上平台类型，避免同一个 app_id 在飞书/Lark 之间串用
+    let key = format!("{}:{}", p.platform, p.app_id);
     let now = msg_now_unix();
     if let Ok(cache) = st.msg_tokens.lock() {
         if let Some(t) = cache.get(&key, now) {
@@ -5676,13 +5691,13 @@ async fn feishu_token(
         }
     }
     let resp = client
-        .post("https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal")
+        .post(m::feishu_token_url(&p.platform))
         .timeout(timeout)
         .json(&m::build_feishu_token_payload(&p.app_id, &p.app_secret))
         .send()
         .await
-        .map_err(|e| format!("Feishu token request failed: {e}"))?;
-    let body = msg_read_json("Feishu", resp).await?;
+        .map_err(|e| format!("{label} token request failed: {e}"))?;
+    let body = msg_read_json(label, resp).await?;
     let (token, expire) = m::parse_feishu_token_response(&body)?;
     if let Ok(mut cache) = st.msg_tokens.lock() {
         cache.put(key, m::CachedToken::new(token.clone(), expire, now));
@@ -5690,22 +5705,25 @@ async fn feishu_token(
     Ok(token)
 }
 
-/// 发一条飞书消息（用给定的 token）。
+/// 发一条飞书 / Lark 消息（用给定的 token）。
 async fn feishu_send_once(
     client: &reqwest::Client,
+    platform: &str,
     token: &str,
     payload: &Value,
     timeout: std::time::Duration,
 ) -> Result<Value, String> {
+    use crate::core::messaging as m;
+    let label = feishu_label(platform);
     let resp = client
-        .post("https://open.feishu.cn/open-apis/im/v1/messages?receive_id_type=chat_id")
+        .post(m::feishu_message_url(platform))
         .bearer_auth(token)
         .timeout(timeout)
         .json(payload)
         .send()
         .await
-        .map_err(|e| format!("Feishu message request failed: {e}"))?;
-    msg_read_json("Feishu", resp).await
+        .map_err(|e| format!("{label} message request failed: {e}"))?;
+    msg_read_json(label, resp).await
 }
 
 async fn send_feishu(
@@ -5716,7 +5734,7 @@ async fn send_feishu(
     timeout: std::time::Duration,
 ) -> Result<Value, String> {
     use crate::core::messaging as m;
-    let key = format!("feishu:{}", p.app_id);
+    let key = format!("{}:{}", p.platform, p.app_id);
     let mut token = feishu_token(client, st, p, timeout).await?;
 
     // 先试 post（富文本 md），再退回 text；post 报文过大时直接用 text
@@ -5728,14 +5746,14 @@ async fn send_feishu(
 
     let mut last_body = Value::Null;
     for (i, payload) in attempts.iter().enumerate() {
-        last_body = feishu_send_once(client, &token, payload, timeout).await?;
+        last_body = feishu_send_once(client, &p.platform, &token, payload, timeout).await?;
         // token 失效 → 清缓存重取一次再发
         if m::feishu_should_retry_token(&last_body) {
             if let Ok(mut cache) = st.msg_tokens.lock() {
                 cache.invalidate(&key);
             }
             token = feishu_token(client, st, p, timeout).await?;
-            last_body = feishu_send_once(client, &token, payload, timeout).await?;
+            last_body = feishu_send_once(client, &p.platform, &token, payload, timeout).await?;
         }
         if last_body.get("code").and_then(Value::as_i64) == Some(0) {
             break;
@@ -5747,7 +5765,7 @@ async fn send_feishu(
     }
 
     let message_id = m::parse_feishu_message_response(&last_body)?;
-    msg_outcome("feishu", message_id)
+    msg_outcome(&p.platform, message_id)
 }
 
 /// 取企业微信 access_token：先看内存缓存，过期/没有才请求；成功写入缓存。
@@ -5829,4 +5847,29 @@ async fn send_wecom(
     }
     let message_id = m::parse_wecom_message_response(&last_body)?;
     msg_outcome("wecom", message_id)
+}
+
+/// 钉钉自定义群机器人：POST markdown 到 webhook。
+/// 配了加签密钥（`secret`）时拼上 `&timestamp=..&sign=..`；未配则直接发 webhook。
+/// 只支持文本（markdown），图片参数忽略。
+async fn send_dingtalk(
+    client: &reqwest::Client,
+    p: &crate::core::messaging::MsgPlatform,
+    content: &str,
+    timeout: std::time::Duration,
+) -> Result<Value, String> {
+    use crate::core::messaging as m;
+    let timestamp_ms = msg_now_unix().saturating_mul(1000);
+    let url = m::dingtalk_signed_url(&p.webhook, &p.secret, timestamp_ms);
+    let payload = m::build_dingtalk_markdown_payload(content);
+    let resp = client
+        .post(&url)
+        .timeout(timeout)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("DingTalk request failed: {e}"))?;
+    let body = msg_read_json("DingTalk", resp).await?;
+    let message_id = m::parse_dingtalk_response(&body)?;
+    msg_outcome("dingtalk", message_id)
 }

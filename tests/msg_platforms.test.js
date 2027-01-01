@@ -63,7 +63,7 @@ function loadUi(window, api) {
 test('index.html: settings integration tab contains the Message Platforms card and form elements', () => {
     assert.match(HTML, /<div class="settings-section nx-settings-card" id="msgplat-section">/);
     assert.match(HTML, /data-i18n="Message Platforms"/);
-    assert.match(HTML, /data-i18n="Configure Telegram, Feishu, WeCom or Discord accounts/);
+    assert.match(HTML, /data-i18n="Configure Telegram, Feishu, Lark, WeCom, DingTalk or Discord accounts/);
     assert.match(HTML, /id="msgplat-list"/);
     assert.match(HTML, /id="msgplat-empty"/);
     assert.match(HTML, /id="msgplat-form"/);
@@ -71,23 +71,27 @@ test('index.html: settings integration tab contains the Message Platforms card a
     assert.match(HTML, /id="msgplat-save-btn"/);
     assert.match(HTML, /id="msgplat-cancel-btn"/);
     assert.match(HTML, /id="msgplat-platform"/);
-    for (const opt of ['telegram', 'feishu', 'wecom', 'discord']) {
+    for (const opt of ['telegram', 'feishu', 'lark', 'wecom', 'dingtalk', 'discord']) {
         assert.match(HTML, new RegExp(`<option value="${opt}">`), `platform option ${opt}`);
     }
-    // 7 inputs: bot_token, chat_id, app_id, app_secret, corp_id, corp_secret, agent_id
-    for (const f of ['bot-token', 'chat-id', 'app-id', 'app-secret', 'corp-id', 'corp-secret', 'agent-id']) {
+    // 9 inputs: bot_token, chat_id, app_id, app_secret, corp_id, corp_secret, agent_id, webhook, secret
+    for (const f of ['bot-token', 'chat-id', 'app-id', 'app-secret', 'corp-id', 'corp-secret', 'agent-id', 'webhook', 'secret']) {
         assert.match(HTML, new RegExp(`id="msgplat-${f}"`), `missing input msgplat-${f}`);
     }
     // secrets must be password inputs; non-secrets must not be
-    for (const f of ['bot-token', 'app-secret', 'corp-secret']) {
+    for (const f of ['bot-token', 'app-secret', 'corp-secret', 'secret']) {
         assert.match(HTML, new RegExp(`<input[^>]*type="password"[^>]*id="msgplat-${f}"`), `msgplat-${f} should be a password input`);
     }
-    for (const f of ['chat-id', 'app-id', 'corp-id', 'agent-id']) {
+    for (const f of ['chat-id', 'app-id', 'corp-id', 'agent-id', 'webhook']) {
         assert.match(HTML, new RegExp(`<input[^>]*type="text"[^>]*id="msgplat-${f}"`), `msgplat-${f} should be a text input`);
     }
-    // bot_token is shared by telegram+discord; chat_id by telegram+discord+feishu
+    // bot_token is shared by telegram+discord; chat_id by telegram+discord+feishu+lark
     assert.match(HTML, /data-platform="telegram discord"[^>]*>[\s\S]*?id="msgplat-bot-token"/);
-    assert.match(HTML, /data-platform="telegram discord feishu"[^>]*>[\s\S]*?id="msgplat-chat-id"/);
+    assert.match(HTML, /data-platform="telegram discord feishu lark"[^>]*>[\s\S]*?id="msgplat-chat-id"/);
+    // 钉钉 webhook/secret 只在 dingtalk 下显示；Lark 与飞书共用 app_id/app_secret/chat_id
+    assert.match(HTML, /data-platform="dingtalk"[^>]*>[\s\S]*?id="msgplat-webhook"/);
+    assert.match(HTML, /data-platform="dingtalk"[^>]*>[\s\S]*?id="msgplat-secret"/);
+    assert.match(HTML, /data-platform="feishu lark"[^>]*>[\s\S]*?id="msgplat-app-id"/);
     // script tag included
     assert.match(HTML, /<script src="js\/msg_platforms\.js/);
 });
@@ -101,7 +105,7 @@ test('index.html: Message Platforms card lives inside #tab-integration and not i
     assert.ok(card.classList.contains('settings-section') && card.classList.contains('nx-settings-card'));
     const h6 = card.querySelector('.settings-section-head h6');
     assert.equal(h6?.getAttribute('data-i18n'), 'Message Platforms');
-    assert.equal(doc.querySelectorAll('#msgplat-form .msgplat-field').length, 7);
+    assert.equal(doc.querySelectorAll('#msgplat-form .msgplat-field').length, 9);
 });
 
 test('msg_platforms.js: applyPlatformFields toggles visibility and relabels chat_id per platform', () => {
@@ -128,10 +132,20 @@ test('msg_platforms.js: applyPlatformFields toggles visibility and relabels chat
     assert.equal(doc.getElementById('msgplat-chat-id-label').textContent, 'Chat ID');
     assert.deepEqual(visibleInputs(), ['app_id', 'app_secret', 'chat_id']);
 
+    ui.applyPlatformFields('lark');
+    assert.equal(doc.getElementById('msgplat-chat-id-label').textContent, 'Chat ID');
+    assert.deepEqual(visibleInputs(), ['app_id', 'app_secret', 'chat_id']);
+
     ui.applyPlatformFields('wecom');
     assert.deepEqual(visibleInputs(), ['agent_id', 'corp_id', 'corp_secret']);
     // telegram-only fields hidden under wecom
     assert.ok(doc.getElementById('msgplat-bot-token').closest('.msgplat-field').classList.contains('d-none'));
+
+    ui.applyPlatformFields('dingtalk');
+    assert.deepEqual(visibleInputs(), ['secret', 'webhook']);
+    // 钉钉下飞书/企业微信字段都隐藏
+    assert.ok(doc.getElementById('msgplat-app-id').closest('.msgplat-field').classList.contains('d-none'));
+    assert.ok(doc.getElementById('msgplat-corp-id').closest('.msgplat-field').classList.contains('d-none'));
 });
 
 test('msg_platforms.js: PLATFORM_FIELDS matches HTML data-platform visibility', () => {
@@ -210,11 +224,74 @@ test('bridge.js: API object exports all msg platform functions', () => {
     }
 });
 
+test('bridge.js: dingtalk/lark 平台被接受，编辑时 secret 留空保留旧值', async () => {
+    const { api, store } = loadBridge();
+    let r = await api.save_msg_platform({
+        platform: 'dingtalk', name: '钉钉群',
+        webhook: 'https://oapi.dingtalk.com/robot/send?access_token=tok', secret: 'SECabc',
+    });
+    assert.equal(r.success, true);
+    assert.equal(store.msg_platforms[0].platform, 'dingtalk');
+    assert.equal(store.msg_platforms[0].secret, 'SECabc');
+    const id = r.id;
+    // 编辑：secret 留空 → 保留旧值；webhook 更新
+    r = await api.save_msg_platform({
+        id, platform: 'dingtalk', name: '钉钉群2',
+        webhook: 'https://oapi.dingtalk.com/robot/send?access_token=tok2', secret: '',
+    });
+    assert.equal(r.success, true);
+    assert.equal(store.msg_platforms[0].secret, 'SECabc');
+    assert.equal(store.msg_platforms[0].webhook, 'https://oapi.dingtalk.com/robot/send?access_token=tok2');
+    // Lark 也被接受
+    r = await api.save_msg_platform({ platform: 'lark', name: 'Lark 群', app_id: 'cli_1', app_secret: 's', chat_id: 'oc_1' });
+    assert.equal(r.success, true);
+    const lark = store.msg_platforms.find(x => x.id === r.id);
+    assert.equal(lark.platform, 'lark');
+    assert.equal(lark.app_secret, 's');
+    // 读回时新平台不会被降级成 telegram
+    r = await api.get_msg_platforms();
+    assert.deepEqual(r.platforms.map(p => p.platform).sort(), ['dingtalk', 'lark']);
+});
+
+test('msg_platforms.js: 钉钉只要求 webhook，secret 可留空；缺 webhook 时拦住保存', async () => {
+    const dom = integrationDom();
+    const win = dom.window;
+    const { api, store } = loadBridge();
+    loadUi(win, api);
+    const doc = win.document;
+    await win.NexusMsgPlatforms.refresh();
+    const sel = doc.getElementById('msgplat-platform');
+
+    doc.getElementById('msgplat-add-btn').click();
+    sel.value = 'dingtalk';
+    sel.dispatchEvent(new win.Event('change'));
+    doc.getElementById('msgplat-name').value = '钉钉群';
+    doc.getElementById('msgplat-webhook').value = 'https://oapi.dingtalk.com/robot/send?access_token=tok';
+    doc.getElementById('msgplat-save-btn').click();
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(store.msg_platforms.length, 1);
+    assert.equal(store.msg_platforms[0].platform, 'dingtalk');
+    assert.equal(store.msg_platforms[0].webhook, 'https://oapi.dingtalk.com/robot/send?access_token=tok');
+    assert.equal(store.msg_platforms[0].secret, '');
+
+    // 缺 webhook → 不保存，提示填写必填字段
+    doc.getElementById('msgplat-add-btn').click();
+    sel.value = 'dingtalk';
+    sel.dispatchEvent(new win.Event('change'));
+    doc.getElementById('msgplat-name').value = '钉钉群2';
+    doc.getElementById('msgplat-webhook').value = '';
+    doc.getElementById('msgplat-save-btn').click();
+    await new Promise(r => setTimeout(r, 20));
+    assert.equal(store.msg_platforms.length, 1);
+    assert.match(doc.getElementById('msgplat-status').textContent, /Please fill in all fields/);
+});
+
 test('nexus-i18n.js: zh dictionary covers Message Platforms UI strings', () => {
     // source uses single-quoted keys in the trailing Object.assign(DICT.zh, {...}) block
     const q = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     assert.match(I18N, new RegExp(`['"]Message Platforms['"]\\s*:\\s*['"]消息平台['"]`));
     for (const key of ['Add platform', 'Bot Token', 'Chat ID', 'Channel ID', 'App ID', 'App Secret', 'Corp ID', 'Corp Secret', 'Agent ID',
+        'Lark', 'DingTalk', 'Webhook', 'Secret',
         'Please enter a name', 'Please fill in all fields', 'Message platform saved',
         'Delete the message platform "{name}"? This cannot be undone.']) {
         assert.match(I18N, new RegExp(`['"]${q(key)}['"]\\s*:`), `missing zh entry for ${key}`);

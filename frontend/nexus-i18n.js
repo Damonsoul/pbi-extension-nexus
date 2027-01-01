@@ -2213,7 +2213,7 @@
     // ---- 消息平台（Message Platforms）----
     Object.assign(DICT.zh, {
         'Message Platforms': '消息平台',
-        'Configure Telegram, Feishu, WeCom or Discord accounts so analysis results can be sent from the Nexus chat.': '配置 Telegram、飞书、企业微信或 Discord 账号，在灵枢对话中发送分析结果。',
+        'Configure Telegram, Feishu, Lark, WeCom, DingTalk or Discord accounts so analysis results can be sent from the Nexus chat.': '配置 Telegram、飞书、Lark、企业微信、钉钉或 Discord 账号，在灵枢对话中发送分析结果。',
         'No message platforms configured yet.': '尚未配置消息平台。',
         'Add platform': '添加平台',
         'Bot Token': 'Bot Token',
@@ -2226,6 +2226,10 @@
         'Agent ID': '应用 AgentId',
         'WeCom': '企业微信',
         'Feishu': '飞书',
+        'Lark': 'Lark',
+        'DingTalk': '钉钉',
+        'Webhook': 'Webhook 地址',
+        'Secret': '加签密钥',
         'Disabled': '已禁用',
         '(unchanged)': '（保持不变）',
         'Please enter a name': '请输入名称',

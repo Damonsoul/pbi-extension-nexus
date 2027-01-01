@@ -15,23 +15,29 @@
         telegram: ['bot_token', 'chat_id'],
         discord: ['bot_token', 'chat_id'],
         feishu: ['app_id', 'app_secret', 'chat_id'],
+        lark: ['app_id', 'app_secret', 'chat_id'],
         wecom: ['corp_id', 'corp_secret', 'agent_id'],
+        dingtalk: ['webhook', 'secret'],
     };
-    const ALL_FIELDS = ['bot_token', 'chat_id', 'app_id', 'app_secret', 'corp_id', 'corp_secret', 'agent_id'];
-    const SECRET_FIELDS = ['bot_token', 'app_secret', 'corp_secret'];
+    // 可留空的字段（钉钉加签密钥是可选的）
+    const OPTIONAL_FIELDS = ['secret'];
+    const ALL_FIELDS = ['bot_token', 'chat_id', 'app_id', 'app_secret', 'corp_id', 'corp_secret', 'agent_id', 'webhook', 'secret'];
+    const SECRET_FIELDS = ['bot_token', 'app_secret', 'corp_secret', 'secret'];
     // 字段在哪些平台下显示（空格分隔，和 HTML data-platform 对应）
     const FIELD_PLATFORMS = {
         bot_token: 'telegram discord',
-        chat_id: 'telegram discord feishu',
-        app_id: 'feishu',
-        app_secret: 'feishu',
+        chat_id: 'telegram discord feishu lark',
+        app_id: 'feishu lark',
+        app_secret: 'feishu lark',
         corp_id: 'wecom',
         corp_secret: 'wecom',
         agent_id: 'wecom',
+        webhook: 'dingtalk',
+        secret: 'dingtalk',
     };
     // chat_id 在不同平台下的标签文案
-    const CHAT_ID_LABEL = { telegram: 'Chat ID', discord: 'Channel ID', feishu: 'Chat ID' };
-    const PLATFORM_LABEL = { telegram: 'Telegram', discord: 'Discord', feishu: 'Feishu', wecom: 'WeCom' };
+    const CHAT_ID_LABEL = { telegram: 'Chat ID', discord: 'Channel ID', feishu: 'Chat ID', lark: 'Chat ID' };
+    const PLATFORM_LABEL = { telegram: 'Telegram', discord: 'Discord', feishu: 'Feishu', lark: 'Lark', wecom: 'WeCom', dingtalk: 'DingTalk' };
 
     let editingId = null; // null = 新增
     let cache = [];
@@ -54,6 +60,7 @@
             id: '', platform: 'telegram', name: '', enabled: true,
             bot_token: '', chat_id: '', app_id: '', app_secret: '',
             corp_id: '', corp_secret: '', agent_id: '',
+            webhook: '', secret: '',
         }, p || {});
     }
 
@@ -183,7 +190,7 @@
         const platform = $('#msgplat-platform').value;
         const name = val('name');
         if (!name) { status(T('Please enter a name'), true); return; }
-        const missing = PLATFORM_FIELDS[platform].filter(f => !val(f));
+        const missing = PLATFORM_FIELDS[platform].filter(f => !OPTIONAL_FIELDS.includes(f) && !val(f));
         if (missing.length) { status(T('Please fill in all fields'), true); return; }
         const p = readForm();
         if (editingId) p.id = editingId;
@@ -225,7 +232,7 @@
         await refresh();
     }
 
-    window.NexusMsgPlatforms = { init, refresh, applyPlatformFields, PLATFORM_FIELDS, FIELD_PLATFORMS };
+    window.NexusMsgPlatforms = { init, refresh, applyPlatformFields, PLATFORM_FIELDS, FIELD_PLATFORMS, OPTIONAL_FIELDS, SECRET_FIELDS };
     // 设置页加载后初始化（loadSettings 是 async，这里延迟到 DOM 就绪即可）
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', init);

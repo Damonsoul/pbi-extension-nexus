@@ -807,8 +807,12 @@ pub fn msg_platforms_prompt_block(platforms: &[crate::core::messaging::MsgPlatfo
                 "已停用（不要发送）"
             };
             format!(
-                "- 名称: '{}' | 平台类型: {} | id: {} | {}",
-                name, p.platform, p.id, status
+                "- 名称: '{}' | 平台类型: {} ({}) | id: {} | {}",
+                name,
+                crate::core::messaging::platform_label(&p.platform),
+                p.platform,
+                p.id,
+                status
             )
         })
         .collect();
@@ -1033,11 +1037,11 @@ pub fn cloud_copilot_tools() -> Value {
             "type": "function",
             "function": {
                 "name": "send_message",
-                "description": "把内容发送到用户配置的消息平台（Telegram / 飞书 / 企业微信 / Discord）。仅在用户明确要求发送、推送或转发时调用。content 用 Markdown 组织（标题、要点、表格），并带上当前报表上下文（报表名、当前页面、筛选器/切片器状态），让接收方无需打开报表也能看懂。",
+                "description": "把内容发送到用户配置的消息平台（Telegram / Discord / 飞书 / Lark / 企业微信 / 钉钉）。仅在用户明确要求发送、推送或转发时调用。content 用 Markdown 组织（标题、要点、表格），并带上当前报表上下文（报表名、当前页面、筛选器/切片器状态），让接收方无需打开报表也能看懂。",
                 "parameters": {
                     "type": "object",
                     "properties": {
-                        "platform": { "type": "string", "description": "目标消息平台：平台名称（用户起的名字，如「我的TG」）、平台类型（telegram / feishu / wecom / discord）或平台 id" },
+                        "platform": { "type": "string", "description": "目标消息平台：平台名称（用户起的名字，如「我的TG」）、平台类型（telegram / discord / feishu / lark / wecom / dingtalk）或平台 id" },
                         "content": { "type": "string", "description": "要发送的消息正文，Markdown 格式（标题、要点、表格）" },
                         "image": { "type": "string", "description": "可选：本地图片绝对路径；没有图片时留空" }
                     },
@@ -2161,6 +2165,8 @@ mod tests {
         let desc = f["description"].as_str().unwrap();
         assert!(desc.contains("消息平台"));
         assert!(desc.contains("Markdown"));
+        assert!(desc.contains("钉钉"), "{desc}");
+        assert!(desc.contains("Lark"), "{desc}");
         let props = f["parameters"]["properties"].as_object().unwrap();
         assert!(props.contains_key("platform"));
         assert!(props.contains_key("content"));
@@ -2208,6 +2214,35 @@ mod tests {
         assert!(!block.contains("SECRET-BOT-TOKEN"));
         assert!(!block.contains("SECRET-APP-SECRET"));
         assert!(!block.contains("12345"));
+    }
+
+    #[test]
+    fn msg_platforms_prompt_block_covers_dingtalk_and_lark() {
+        use crate::core::messaging::MsgPlatform;
+        let list = vec![
+            MsgPlatform {
+                id: "m_dt".into(),
+                platform: "dingtalk".into(),
+                name: "钉钉群".into(),
+                enabled: true,
+                webhook: "https://oapi.dingtalk.com/robot/send?access_token=SECRET-WEBHOOK".into(),
+                secret: "SECRET-SIGN".into(),
+                ..Default::default()
+            },
+            MsgPlatform {
+                id: "m_lk".into(),
+                platform: "lark".into(),
+                name: "Lark 群".into(),
+                enabled: true,
+                app_secret: "SECRET-LARK".into(),
+                ..Default::default()
+            },
+        ];
+        let block = msg_platforms_prompt_block(&list);
+        assert!(block.contains("钉钉 (dingtalk)"), "{block}");
+        assert!(block.contains("Lark (lark)"), "{block}");
+        assert!(!block.contains("SECRET"), "{block}");
+        assert!(!block.contains("oapi.dingtalk.com"), "{block}");
     }
 
     #[test]

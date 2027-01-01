@@ -643,14 +643,15 @@
     }
 
     // ---- 消息平台（Telegram / Discord / 飞书 / 企业微信）----
-    const MSG_PLATFORM_TYPES = ["telegram", "discord", "feishu", "wecom"];
-    const MSG_PLATFORM_SECRET_KEYS = ["bot_token", "app_secret", "corp_secret"];
+    const MSG_PLATFORM_TYPES = ["telegram", "discord", "feishu", "lark", "wecom", "dingtalk"];
+    const MSG_PLATFORM_SECRET_KEYS = ["bot_token", "app_secret", "corp_secret", "secret"];
 
     function normalize_msg_platform(p) {
         const out = Object.assign({
             id: "", platform: "telegram", name: "", enabled: true,
             bot_token: "", chat_id: "", app_id: "", app_secret: "",
             corp_id: "", corp_secret: "", agent_id: "",
+            webhook: "", secret: "",
         }, p || {});
         if (!MSG_PLATFORM_TYPES.includes(out.platform)) out.platform = "telegram";
         return out;
