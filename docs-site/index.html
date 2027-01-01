@@ -17,7 +17,6 @@
     <a href="index.html" class="active" data-i18n="nav.home">首页</a>
     <a href="docs.html" data-i18n="nav.docs">文档</a>
     <a href="release.html" data-i18n="nav.release">发布说明</a>
-    <a href="index.html#latest" data-i18n="nav.news">新功能</a>
     <a href="index.html#download" data-i18n="nav.download">下载</a>
   </div>
   <button class="lang-btn" id="lang-btn">EN</button>
@@ -52,24 +51,6 @@
     <div class="spec-row"><h3 data-i18n="feat.pbip.t">PBIP / TMDL 离线编辑</h3><p data-i18n="feat.pbip.d">直接打开 .pbip 项目，无需 Power BI Desktop；TMDL 语言高亮、保存写回文件夹；也支持连接 Power BI Desktop 本地模型（端口 59910）。</p></div>
     <div class="spec-row"><h3 data-i18n="feat.tools.t">建模工具</h3><p data-i18n="feat.tools.d">字段参数表、日期表（农历）、时间智能度量值（YoY / QoQ / MTD / YTD）、节假日表，一键生成，省去重复劳动。</p></div>
     <div class="spec-row"><h3 data-i18n="feat.mcp.t">MCP 服务器</h3><p data-i18n="feat.mcp.d">内置 stdio MCP 服务器，Claude Desktop / Code 通过 MCP 协议查看并修改你连接的语义模型，跨工具协作无障碍。</p></div>
-  </div>
-</div></section>
-
-<section class="section" id="latest"><div class="container">
-  <div class="section-head">
-    <h2 data-i18n="sec.latest.t">近期更新</h2>
-    <p data-i18n="sec.latest.d">v2.2.19 新增本站直链下载、SHA-256 校验与 GitHub 备用链接，并大幅加快本地 Power BI Desktop 检测与连接；v2.2.17 将文档页目录改为移动端折叠抽屉；v2.2.16 带来暖色浅色版文档站点改版。</p>
-  </div>
-  <div class="spec-grid">
-    <div class="spec-row"><h3 data-i18n="lt.dl.t">本站下载与 SHA-256 校验（v2.2.19）</h3><p data-i18n="lt.dl.d">首页由 GitHub Pages 直出固定名安装包，并附 GitHub Release 备用链接、复制链接按钮和每个版本的 SHA256SUMS；下载不会静默切换到镜像，更新器只读取官方 GitHub Release 资产。</p></div>
-    <div class="spec-row"><h3 data-i18n="lt.pbi.t">本地 Power BI 检测与连接提速（v2.2.19）</h3><p data-i18n="lt.pbi.d">WMI 改为按需查询，本地端口跳过必然失败的 HTTP XMLA 探测，catalog 按端口缓存，TOM 预热转到后台；实测扫描 16–92 ms，本地连接中位约 0.8 s（原来约 1.4 s）。</p></div>
-    <div class="spec-row"><h3 data-i18n="lt.pages.t">暖色版站点与联系入口改版（v2.2.16）</h3><p data-i18n="lt.pages.d">GitHub Pages 站点改版为暖色浅色主题；可见邮箱改为「联系作者」mailto 链接；下载按钮改指 GitHub Releases 官方直链；左下角连接筛选框未连接时不再过窄。</p></div>
-    <div class="spec-row"><h3 data-i18n="lt.chat.t">AI 对话体验修复（v2.2.15）</h3><p data-i18n="lt.chat.d">流式输出不再出现中文乱码；默认会话首轮消息也能可靠保存；活跃会话按更新时间排序，回到列表时最近对话排在最前。</p></div>
-    <div class="spec-row"><h3 data-i18n="lt.search.t">设置搜索与统一下拉</h3><p data-i18n="lt.search.d">按关键词快速定位模型配置、同步、备份和集成选项；支持搜索的选择器统一了设置和建模工作流。</p></div>
-    <div class="spec-row"><h3 data-i18n="lt.sync.t">同步与备份</h3><p data-i18n="lt.sync.d">创建本地备份，可选口令加密；通过支持的同步通道导入导出配置、会话和项目副本，重装、换机更容易。</p></div>
-    <div class="spec-row"><h3 data-i18n="lt.cloud.t">云端报表与灵枢 AI</h3><p data-i18n="lt.cloud.d">登录 Power BI 云端环境，浏览工作区，直接在工作区打开报表；报表旁的「灵枢」AI 面板帮你读懂当前报表。</p></div>
-    <div class="spec-row"><h3 data-i18n="lt.pbip.t">PBIP 项目编辑与保存校验</h3><p data-i18n="lt.pbip.d">直接编辑 PBIP 项目文件，保存时校验 TMDL / DAX；实验功能默认关闭，可在设置中显式开启。</p></div>
-    <div class="spec-row"><h3 data-i18n="lt.html.t">HTML 可视化工作区</h3><p data-i18n="lt.html.d">在工作区编辑、预览和测试 HTML 度量值；预览在隔离环境中运行，帮助检查 HTML 可视化效果。</p></div>
   </div>
 </div></section>
 

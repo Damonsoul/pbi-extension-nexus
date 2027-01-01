@@ -11,7 +11,6 @@
   pair('nav.home', 'Home', '首页');
   pair('nav.docs', 'Documentation', '文档');
   pair('nav.release', 'Release Notes', '发布说明');
-  pair('nav.news', "What's New", '新功能');
   pair('nav.download', 'Download', '下载');
   pair('footer.built', 'Made with ♥ for the Power BI community', '用 ♥ 为 Power BI 社区构建');
   pair('footer.license', 'Free for personal, education and other noncommercial use — source on GitHub.', '个人、教育及其他非商业用途免费，源码在 GitHub 公开。');
@@ -51,28 +50,6 @@
   pair('feat.tools.d', 'Field parameter tables, date tables (lunar calendar), time-intelligence measures (YoY / QoQ / MTD / YTD), holiday tables — one click generation.', '字段参数表、日期表（农历）、时间智能度量值（YoY / QoQ / MTD / YTD）、节假日表，一键生成，省去重复劳动。');
   pair('feat.mcp.t', 'MCP Server', 'MCP 服务器');
   pair('feat.mcp.d', 'Built-in stdio MCP server. Claude Desktop / Code connects via MCP protocol to inspect and modify your semantic models. Cross-tool collaboration.', '内置 stdio MCP 服务器，Claude Desktop / Code 通过 MCP 协议查看并修改你连接的语义模型，跨工具协作无障碍。');
-
-  // Latest
-  pair('sec.latest.t', 'Recent updates', '近期更新');
-  pair('sec.latest.d', 'v2.2.19 adds site-hosted downloads with SHA-256 verification and GitHub backup links, and makes local Power BI Desktop detection and connection much faster. v2.2.17 turned the docs table of contents into a collapsible drawer on mobile; v2.2.16 refreshed the docs site in a warm light theme.', 'v2.2.19 新增本站直链下载、SHA-256 校验与 GitHub 备用链接，并大幅加快本地 Power BI Desktop 检测与连接；v2.2.17 将文档页目录改为移动端折叠抽屉；v2.2.16 带来暖色浅色版文档站点改版。');
-  pair('lt.dl.t', 'Site downloads & SHA-256 verification (v2.2.19)', '本站下载与 SHA-256 校验（v2.2.19）');
-  pair('lt.dl.d', 'The homepage serves fixed-name installers directly from GitHub Pages, with GitHub Release backup links, copy-link buttons and SHA256SUMS for every release. Downloads are never silently redirected to a mirror; the updater only reads official GitHub Release assets.', '首页由 GitHub Pages 直出固定名安装包，并附 GitHub Release 备用链接、复制链接按钮和每个版本的 SHA256SUMS；下载不会静默切换到镜像，更新器只读取官方 GitHub Release 资产。');
-  pair('lt.pbi.t', 'Faster local Power BI detection & connection (v2.2.19)', '本地 Power BI 检测与连接提速（v2.2.19）');
-  pair('lt.pbi.d', 'WMI is now queried only when needed, local ports skip the HTTP XMLA probe that always fails, catalogs are cached per port and TOM warm-up runs in the background; scanning takes 16–92 ms and the median local connection about 0.8 s (previously about 1.4 s).', 'WMI 改为按需查询，本地端口跳过必然失败的 HTTP XMLA 探测，catalog 按端口缓存，TOM 预热转到后台；实测扫描 16–92 ms，本地连接中位约 0.8 s（原来约 1.4 s）。');
-  pair('lt.pages.t', 'Warm light-theme site & contact refresh (v2.2.16)', '暖色版站点与联系入口改版（v2.2.16）');
-  pair('lt.pages.d', 'The GitHub Pages site is redesigned in a warm light theme; visible emails become a "Contact the author" mailto link; download buttons point to official GitHub Releases links; the sidebar connection filter keeps a usable width when disconnected.', 'GitHub Pages 站点改版为暖色浅色主题；可见邮箱改为「联系作者」mailto 链接；下载按钮改指 GitHub Releases 官方直链；左下角连接筛选框未连接时不再过窄。');
-  pair('lt.chat.t', 'AI chat fixes (v2.2.15)', 'AI 对话体验修复（v2.2.15）');
-  pair('lt.chat.d', 'Streaming output no longer garbles Chinese text; first-turn messages of the default session are saved reliably; the session list sorts by update time so active conversations stay on top.', '流式输出不再出现中文乱码；默认会话首轮消息也能可靠保存；活跃会话按更新时间排序，回到列表时最近对话排在最前。');
-  pair('lt.search.t', 'Settings search & unified selectors', '设置搜索与统一下拉');
-  pair('lt.search.d', 'Find model, sync, backup, integration and about settings by keyword. Searchable selectors make settings and modeling workflows more consistent.', '按关键词快速定位模型配置、同步、备份和集成选项；支持搜索的选择器统一了设置和建模工作流。');
-  pair('lt.sync.t', 'Sync & backup', '同步与备份');
-  pair('lt.sync.d', 'Create local backups with optional password encryption. Import and export configuration, conversations and project copies through supported sync channels.', '创建本地备份，可选口令加密；通过支持的同步通道导入导出配置、会话和项目副本，重装、换机更容易。');
-  pair('lt.cloud.t', 'Cloud reports & Nexus Insight', '云端报表与灵枢 AI');
-  pair('lt.cloud.d', 'Sign in to Power BI cloud environments, browse workspaces, open reports, and ask the Nexus Insight panel beside the report about what you see.', '登录 Power BI 云端环境，浏览工作区，直接在工作区打开报表；报表旁的「灵枢」AI 面板帮你读懂当前报表。');
-  pair('lt.pbip.t', 'PBIP editing & save-time validation', 'PBIP 项目编辑与保存校验');
-  pair('lt.pbip.d', 'Edit PBIP project files directly and validate TMDL / DAX before saving. Experimental gate is off by default and can be enabled explicitly in settings.', '直接编辑 PBIP 项目文件，保存时校验 TMDL / DAX；实验功能默认关闭，可在设置中显式开启。');
-  pair('lt.html.t', 'HTML visualization workspace', 'HTML 可视化工作区');
-  pair('lt.html.d', 'Edit, preview, and test HTML measures in a dedicated workspace. Isolated previews help inspect HTML visualizations while treating content as untrusted.', '在工作区编辑、预览和测试 HTML 度量值；预览在隔离环境中运行，帮助检查 HTML 可视化效果。');
 
   // Editor highlight
   pair('sec.editor.t', 'Write DAX without memorizing', '写 DAX，不再靠记忆');
