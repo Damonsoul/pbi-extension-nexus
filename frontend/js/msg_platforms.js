@@ -119,7 +119,7 @@
         sw.className = 'form-check form-switch nx-switch-only';
         const swId = 'msgplat-sw-' + p.id;
         sw.innerHTML = '<input class="form-check-input" type="checkbox" id="' + swId + '"'
-            + (p.enabled ? ' checked' : '') + '><label class="form-check-label visually-hidden" for="' + swId + '">Enabled</label>';
+            + (p.enabled ? ' checked' : '') + '><label class="form-check-label visually-hidden" for="' + swId + '">' + T('Enabled') + '</label>';
         sw.querySelector('input').addEventListener('change', async (ev) => {
             const r = await window.appBridge.api.set_msg_platform_enabled(p.id, ev.target.checked);
             if (!r || r.success === false) {
