@@ -22,7 +22,7 @@
   pair('meta.release.title', 'Release Notes — Nexus', '发布说明 — Nexus');
 
   // Hero
-  pair('hero.badge', 'v2.2.20', 'v2.2.20');
+  pair('hero.badge', 'v2.2.21', 'v2.2.21');
   pair('hero.badge.os', 'Windows 10/11 x64', 'Windows 10/11 x64');
   pair('hero.title1', 'The complete workbench', 'Power BI 语义模型的');
   pair('hero.title2', 'for Power BI semantic models', '全能工作台');
@@ -245,15 +245,33 @@
 
   // ---- Rich release notes (bilingual, rendered by release.html) ----
   const RICH = {
+    "2221": {
+      en: { tag: "v2.2.21", title: "Answer-level A/B/C provenance tags for Nexus Insight", date: "2027-01-01", lead: "Current main line. Every Nexus Insight answer now ends with an A/B/C provenance badge — Verified, Cited or Unverified — derived by the app from the turn's tool-call trace rather than the model's own self-assessment.", bullets: [
+        "Verified (A): the turn successfully read live report data (current Power BI context, report pages, visual data, filter state, bookmarks), completed a report action (navigate, filter, slicer, bookmark, sort) or sent a message — the answer is backed by live data or a platform receipt.",
+        "Cited (B): the answer links to external material while the turn obtained no live report data.",
+        "Unverified (C): every tool call in the turn failed, or the answer contains figures although no tool was called (answered from model knowledge).",
+        "Greetings, concept explanations and other short answers with no tool call, no link and no figures get no badge; messages still streaming or errored are not tagged either.",
+        "Hover or focus a badge to see why it was assigned (successful reads, actions and sends, links cited, failed tool calls); the tag is saved with the message, and older messages are computed from their tool trace.",
+        "Scope: the Nexus Insight chat in cloud reports only — the local-model AI chat is unchanged."
+      ], link: { href: "docs.html#cloud", label: "Cloud reports & Nexus Insight" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.2.21", title: "灵枢回答级 A/B/C 溯源标签", date: "2027-01-01", lead: "当前 main 主线版本。灵枢（云端报表 AI 副驾驶）的每条回答末尾新增 A/B/C 溯源标签——A 已核实、B 有引用、C 未核实；标签由应用按本轮工具调用轨迹确定性派生，不依赖 AI 自评。", bullets: [
+        "A 已核实：本轮成功读取实时报表数据（当前 Power BI 上下文、报表页、图表数据、筛选状态、书签），或成功执行报表操作（翻页、筛选、切片器、应用书签、排序），或成功发送消息——回答有实时数据或平台回执背书。",
+        "B 有引用：回答引用了外部链接，但本轮没有拿到实时报表数据。",
+        "C 未核实：本轮工具调用全部失败，或没有调用任何工具却给出了含数值的回答（纯模型知识作答）。",
+        "纯寒暄、概念解释等无工具、无链接、无数值的回答不打标；生成中或出错的消息也不打标。",
+        "悬停或聚焦徽章可查看判定原因（成功读取、操作、发送的次数，引用链接数，失败次数）；标签随消息记录保存，旧消息按工具轨迹现算。",
+        "适用范围：仅云端报表的灵枢对话，本地模型 AI 对话不在本次改动内。"
+      ], link: { href: "docs.html#cloud", label: "云端报表与灵枢 AI" }, download: { label: "下载最新安装包" } }
+    },
     "2220": {
-      en: { tag: "v2.2.20", title: "Message platforms, Chinese settings text and a cleaner homepage", date: "2027-01-01", lead: "Current main line. This release adds message platform integrations so Nexus Insight can send findings to Telegram, Discord, Feishu, Lark, WeCom and DingTalk, fixes English text left in the Chinese settings UI, and moves the recent-updates block off the site homepage into the release notes page.", bullets: [
+      en: { tag: "v2.2.20", title: "Message platforms, Chinese settings text and a cleaner homepage", date: "2027-01-01", lead: "Previous main line. This release adds message platform integrations so Nexus Insight can send findings to Telegram, Discord, Feishu, Lark, WeCom and DingTalk, fixes English text left in the Chinese settings UI, and moves the recent-updates block off the site homepage into the release notes page.", bullets: [
         "Settings → Integrations → Message Platforms lets you configure Telegram, Discord, Feishu, Lark, WeCom and DingTalk: add several platforms, give each one a name, and enable or disable them individually.",
         "In the Nexus Insight panel the AI can call a send_message tool to post insights from the conversation to a configured platform, matched by its name, platform type or id; disabled platforms are marked as off-limits to the model.",
         "Typing @ in the chat input references a visual of the current report; when the question is sent, the live data behind the referenced visuals is attached to the message for the AI.",
         "English text left over in the Chinese settings UI is now translated, with regression tests for the settings dictionary.",
         "The GitHub Pages homepage no longer shows a recent-updates block; all release history lives on the release notes page (release.html)."
       ], link: { href: "docs.html#cloud", label: "Cloud reports & Nexus Insight" }, download: { label: "Download the latest build" } },
-      zh: { tag: "v2.2.20", title: "消息平台集成、设置页中文化与首页精简", date: "2027-01-01", lead: "当前 main 主线版本。本次新增消息平台集成：灵枢可以把对话里的见解发送到 Telegram、Discord、飞书、Lark、企业微信与钉钉；同时修复中文设置界面下残留的英文文案，并把站点首页的「近期更新」区块移到发布说明页。", bullets: [
+      zh: { tag: "v2.2.20", title: "消息平台集成、设置页中文化与首页精简", date: "2027-01-01", lead: "上一版 main 主线版本。本次新增消息平台集成：灵枢可以把对话里的见解发送到 Telegram、Discord、飞书、Lark、企业微信与钉钉；同时修复中文设置界面下残留的英文文案，并把站点首页的「近期更新」区块移到发布说明页。", bullets: [
         "设置 → 集成 → Message Platforms 支持配置 Telegram、Discord、飞书、Lark、企业微信与钉钉：可添加多个平台、每个单独命名，并单独启用或停用。",
         "灵枢对话中，AI 可调用 send_message 工具把对话里的见解发送到已配置的平台，按平台名称、类型或 id 匹配；已停用的平台会明确告知模型不要发送。",
         "在对话输入框输入 @ 可引用当前报表的可视化元素；发送时会把被引用图表的实时数据附在问题里一起交给 AI。",
