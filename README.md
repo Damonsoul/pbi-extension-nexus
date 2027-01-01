@@ -2,7 +2,7 @@
 
 [English](#english) · [中文](#中文)
 
-Nexus is a Power BI semantic model workbench. The current `main` line is `v2.2.17`, bringing model browsing, DAX editing, AI-assisted modelling, PBIP/TMDL editing, a reusable DAX library, cloud reports and an MCP server into one Windows desktop app.
+Nexus is a Power BI semantic model workbench. The current `main` line is `v2.2.19`, bringing model browsing, DAX editing, AI-assisted modelling, PBIP/TMDL editing, a reusable DAX library, cloud reports and an MCP server into one Windows desktop app.
 
 Documentation with screenshots for most features: [damonsoul.github.io/pbi-extension-nexus](https://damonsoul.github.io/pbi-extension-nexus/)
 

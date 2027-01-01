@@ -23,7 +23,7 @@
   pair('meta.release.title', 'Release Notes — Nexus', '发布说明 — Nexus');
 
   // Hero
-  pair('hero.badge', 'v2.2.17', 'v2.2.17');
+  pair('hero.badge', 'v2.2.19', 'v2.2.19');
   pair('hero.badge.os', 'Windows 10/11 x64', 'Windows 10/11 x64');
   pair('hero.title1', 'The complete workbench', 'Power BI 语义模型的');
   pair('hero.title2', 'for Power BI semantic models', '全能工作台');
@@ -54,7 +54,11 @@
 
   // Latest
   pair('sec.latest.t', 'Recent updates', '近期更新');
-  pair('sec.latest.d', 'v2.2.17 turns the docs table of contents into a collapsible drawer on mobile and fixes narrow-screen navigation, touch targets and heading sizes. v2.2.16 refreshed the docs site in a warm light theme and fixed the sidebar connection filter width; v2.2.15 fixed garbled Chinese in streaming AI replies and session persistence/ordering.', 'v2.2.17 将文档页目录改为移动端折叠抽屉，并修复窄屏导航、触控尺寸与标题字号；v2.2.16 带来暖色浅色版文档站点改版与左下角连接筛选框宽度修复；v2.2.15 修复了 AI 对话的流式中文乱码与会话落盘、排序问题。');
+  pair('sec.latest.d', 'v2.2.19 adds site-hosted downloads with SHA-256 verification and GitHub backup links, and makes local Power BI Desktop detection and connection much faster. v2.2.17 turned the docs table of contents into a collapsible drawer on mobile; v2.2.16 refreshed the docs site in a warm light theme.', 'v2.2.19 新增本站直链下载、SHA-256 校验与 GitHub 备用链接，并大幅加快本地 Power BI Desktop 检测与连接；v2.2.17 将文档页目录改为移动端折叠抽屉；v2.2.16 带来暖色浅色版文档站点改版。');
+  pair('lt.dl.t', 'Site downloads & SHA-256 verification (v2.2.19)', '本站下载与 SHA-256 校验（v2.2.19）');
+  pair('lt.dl.d', 'The homepage serves fixed-name installers directly from GitHub Pages, with GitHub Release backup links, copy-link buttons and SHA256SUMS for every release. Downloads are never silently redirected to a mirror; the updater only reads official GitHub Release assets.', '首页由 GitHub Pages 直出固定名安装包，并附 GitHub Release 备用链接、复制链接按钮和每个版本的 SHA256SUMS；下载不会静默切换到镜像，更新器只读取官方 GitHub Release 资产。');
+  pair('lt.pbi.t', 'Faster local Power BI detection & connection (v2.2.19)', '本地 Power BI 检测与连接提速（v2.2.19）');
+  pair('lt.pbi.d', 'WMI is now queried only when needed, local ports skip the HTTP XMLA probe that always fails, catalogs are cached per port and TOM warm-up runs in the background; scanning takes 16–92 ms and the median local connection about 0.8 s (previously about 1.4 s).', 'WMI 改为按需查询，本地端口跳过必然失败的 HTTP XMLA 探测，catalog 按端口缓存，TOM 预热转到后台；实测扫描 16–92 ms，本地连接中位约 0.8 s（原来约 1.4 s）。');
   pair('lt.pages.t', 'Warm light-theme site & contact refresh (v2.2.16)', '暖色版站点与联系入口改版（v2.2.16）');
   pair('lt.pages.d', 'The GitHub Pages site is redesigned in a warm light theme; visible emails become a "Contact the author" mailto link; download buttons point to official GitHub Releases links; the sidebar connection filter keeps a usable width when disconnected.', 'GitHub Pages 站点改版为暖色浅色主题；可见邮箱改为「联系作者」mailto 链接；下载按钮改指 GitHub Releases 官方直链；左下角连接筛选框未连接时不再过窄。');
   pair('lt.chat.t', 'AI chat fixes (v2.2.15)', 'AI 对话体验修复（v2.2.15）');
@@ -264,13 +268,31 @@
 
   // ---- Rich release notes (bilingual, rendered by release.html) ----
   const RICH = {
+    "2219": {
+      en: { tag: "v2.2.19", title: "Site downloads with SHA-256, faster local Power BI connection", date: "2027-01-01", lead: "Current main line. This release brings the download section of the documentation site up to date with fixed-name installers served directly from GitHub Pages, explicit GitHub Release backup links and checksums, and makes local Power BI Desktop detection and connection noticeably faster.", bullets: [
+        "The homepage download buttons point to fixed-name installers served by GitHub Pages, with a backup row for GitHub Release links, copy-link buttons and SHA-256 verification; the Pages workflow publishes SHA256SUMS.txt as a release asset.",
+        "Downloads are never silently redirected to a mirror: a backup mirror appears only when the owner configures a verified HTTPS endpoint, and the in-app updater only reads official GitHub Release assets.",
+        "Local Power BI Desktop scanning now queries WMI only when the running instance list is incomplete, so a scan usually finishes in 16–92 ms instead of waiting 1–10 s for PowerShell.",
+        "Local MSOLAP ports skip the HTTP XMLA catalog probe that always fails, catalogs are cached per port, TOM warm-up runs in the background, and the frontend checks the .NET status and scans ports in parallel without a fixed 100 ms delay.",
+        "Measured on the developer machine: median local connection about 0.8 s (previously about 1.4 s); model add/edit/delete queries and AI chat tool calls were exercised against a local Desktop instance.",
+        "Sponsorship QR codes are unified at 480×480 so the README and the site display them at the same size."
+      ], link: { href: "index.html#download", label: "Go to the download section" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.2.19", title: "本站下载与 SHA-256 校验、本地 Power BI 连接提速", date: "2027-01-01", lead: "当前 main 主线版本。本次将文档站点下载区补齐：固定名安装包由 GitHub Pages 直出，附 GitHub Release 备用链接与校验值；同时显著加快本地 Power BI Desktop 的检测与连接。", bullets: [
+        "首页下载按钮改指 GitHub Pages 直出的固定名安装包，并新增备用行：GitHub Release 链接、一键复制、SHA-256 校验与镜像说明；Pages 工作流会把 SHA256SUMS.txt 作为 Release 资产发布。",
+        "下载不会静默切换到镜像：只有项目所有者配置了已验证的 HTTPS 端点时才显示备用镜像；应用内更新器只读取官方 GitHub Release 资产。",
+        "本地 Power BI Desktop 扫描改为仅在运行实例信息不完整时才查询 WMI，常规扫描 16–92 ms 即完成，不再等待 1–10 s 的 PowerShell。",
+        "本地 MSOLAP 端口跳过必然失败的 HTTP XMLA catalog 探测，catalog 按端口缓存，TOM 预热转到后台；前端同时查询 .NET 状态与扫描端口，并去掉固定的 100 ms 空等。",
+        "开发机实测：本地连接中位约 0.8 s（原来约 1.4 s）；对本地 Desktop 实例实测了模型的增删改查与 AI 对话中的工具调用。",
+        "赞助二维码统一为 480×480，README 与站点显示尺寸一致。"
+      ], link: { href: "index.html#download", label: "前往下载区" }, download: { label: "下载最新安装包" } }
+    },
     "2217": {
-      en: { tag: "v2.2.17", title: "Mobile-friendly docs pages", date: "2026-12-31", lead: "Current main line. On narrow screens the documentation table of contents becomes a collapsible drawer, and navigation, touch target sizes and heading sizes are adjusted for mobile.", bullets: [
+      en: { tag: "v2.2.17", title: "Mobile-friendly docs pages", date: "2026-12-31", lead: "Previous main line. On narrow screens the documentation table of contents becomes a collapsible drawer, and navigation, touch target sizes and heading sizes are adjusted for mobile.", bullets: [
         "The docs table of contents is now a collapsible drawer on mobile, with open/close labels available in both languages.",
         "Mobile navigation and touch target sizes are adjusted so links and controls are easy to tap on narrow screens.",
         "Heading sizes are tuned for small screens so long titles no longer dominate the page."
       ], link: { href: "docs.html", label: "Read the documentation" }, download: { label: "Download the latest build" } },
-      zh: { tag: "v2.2.17", title: "文档页移动端适配", date: "2026-12-31", lead: "当前 main 主线版本。窄屏下文档页目录改为可折叠抽屉，并调整移动端导航、触控尺寸与标题字号。", bullets: [
+      zh: { tag: "v2.2.17", title: "文档页移动端适配", date: "2026-12-31", lead: "上一版 main 主线版本。窄屏下文档页目录改为可折叠抽屉，并调整移动端导航、触控尺寸与标题字号。", bullets: [
         "文档页目录在移动端改为可折叠抽屉，打开/关闭按钮提供中英文标签。",
         "移动端导航与触控尺寸调整，窄屏下链接和控件更容易点按。",
         "标题字号针对小屏优化，长标题不再占据过多版面。"
@@ -293,12 +315,12 @@
       ], link: { href: "docs.html#latest", label: "查看更新后的文档" }, download: { label: "下载最新安装包" } }
     },
     "2215": {
-      en: { tag: "v2.2.15", title: "AI chat streaming and session fixes", date: "2026-12-31", lead: "Current main line. This patch fixes three AI chat issues: garbled Chinese characters in streaming replies, first-turn messages of the default session not being saved, and the conversation list not surfacing recently active sessions.", bullets: [
+      en: { tag: "v2.2.15", title: "AI chat streaming and session fixes", date: "2026-12-31", lead: "Previous main line. This patch fixes three AI chat issues: garbled Chinese characters in streaming replies, first-turn messages of the default session not being saved, and the conversation list not surfacing recently active sessions.", bullets: [
         "Streaming decoding now buffers incomplete UTF-8 sequences across chunks, so Chinese text no longer appears garbled mid-stream.",
         "The default session creates its conversation record before the first turn is written, so opening questions are persisted too.",
         "Saving a conversation refreshes its updated timestamp, and the session list sorts by that timestamp so active conversations stay on top."
       ], link: { href: "docs.html#ai", label: "AI chat documentation" }, download: { label: "Download the latest build" } },
-      zh: { tag: "v2.2.15", title: "AI 对话流式输出与会话修复", date: "2026-12-31", lead: "当前 main 主线版本。本次补丁修复了 AI 对话的三个问题：流式回复中文乱码、默认会话首轮消息未保存、会话列表不把最近活跃会话排在前面。", bullets: [
+      zh: { tag: "v2.2.15", title: "AI 对话流式输出与会话修复", date: "2026-12-31", lead: "上一版 main 主线版本。本次补丁修复了 AI 对话的三个问题：流式回复中文乱码、默认会话首轮消息未保存、会话列表不把最近活跃会话排在前面。", bullets: [
         "流式解码按完整 UTF-8 序列处理，跨数据块的多字节字符先缓冲，中文不再乱码。",
         "默认会话在首轮写入前补建会话记录，开场提问也能保存。",
         "保存会话时刷新更新时间，会话列表按更新时间倒序，活跃会话排在最前。"
