@@ -430,6 +430,8 @@ pub fn run() {
             commands::sync_now,
             commands::sync_upload,
             commands::sync_reset_state,
+            // 消息平台（Telegram / Discord / 飞书 / 企业微信）
+            commands::msg_send,
             // Python API 兼容层（compat.rs）
             compat::set_current_pbi_name,
             compat::pbi_conn_args,

@@ -65,6 +65,8 @@ pub struct AppState {
     pub token_usage: Mutex<HashMap<String, Value>>,
     /// 云端 Power BI 登录会话（仅内存，不落盘）
     pub cloud: Mutex<Option<CloudSession>>,
+    /// 飞书 / 企业微信 access token 缓存（仅内存，不落盘；key 为 app_id / corp_id）
+    pub msg_tokens: Mutex<crate::core::messaging::TokenCache>,
 }
 
 /// 给客户端 builder 挂上环境变量或 Windows 系统代理。
@@ -275,6 +277,7 @@ impl AppState {
             )),
             token_usage: Mutex::new(HashMap::new()),
             cloud: Mutex::new(None),
+            msg_tokens: Mutex::new(crate::core::messaging::TokenCache::new()),
         })
     }
 

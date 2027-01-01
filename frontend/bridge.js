@@ -642,6 +642,85 @@
         } catch (e) { return asFail(e); }
     }
 
+    // ---- 消息平台（Telegram / Discord / 飞书 / 企业微信）----
+    const MSG_PLATFORM_TYPES = ["telegram", "discord", "feishu", "wecom"];
+    const MSG_PLATFORM_SECRET_KEYS = ["bot_token", "app_secret", "corp_secret"];
+
+    function normalize_msg_platform(p) {
+        const out = Object.assign({
+            id: "", platform: "telegram", name: "", enabled: true,
+            bot_token: "", chat_id: "", app_id: "", app_secret: "",
+            corp_id: "", corp_secret: "", agent_id: "",
+        }, p || {});
+        if (!MSG_PLATFORM_TYPES.includes(out.platform)) out.platform = "telegram";
+        return out;
+    }
+
+    async function get_msg_platforms() {
+        try {
+            const cfg = await ti("config_get");
+            const list = Array.isArray(cfg && cfg.msg_platforms) ? cfg.msg_platforms : [];
+            return { success: true, platforms: list.map(normalize_msg_platform) };
+        } catch (e) { return asFail(e); }
+    }
+
+    async function save_msg_platform(p) {
+        try {
+            if (!p || !MSG_PLATFORM_TYPES.includes(p.platform)) {
+                return { success: false, error: "Unsupported message platform: " + (p && p.platform) };
+            }
+            const cfg = await ti("config_get");
+            const list = Array.isArray(cfg && cfg.msg_platforms) ? cfg.msg_platforms.slice() : [];
+            const item = normalize_msg_platform(p);
+            // 空字符串的密钥字段不覆盖已有值（编辑时留空=保持不变）
+            const prev = list.find(x => x.id === item.id);
+            MSG_PLATFORM_SECRET_KEYS.forEach(k => {
+                if (!item[k] && prev && prev[k]) item[k] = prev[k];
+            });
+            let savedId = item.id;
+            const idx = list.findIndex(x => x.id === item.id);
+            if (savedId && idx >= 0) {
+                list[idx] = item;
+            } else {
+                savedId = "m_" + Math.random().toString(16).slice(2, 10);
+                item.id = savedId;
+                list.push(item);
+            }
+            await ti("config_set", { values: { msg_platforms: list } });
+            return { success: true, id: savedId, platforms: list };
+        } catch (e) { return asFail(e); }
+    }
+
+    async function delete_msg_platform(platform_id) {
+        try {
+            const cfg = await ti("config_get");
+            const list = Array.isArray(cfg && cfg.msg_platforms) ? cfg.msg_platforms : [];
+            const rest = list.filter(x => x.id !== platform_id);
+            await ti("config_set", { values: { msg_platforms: rest } });
+            return { success: true, platforms: rest };
+        } catch (e) { return asFail(e); }
+    }
+
+    async function set_msg_platform_enabled(platform_id, enabled) {
+        try {
+            const cfg = await ti("config_get");
+            const list = Array.isArray(cfg && cfg.msg_platforms) ? cfg.msg_platforms : [];
+            const item = list.find(x => x.id === platform_id);
+            if (!item) return { success: false, error: "Message platform not found" };
+            item.enabled = !!enabled;
+            await ti("config_set", { values: { msg_platforms: list } });
+            return { success: true, id: platform_id, enabled: !!enabled };
+        } catch (e) { return asFail(e); }
+    }
+
+    /** 发送消息到已配置的平台；imagePath 可选（本地图片绝对路径）。 */
+    async function msg_send(platform_id, content, image_path) {
+        try {
+            const r = await ti("msg_send", { platform_id, content, image_path: image_path || null });
+            return Object.assign({ success: false }, r || {});
+        } catch (e) { return asFail(e, "Message send failed"); }
+    }
+
     async function get_providers() {
         try {
             const r = await ti("provider_list");
@@ -2326,6 +2405,7 @@ async function browse_folder() {
         // config
         get_config, save_config,
         get_model_profiles, save_model_profile, delete_model_profile, set_active_profile,
+        get_msg_platforms, save_msg_platform, delete_msg_platform, set_msg_platform_enabled, msg_send,
         get_providers, list_models, validate_provider,
         // dax reference
         dax_list_functions, dax_categories,
