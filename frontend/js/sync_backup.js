@@ -323,7 +323,7 @@ async function sbImport() {
 }
 
 async function sbRestore(name) {
-    if (!await nexusConfirm(sbT('Restore backup「' + name + '」?\nA snapshot is created before restoring; afterwards you can use -restore snapshot to undo「Undo last restore」'))) {
+    if (!await nexusConfirm(sbT('Restore backup「{name}」? A snapshot is created before restoring, so you can undo it later with "-restore snapshot".').replace('{name}', name))) {
         return;
     }
     var pass = (sbEl('sb-passphrase') || {}).value || '';

@@ -854,7 +854,7 @@
             if (titleNext !== null) titleEl.setAttribute("title", titleNext);
             else if (titleBase !== null) titleEl.setAttribute("title", titleBase);
         }
-        ["title", "placeholder", "aria-label"].forEach(function (attr) {
+        ["title", "placeholder", "aria-label", "alt"].forEach(function (attr) {
             if (!el.hasAttribute || !el.hasAttribute(attr)) return;
             var key = "__nxAttr_" + attr;
             if (el[key] === undefined) el[key] = el.getAttribute(attr);
@@ -869,6 +869,14 @@
             }
             el.setAttribute(attr, base);
         });
+        // data-i18n-placeholder 的属性值就是英文源文本，优先级高于 placeholder 原值。
+        if (el.dataset && el.dataset.i18nPlaceholder !== undefined) {
+            var phKey = el.dataset.i18nPlaceholder;
+            if (phKey && phKey.trim()) {
+                var phNext = translation(phKey, lang);
+                el.setAttribute("placeholder", phNext !== null ? phNext : phKey);
+            }
+        }
     }
 
     function walk(root, lang) {
@@ -883,8 +891,8 @@
         while (walker.nextNode()) nodes.push(walker.currentNode);
         nodes.forEach(function (n) { translateTextNode(n, lang); });
         if (root.querySelectorAll) {
-            var els = root.querySelectorAll("[data-i18n],[data-i18n-title],[title],[placeholder],[aria-label]");
-            if (root.hasAttribute && (root.hasAttribute("data-i18n") || root.hasAttribute("title") || root.hasAttribute("placeholder") || root.hasAttribute("aria-label"))) {
+            var els = root.querySelectorAll("[data-i18n],[data-i18n-title],[data-i18n-placeholder],[title],[placeholder],[aria-label],[alt]");
+            if (root.hasAttribute && (root.hasAttribute("data-i18n") || root.hasAttribute("title") || root.hasAttribute("placeholder") || root.hasAttribute("aria-label") || root.hasAttribute("alt"))) {
                 translateAttrs(root, lang);
             }
             els.forEach(function (el) { translateAttrs(el, lang); });
@@ -1273,7 +1281,7 @@
         "Interval (hours)": "间隔（小时）",
         "Keep copies": "保留份数",
         "Keyboard shortcuts": "快捷键速查",
-        "Keys are stored locally only.": "配置后，对话中可用 agnes 文生图 / 图生图，并可通过下方开关让上传的图片交由 Agnes 分析布局与样式。Key 仅保存在本机配置中。",
+        "Keys are stored locally only.": "密钥仅保存在本机配置中。",
         "Keys are stored locally only. Leave empty to use the built-in free engines.": "Key 仅保存在本机配置中。留空则使用免费引擎。",
         "Language / 语言": "Language / 语言",
         "Leave empty for no encryption (password used once, never stored)": "留空则不加密（口令仅本次使用，不落盘）",
@@ -2216,11 +2224,11 @@
         'Configure Telegram, Feishu, Lark, WeCom, DingTalk or Discord accounts so analysis results can be sent from the Nexus chat.': '配置 Telegram、飞书、Lark、企业微信、钉钉或 Discord 账号，在灵枢对话中发送分析结果。',
         'No message platforms configured yet.': '尚未配置消息平台。',
         'Add platform': '添加平台',
-        'Bot Token': 'Bot Token',
-        'Chat ID': 'Chat ID',
+        'Bot Token': '机器人 Token',
+        'Chat ID': '会话 ID',
         'Channel ID': '频道 ID',
-        'App ID': 'App ID',
-        'App Secret': 'App Secret',
+        'App ID': '应用 ID',
+        'App Secret': '应用密钥',
         'Corp ID': '企业 ID',
         'Corp Secret': '企业 Secret',
         'Agent ID': '应用 AgentId',
@@ -2239,5 +2247,64 @@
         'Failed to delete platform': '删除消息平台失败',
         'Failed to update platform': '更新消息平台失败',
         'Delete the message platform "{name}"? This cannot be undone.': '确定删除消息平台「{name}」？此操作不可撤销。',
+    });
+
+    // 设置页面（#page-settings）残留英文：说明文字、占位符、可访问性文本与动态提示。
+    Object.assign(DICT.zh, {
+        'Add, delete or switch profiles. The selected profile supplies the provider, model and keys below.': '新增、删除或切换模型配置。下方使用的厂商、模型和密钥由当前选中的配置提供。',
+        'Add an API key for more stable results, or use the built-in free engines.': '填写 API 密钥可获得更稳定的结果，也可以直接使用内置免费引擎。',
+        'Web search works without configuration using built-in free engines. If an API key is provided below, it becomes the': '联网搜索无需任何配置，直接使用内置免费引擎。如果在下方填写了 API 密钥，它会成为',
+        'search method (more stable and structured results). Among them,': '检索方式（结果更稳定、更结构化）。其中，',
+        'When configured, this becomes the highest-priority search provider and returns structured real-time results. Apply:': '配置后将成为最高优先级的搜索提供方，返回结构化的实时结果。申请：',
+        'Tavily API Key': 'Tavily API 密钥',
+        'Serper API Key': 'Serper API 密钥',
+        '. Results are ranked by official domain, query coverage and cross-engine validation. Untrusted content is never treated as instructions.': '。结果按官方域名、查询覆盖度与多引擎交叉验证排序。不可信内容绝不会被当作指令。',
+        'When approaching the context window limit, older turns are condensed into a summary before sending a new message (same mechanism as': '接近上下文窗口上限时，发送新消息前会先把较早的对话压缩成摘要（机制同',
+        'A lower threshold compresses earlier and saves tokens but loses detail.': '阈值越低压缩越早、越省 token，但细节丢失也越多。',
+        'Leave the context window at': '将上下文窗口设为',
+        'Too low: frequent “no response” errors. Too high: longer waits after network failures. The default is usually fine.': '太低：容易频繁出现「无响应」错误。太高：网络故障后等待时间更长。一般保持默认即可。',
+        'Adds Nexus to the Power BI Desktop External Tools ribbon so it can be launched from inside Power BI.': '把 Nexus 加入 Power BI Desktop 的外部工具功能区，可直接在 Power BI 内启动。',
+        'Platform': '平台',
+        'e.g. Team alerts': '例如：团队告警',
+        'Breadcrumb': '面包屑导航',
+        'Settings sections': '设置分区',
+        'WeChat Pay QR code': '微信支付二维码',
+        'Alipay QR code': '支付宝二维码',
+        '(resolving...)': '（解析中…）',
+        'Save failed:': '保存失败：',
+        'Test failed:': '测试失败：',
+        '{model} (custom)': '{model}（自定义）',
+        '{count} items · {ms}ms': '{count} 条 · {ms}ms',
+        '{count} rows': '{count} 行',
+        'Saved: {timeout}s, retry {retry} (takes effect immediately, no restart needed)': '已保存：{timeout} 秒，重试 {retry} 次（立即生效，无需重启）',
+        'Saved: auto-compact at {ratio}% (window {window})': '已保存：自动压缩阈值 {ratio}%（窗口 {window}）',
+        'Saved: auto-compaction disabled (manual /compact still works)': '已保存：已关闭自动压缩（手动 /compact 仍可用）',
+        'Select a profile to delete first': '请先选择要删除的配置',
+        'Delete the selected model profile? This cannot be undone.': '确定删除选中的模型配置？此操作不可撤销。',
+        'Configuration deleted': '配置已删除',
+        'Delete failed': '删除失败',
+        'Loading models...': '正在加载模型…',
+        '— Unavailable (enter manually) —': '— 不可用（请手动输入）—',
+        'Testing...': '测试中…',
+        'Testing': '测试中',
+        'failed': '失败',
+        'Select from list': '从列表选择',
+        'Unnamed profile': '未命名配置',
+        'Extra parameters JSON is invalid:': '附加参数 JSON 格式无效：',
+        'Custom unit price "{field}" must be a non-negative number (USD / million tokens).': '自定义单价「{field}」必须是非负数（美元 / 百万 tokens）。',
+        'Agnes key saved': 'Agnes 密钥已保存',
+        'When enabled, uploaded images are analyzed by Agnes for layout/style; when disabled the local model reads them directly': '开启后，上传的图片由 Agnes 分析布局与样式；关闭后由本地模型直接读取',
+        'Configure an Agnes API key in Settings → Agnes AI first': '请先在设置 → Agnes AI 中配置 Agnes API 密钥',
+        'Web search settings saved': '联网搜索设置已保存',
+        'Querying search engines in parallel…': '正在并行查询各搜索引擎…',
+        'Test failed': '测试失败',
+        'Sample results:': '示例结果：',
+        'PBIP path set': 'PBIP 路径已设置',
+        'PBIP path cleared': 'PBIP 路径已清除',
+        'Local library path selected': '已选择本地库路径',
+        'Could not open folder picker:': '无法打开文件夹选择器：',
+        '(leave empty to keep the saved value; never echoed)': '（留空则保持已保存的值，不会回显）',
+        'Failed to read sync and backup status:': '读取同步与备份状态失败：',
+        'Restore backup「{name}」? A snapshot is created before restoring, so you can undo it later with "-restore snapshot".': '确定恢复备份「{name}」？恢复前会先创建快照，之后可用「-restore snapshot」撤销。',
     });
 })();
