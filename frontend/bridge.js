@@ -1430,8 +1430,17 @@
                 p = Array.isArray(d) ? d[0] : d;
                 if (!p) return { success: false, canceled: true };
             }
-            const r = await ti("lib_import", { path: p });
-            if (!r || !r.success) return { success: false, msg: (r && r.error) || "Import failed" };
+            const r = await ti("lib_import", { path: p, overwrite: !!overwrite });
+            if (!r || !r.success) {
+                // 冲突时把 conflict / package / path 透传给前端，让用户确认后再覆盖导入。
+                return {
+                    success: false,
+                    msg: (r && r.error) || "Import failed",
+                    conflict: !!(r && r.conflict),
+                    package: (r && r.package) || "",
+                    path: p,
+                };
+            }
             return {
                 success: true, path: p,
                 package: (r.info && r.info.id) || "", version: (r.info && r.info.version) || "1.0.0",

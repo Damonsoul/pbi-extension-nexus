@@ -2919,9 +2919,17 @@ pub fn lib_install(
 }
 
 #[tauri::command]
-pub fn lib_import(state: State<'_, Arc<AppState>>, path: String) -> Result<Value, String> {
+pub fn lib_import(
+    state: State<'_, Arc<AppState>>,
+    path: String,
+    overwrite: Option<bool>,
+) -> Result<Value, String> {
     let bytes = std::fs::read(&path).map_err(|e| format!("读取函数库包失败: {e}"))?;
-    Ok(local_lib::import_daxlib(&state.snapshot_config(), &bytes))
+    Ok(local_lib::import_daxlib(
+        &state.snapshot_config(),
+        &bytes,
+        overwrite.unwrap_or(false),
+    ))
 }
 
 #[tauri::command]

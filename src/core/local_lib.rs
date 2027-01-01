@@ -286,6 +286,10 @@ pub fn list_packages(config: &Config) -> Value {
     if let Ok(entries) = std::fs::read_dir(&root) {
         for e in entries.flatten() {
             let p = e.path();
+            // 跳过隐藏目录（安装时的 .installing-* 临时目录等）。
+            if e.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
             if p.is_dir() && p.join("manifest.daxlib").is_file() {
                 packages.push(pkg_meta(&p));
             }
@@ -387,6 +391,10 @@ pub fn delete_function(config: &Config, id: &str, name: &str) -> Value {
     };
     let p = dir.join("lib").join("functions.tmdl");
     let old = read_text(&p).unwrap_or_default();
+    // 函数不存在时不能返回 success：前端会提示已删除，实际什么都没变。
+    if get_function(&old, name).is_none() {
+        return json!({"success": false, "error": "未找到函数"});
+    }
     let new = replace_block(&old, name, None);
     match std::fs::write(&p, &new) {
         Ok(()) => json!({"success": true, "functions": list_function_names(&new)}),
@@ -597,25 +605,61 @@ fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// 解析市场中某个包的版本目录：version 为空时取版本号最大的可用版本。
+/// 批量安装不带版本号，必须和 market_package 走同一套「空版本取最新」规则，
+/// 否则 lib_install 会把空版本当非法段直接拒绝。
+fn market_version_dir(pkg_dir: &Path, version: &str) -> Option<PathBuf> {
+    let version = version.trim();
+    if version.is_empty() {
+        let mut candidates: Vec<String> = std::fs::read_dir(pkg_dir)
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.path().is_dir() && e.path().join("lib").join("functions.tmdl").is_file())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect();
+        candidates.sort_by(|a, b| {
+            crate::core::daxlib_meta::version_key(a).cmp(&crate::core::daxlib_meta::version_key(b))
+        });
+        candidates.last().map(|v| pkg_dir.join(v))
+    } else {
+        Some(pkg_dir.join(version))
+    }
+}
+
 pub fn install_from_market(config: &Config, id: &str, version: &str) -> Value {
     let root = match lib_root(config) {
         Some(r) => r,
         None => return json!({"success": false, "error": "未配置本地库路径"}),
     };
-    if !safe_segment(id) || !safe_segment(version) {
+    let id = id.trim();
+    let version = version.trim();
+    if !safe_segment(id) || (!version.is_empty() && !safe_segment(version)) {
         return json!({"success": false, "error": "无效的包名或版本"});
     }
-    let first = id.chars().next().unwrap_or('a').to_string();
-    let src = market_root().join(first).join(id).join(version);
-    if !src.is_dir() {
-        return json!({"success": false, "error": "市场中未找到该版本"});
-    }
+    // 市场目录首段字母是小写（与 market_package / resolve_market_entry 一致）。
+    let first = id.chars().next().unwrap_or('a').to_lowercase().to_string();
+    let pkg_dir = market_root().join(&first).join(id);
+    let src = match market_version_dir(&pkg_dir, version) {
+        Some(d) if d.is_dir() => d,
+        Some(_) => return json!({"success": false, "error": "市场中未找到该版本"}),
+        None => return json!({"success": false, "error": "市场中未找到该包"}),
+    };
     let dst = root.join(id);
-    let _ = std::fs::remove_dir_all(&dst);
-    match copy_dir_all(&src, &dst) {
-        Ok(()) => json!({"success": true, "info": pkg_meta(&dst)}),
-        Err(e) => json!({"success": false, "error": format!("安装失败: {}", e)}),
+    // 先复制到隐藏临时目录，成功后再替换旧包，复制失败不会把已装好的包删掉。
+    let tmp = root.join(format!(".installing-{}-{}", id, std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    if let Err(e) = copy_dir_all(&src, &tmp) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return json!({"success": false, "error": format!("安装失败: {}", e)});
     }
+    let _ = std::fs::remove_dir_all(&dst);
+    if let Err(e) = std::fs::rename(&tmp, &dst) {
+        let _ = std::fs::remove_dir_all(&tmp);
+        return json!({"success": false, "error": format!("安装失败: {}", e)});
+    }
+    json!({"success": true, "info": pkg_meta(&dst)})
 }
 
 /// 修改本地包的 manifest（描述 / 作者 / 标签 / 版本号），对齐 Python
@@ -697,7 +741,9 @@ pub fn delete_package(config: &Config, id: &str) -> Value {
 }
 
 /// 从 .daxlib（zip）导入到本地库；返回包信息。
-pub fn import_daxlib(config: &Config, zip_bytes: &[u8]) -> Value {
+/// `overwrite=false` 且本地已有同名包时返回 `{success:false, conflict:true, package}`，
+/// 由前端确认后再以 `overwrite=true` 重试，避免静默覆盖用户的本地包。
+pub fn import_daxlib(config: &Config, zip_bytes: &[u8], overwrite: bool) -> Value {
     let root = match lib_root(config) {
         Some(r) => r,
         None => return json!({"success": false, "error": "未配置本地库路径"}),
@@ -730,7 +776,26 @@ pub fn import_daxlib(config: &Config, zip_bytes: &[u8]) -> Value {
     if id.is_empty() {
         return json!({"success": false, "error": "manifest 缺少 id"});
     }
+    // "." / ".." 之类会被 join 成库根目录或其父目录，remove_dir_all 会删掉整个库。
+    if id == "." || id == ".." || id.chars().all(|c| c == '.') {
+        return json!({"success": false, "error": "manifest 的 id 无效"});
+    }
     let dst = root.join(&id);
+    if dst.exists() && !overwrite {
+        return json!({
+            "success": false,
+            "conflict": true,
+            "package": id,
+            "error": format!("本地库中已存在同名包：{}", id),
+        });
+    }
+    // 只剥掉 manifest 所在的目录前缀：manifest 在根目录的包（export_daxlib 的产物）
+    // 必须保留完整相对路径，否则 lib/functions.tmdl 会被错放到 dst/functions.tmdl。
+    let manifest_norm = manifest_name.replace('\\', "/");
+    let prefix = match manifest_norm.rfind('/') {
+        Some(pos) => &manifest_norm[..pos + 1],
+        None => "",
+    };
     let _ = std::fs::remove_dir_all(&dst);
     let _ = std::fs::create_dir_all(&dst);
     for i in 0..archive.len() {
@@ -742,10 +807,12 @@ pub fn import_daxlib(config: &Config, zip_bytes: &[u8]) -> Value {
         if name.starts_with('/') || name.split('/').any(|p| p == "..") {
             continue;
         }
-        let rel = if name.contains('/') {
-            name.splitn(2, '/').nth(1).unwrap_or("")
+        let rel = if prefix.is_empty() {
+            name.as_str()
+        } else if let Some(rest) = name.strip_prefix(prefix) {
+            rest
         } else {
-            &name
+            continue;
         };
         if rel.is_empty() {
             continue;
@@ -763,7 +830,9 @@ pub fn import_daxlib(config: &Config, zip_bytes: &[u8]) -> Value {
             let _ = std::fs::write(&target, &buf);
         }
     }
-    json!({"success": true, "info": pkg_meta(&dst)})
+    let code = read_text(&dst.join("lib").join("functions.tmdl")).unwrap_or_default();
+    let count = crate::core::daxlib_meta::parse_daxlib_functions(&code).len();
+    json!({"success": true, "info": pkg_meta(&dst), "functions": count})
 }
 
 fn sanitize_pkg(s: &str) -> String {
@@ -1050,6 +1119,202 @@ mod tests {
         assert_eq!(r["success"], true, "error={:?}", r["error"]);
         assert_eq!(r["functions"][0]["name"], "Demo.F");
         assert_eq!(r["info"]["dir"], "folder-name");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn lib_cfg(root: &Path) -> Config {
+        let mut cfg = Config::new();
+        cfg.insert(
+            "local_lib_path".into(),
+            json!(root.to_string_lossy().to_string()),
+        );
+        cfg
+    }
+
+    fn make_zip(entries: &[(&str, &str)]) -> Vec<u8> {
+        use std::io::Write;
+        let mut zw = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default();
+        for (name, content) in entries {
+            zw.start_file(*name, opts).unwrap();
+            zw.write_all(content.as_bytes()).unwrap();
+        }
+        zw.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn import_roundtrip_of_exported_package_keeps_lib_path() {
+        let root = temp_root("import_roundtrip");
+        let pkg = root.join("Demo");
+        std::fs::create_dir_all(pkg.join("lib")).unwrap();
+        std::fs::write(
+            pkg.join("manifest.daxlib"),
+            r#"{"id":"Demo","version":"1.0.0","description":"d"}"#,
+        )
+        .unwrap();
+        let code = "function 'Demo.A' = (x : INT) => x\n\nfunction 'Demo.B' = () => 1\n";
+        std::fs::write(pkg.join("lib").join("functions.tmdl"), code).unwrap();
+        let cfg = lib_cfg(&root);
+        let out = root.join("Demo.daxlib");
+        let exported = export_daxlib(&cfg, "Demo", &out.to_string_lossy());
+        assert_eq!(exported["success"], true, "export={:?}", exported);
+        let bytes = std::fs::read(&out).unwrap();
+        std::fs::remove_dir_all(&pkg).unwrap();
+
+        // export 产物 manifest 在 zip 根目录，导入后 lib/functions.tmdl 不能被错放到包根。
+        let r = import_daxlib(&cfg, &bytes, false);
+        assert_eq!(r["success"], true, "import={:?}", r);
+        assert_eq!(r["functions"], 2);
+        assert!(root
+            .join("Demo")
+            .join("lib")
+            .join("functions.tmdl")
+            .is_file());
+        assert!(!root.join("Demo").join("functions.tmdl").exists());
+        let detail = read_package(&cfg, "Demo");
+        assert_eq!(detail["success"], true);
+        assert_eq!(detail["functions"][0]["name"], "Demo.A");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn import_prefixed_zip_strips_only_manifest_dir() {
+        let root = temp_root("import_prefixed");
+        let bytes = make_zip(&[
+            ("Demo/manifest.daxlib", r#"{"id":"Demo","version":"1.0.0"}"#),
+            ("Demo/lib/functions.tmdl", "function 'Demo.A' = () => 1\n"),
+            ("Demo/readme.md", "hi"),
+            ("Demo/../evil.txt", "bad"),
+        ]);
+        let cfg = lib_cfg(&root);
+        let r = import_daxlib(&cfg, &bytes, false);
+        assert_eq!(r["success"], true, "import={:?}", r);
+        assert_eq!(r["functions"], 1);
+        assert!(root
+            .join("Demo")
+            .join("lib")
+            .join("functions.tmdl")
+            .is_file());
+        assert!(root.join("Demo").join("readme.md").is_file());
+        assert!(!root.join("Demo").join("functions.tmdl").exists());
+        assert!(!root.join("evil.txt").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn import_rejects_dot_ids_without_deleting_library() {
+        let base = temp_root("import_dot");
+        let lib = base.join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::write(base.join("keep.txt"), "keep").unwrap();
+        let cfg = lib_cfg(&lib);
+        for bad in ["..", ".", "..."] {
+            let bytes = make_zip(&[(
+                "manifest.daxlib",
+                &format!(r#"{{"id":"{}","version":"1.0.0"}}"#, bad),
+            )]);
+            let r = import_daxlib(&cfg, &bytes, true);
+            assert_eq!(r["success"], false, "id={} should be rejected", bad);
+            assert!(
+                base.join("keep.txt").is_file(),
+                "parent deleted by id={}",
+                bad
+            );
+            assert!(lib.is_dir(), "library root deleted by id={}", bad);
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn import_conflict_requires_overwrite() {
+        let root = temp_root("import_conflict");
+        let cfg = lib_cfg(&root);
+        let v1 = make_zip(&[
+            ("manifest.daxlib", r#"{"id":"Demo","version":"1.0.0"}"#),
+            ("lib/functions.tmdl", "function 'Demo.A' = () => 1\n"),
+        ]);
+        let v2 = make_zip(&[
+            ("manifest.daxlib", r#"{"id":"Demo","version":"2.0.0"}"#),
+            ("lib/functions.tmdl", "function 'Demo.B' = () => 2\n"),
+        ]);
+        assert_eq!(import_daxlib(&cfg, &v1, false)["success"], true);
+        std::fs::write(root.join("Demo").join("marker.txt"), "mine").unwrap();
+
+        let conflict = import_daxlib(&cfg, &v2, false);
+        assert_eq!(conflict["success"], false);
+        assert_eq!(conflict["conflict"], true);
+        assert_eq!(conflict["package"], "Demo");
+        assert!(root.join("Demo").join("marker.txt").is_file());
+        assert_eq!(read_package(&cfg, "Demo")["info"]["version"], "1.0.0");
+
+        let ok = import_daxlib(&cfg, &v2, true);
+        assert_eq!(ok["success"], true, "overwrite={:?}", ok);
+        assert_eq!(ok["functions"], 1);
+        assert_eq!(read_package(&cfg, "Demo")["info"]["version"], "2.0.0");
+        assert!(!root.join("Demo").join("marker.txt").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn market_version_dir_resolves_latest_when_empty() {
+        let base = temp_root("mvd");
+        let pkg = base.join("demo");
+        for v in ["1.0.0", "1.2.0", "1.10.0", "2.0.0"] {
+            std::fs::create_dir_all(pkg.join(v).join("lib")).unwrap();
+            if v != "2.0.0" {
+                std::fs::write(
+                    pkg.join(v).join("lib").join("functions.tmdl"),
+                    "function 'D.F' = () => 1\n",
+                )
+                .unwrap();
+            }
+        }
+        assert_eq!(market_version_dir(&pkg, ""), Some(pkg.join("1.10.0")));
+        assert_eq!(market_version_dir(&pkg, " 1.2.0 "), Some(pkg.join("1.2.0")));
+        assert_eq!(market_version_dir(&base.join("missing"), ""), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn install_from_market_without_version_installs_latest() {
+        let real = market_tree();
+        assert_eq!(real["success"], true);
+        let pkgs = real["tree"]["packages"].as_object().unwrap();
+        let (id, _) = pkgs.iter().next().unwrap();
+        let root = temp_root("install_latest");
+        let cfg = lib_cfg(&root);
+        let r = install_from_market(&cfg, id, "");
+        assert_eq!(r["success"], true, "install({})={:?}", id, r);
+        assert!(root.join(id).join("manifest.daxlib").is_file());
+        assert!(root.join(id).join("lib").join("functions.tmdl").is_file());
+        // 已装好的包能被本地库列出，且不会混入 .installing-* 临时目录。
+        let list = list_packages(&cfg);
+        assert_eq!(list["packages"].as_array().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn delete_missing_function_returns_error() {
+        let root = temp_root("del_missing");
+        let pkg = root.join("Demo");
+        std::fs::create_dir_all(pkg.join("lib")).unwrap();
+        std::fs::write(
+            pkg.join("manifest.daxlib"),
+            r#"{"id":"Demo","version":"1.0.0"}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            pkg.join("lib").join("functions.tmdl"),
+            "function 'Demo.A' = () => 1\n",
+        )
+        .unwrap();
+        let cfg = lib_cfg(&root);
+        let r = delete_function(&cfg, "Demo", "Demo.Nope");
+        assert_eq!(r["success"], false);
+        assert_eq!(r["error"], "未找到函数");
+        let ok = delete_function(&cfg, "Demo", "Demo.A");
+        assert_eq!(ok["success"], true);
+        assert_eq!(ok["functions"].as_array().unwrap().len(), 0);
         let _ = std::fs::remove_dir_all(&root);
     }
 }
