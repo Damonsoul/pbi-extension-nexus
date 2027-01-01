@@ -1520,6 +1520,171 @@
         }).join("");
         return '<div class="cloud-ai-tools">' + items + '</div>';
     }
+    // ============================================================
+    // 回答级 A/B/C 溯源标签（参考 Posit commons 的 provenance governance）
+    // ------------------------------------------------------------
+    // 设计要点：标签不是 AI 自评，而是应用层按「本轮工具调用轨迹 + 回答文本」确定性派生。
+    // 纯函数（无 DOM / 无状态），便于单测；同一份消息记录任何时候重算结果一致。
+    //
+    // 语义映射（commons → 灵枢）：
+    //   A 已核实：commons 的 A 是「受治理 measure，口径可核对」。灵枢里等价物是所有直接来自
+    //     Power BI 模型接口 / 平台回执的成功调用：读取类工具（get_current_pbi_context /
+    //     get_report_pages / get_visuals_data / get_filter_state / get_bookmarks）以及成功的
+    //     报表操作（navigate_to_page / set_pbi_filter / set_pbi_slicer / apply_bookmark /
+    //     sort_visual）与外发消息（send_message）。回答里的数字/结论有实时报表或平台回执背书。
+    //   B 有引用：commons 的 B 是「模型自写 SQL + 引用经审核口径，但未经 measure 核实」。
+    //     灵枢没有模型自写查询，对应物是「回答里引用了外部/静态资料（http(s) 链接），但本轮
+    //     没有拿到任何实时数据」——有出处、但未用实时报表核实。
+    //     （commons 的「B 击败 A」规则在灵枢不适用：这里不存在模型自写查询，读取都走受治理
+    //      的模型接口，所以只要本轮拿到实时数据就是 A，外部链接只在提示里注明数量。）
+    //   C 未核实：本轮工具调用全部失败（含 get_visuals_data 所有图表都 error / 空结果），或
+    //     根本没有工具调用却给出了含阿拉伯数字的回答（纯模型知识/记忆作答，数字无法追溯）。
+    //   无标签：commons 的「纯解释无标记」——没有工具调用、没有外部链接、回答里也没有数字
+    //     （寒暄、概念解释、操作指引等无需事实依据的简短回答）。
+    //   生成中（streaming）或消息本身出错（error）不打标：还没有可核实的最终回答。
+    // ============================================================
+    const CLOUD_PROV_READ_TOOLS = ["get_current_pbi_context", "get_report_pages", "get_visuals_data", "get_filter_state", "get_bookmarks"];
+    const CLOUD_PROV_ACTION_TOOLS = ["navigate_to_page", "set_pbi_filter", "set_pbi_slicer", "apply_bookmark", "sort_visual"];
+    const CLOUD_PROV_SEND_TOOLS = ["send_message"];
+    const CLOUD_PROV_LINK_RE = /https?:\/\/[^\s<>"'`)\]]+/gi;
+    const CLOUD_PROV_META = {
+        A: { icon: "bi-shield-check", zh: "已核实", en: "Verified" },
+        B: { icon: "bi-quote", zh: "有引用", en: "Cited" },
+        C: { icon: "bi-exclamation-triangle", zh: "未核实", en: "Unverified" },
+    };
+
+    function cloudProvToolKind(name) {
+        if (CLOUD_PROV_READ_TOOLS.indexOf(name) >= 0) return "read";
+        if (CLOUD_PROV_ACTION_TOOLS.indexOf(name) >= 0) return "action";
+        if (CLOUD_PROV_SEND_TOOLS.indexOf(name) >= 0) return "send";
+        return "other";
+    }
+
+    // 单个工具调用是否失败：status=error（抛异常 / send_message 返回 success:false），
+    // 或返回体是 {error:"..."}（部分工具以对象形式报错而不抛出），或 success===false
+    function cloudProvCallFailed(c) {
+        if (!c) return true;
+        if (c.status === "error") return true;
+        const r = c.result;
+        if (r && typeof r === "object") {
+            if (r.success === false) return true;
+            if (typeof r.error === "string" && r.error && r.success !== true) return true;
+        }
+        return false;
+    }
+
+    // 读取类调用是否真的拿到了数据：
+    // get_visuals_data 即使 status=done 也可能每个图表都 error（不支持 exportData）或返回空表，
+    // 这种不算拿到实时数据；其余读取工具只要没有报错就算成功。
+    function cloudProvReadOk(c) {
+        if (!c || cloudProvCallFailed(c)) return false;
+        const r = c.result;
+        if (c.name === "get_visuals_data") {
+            const vs = (r && Array.isArray(r.visuals)) ? r.visuals : [];
+            return vs.some(function (v) {
+                if (!v || v.error) return false;
+                const rows = Array.isArray(v.rows) ? v.rows.length : 0;
+                const cols = Array.isArray(v.columns) ? v.columns.length : 0;
+                return rows > 0 || cols > 0;
+            });
+        }
+        return true;
+    }
+
+    // 回答里的外部链接数（去重；去掉末尾标点）
+    function cloudProvCountLinks(content) {
+        const s = String(content == null ? "" : content);
+        const m = s.match(CLOUD_PROV_LINK_RE);
+        if (!m) return 0;
+        const seen = {};
+        let n = 0;
+        m.forEach(function (u) {
+            const k = String(u).replace(/[.,;:!?。，；：！？]+$/, "").toLowerCase();
+            if (k && !seen[k]) { seen[k] = 1; n++; }
+        });
+        return n;
+    }
+
+    // 派生本轮回答的溯源标签。返回 null（不打标）或
+    // { tag: "A"|"B"|"C", reads, readFails, actions, actionFails, sends, sendFails, otherFails, failed, links }
+    function cloudProvenanceDerive(m) {
+        const msg = m || {};
+        if (msg.error || msg.streaming) return null;
+        const content = String(msg.content == null ? "" : msg.content);
+        if (!content.trim()) return null;
+        const calls = Array.isArray(msg.toolCalls) ? msg.toolCalls : [];
+        const p = { tag: null, reads: 0, readFails: 0, actions: 0, actionFails: 0, sends: 0, sendFails: 0, otherFails: 0, failed: 0, links: 0, running: 0 };
+        calls.forEach(function (c) {
+            if (c && c.status === "running") { p.running++; return; }
+            const kind = cloudProvToolKind(c && c.name);
+            if (kind === "read") { if (cloudProvReadOk(c)) p.reads++; else p.readFails++; }
+            else if (kind === "action") { if (cloudProvCallFailed(c)) p.actionFails++; else p.actions++; }
+            else if (kind === "send") { if (cloudProvCallFailed(c)) p.sendFails++; else p.sends++; }
+            else if (cloudProvCallFailed(c)) p.otherFails++;
+        });
+        if (p.running > 0) return null; // 还有工具在跑，等这一轮结束再判
+        p.links = cloudProvCountLinks(content);
+        p.failed = p.readFails + p.actionFails + p.sendFails + p.otherFails;
+        const ok = p.reads + p.actions + p.sends;
+        if (ok > 0) p.tag = "A";
+        else if (p.links > 0) p.tag = "B";
+        else if (p.failed > 0) p.tag = "C";
+        else if (/\d/.test(content)) p.tag = "C";
+        return p.tag ? p : null;
+    }
+
+    // 渲染时取标签：优先用随消息保存的那份；缺失（例如旧消息）则按工具轨迹现算
+    function cloudProvenanceFor(m) {
+        if (!m || m.role !== "assistant") return null;
+        if (m.provenance && typeof m.provenance === "object" && m.provenance.tag) return m.provenance;
+        return cloudProvenanceDerive(m);
+    }
+
+    // 把标签随消息记录保存（无标签时写 null），供重渲染 / 重载后直接复用
+    function cloudAttachProvenance(m) {
+        if (!m || m.role !== "assistant") return null;
+        const p = cloudProvenanceDerive(m);
+        m.provenance = p && p.tag ? p : null;
+        return m.provenance;
+    }
+
+    // 判定原因（tooltip 文案），中英双语
+    function cloudProvenanceTip(p) {
+        if (!p || !p.tag) return "";
+        const zh = [];
+        const en = [];
+        if (p.reads) { zh.push("本轮读取实时报表数据 " + p.reads + " 次"); en.push("read live report data " + p.reads + " time(s)"); }
+        if (p.actions) { zh.push("成功执行报表操作 " + p.actions + " 次"); en.push("performed " + p.actions + " report action(s)"); }
+        if (p.sends) { zh.push("成功发送消息 " + p.sends + " 条"); en.push("sent " + p.sends + " message(s)"); }
+        if (p.links) { zh.push("引用外部链接 " + p.links + " 个"); en.push("cited " + p.links + " external link(s)"); }
+        if (p.failed) { zh.push("工具调用失败 " + p.failed + " 次"); en.push(p.failed + " tool call(s) failed"); }
+        if (p.tag === "C" && !p.failed && !p.links && !p.reads && !p.actions && !p.sends) {
+            zh.push("未读取实时数据，回答含数值，可能来自模型记忆");
+            en.push("no live data read; the answer contains figures that may come from model memory");
+        }
+        const verdict = {
+            A: ["判定：已核实（依据来自实时报表或平台回执）", "Verdict: Verified (backed by live report data or a platform receipt)"],
+            B: ["判定：有引用（引用了外部资料，未经实时报表数据核实）", "Verdict: Cited (external material, not checked against live report data)"],
+            C: ["判定：未核实", "Verdict: Unverified"],
+        }[p.tag] || ["", ""];
+        zh.push(verdict[0]);
+        en.push(verdict[1]);
+        return cloudTr(zh.join("；"), en.join("; "));
+    }
+
+    // 徽章 HTML：A 绿盾 / B 蓝引文 / C 黄警告；title 悬停提示 + hover/focus 时展开原因文字
+    function cloudProvenanceBadgeHtml(p) {
+        if (!p || !p.tag || !CLOUD_PROV_META[p.tag]) return "";
+        const meta = CLOUD_PROV_META[p.tag];
+        const label = cloudTr(meta.zh, meta.en);
+        const tip = cloudProvenanceTip(p);
+        return '<div class="cloud-ai-prov" data-prov="' + p.tag + '">' +
+            '<span class="cloud-ai-prov-badge" tabindex="0" title="' + esc(tip) + '" aria-label="' + esc(label + " — " + tip) + '">' +
+            '<i class="bi ' + meta.icon + '" aria-hidden="true"></i>' + esc(label) + '</span>' +
+            '<span class="cloud-ai-prov-why">' + esc(tip) + '</span>' +
+            '</div>';
+    }
+
     function cloudRenderChat() {
         const box = $("cloud-ai-messages");
         const empty = $("cloud-ai-empty");
@@ -1540,9 +1705,10 @@
             }
             if (m.streaming && hasContent) contentHtml += '<span class="cloud-ai-cursor"></span>';
             const notice = m.notice ? '<div class="cloud-ai-notice">' + esc(m.notice) + '</div>' : '';
+            const provHtml = m.streaming ? "" : cloudProvenanceBadgeHtml(cloudProvenanceFor(m));
             return '<div class="cloud-ai-row assistant">' +
                 '<div class="cloud-ai-avatar"><i class="bi bi-robot"></i></div>' +
-                '<div class="cloud-ai-body' + (m.error ? ' error' : '') + '">' + tools + contentHtml + notice + '</div>' +
+                '<div class="cloud-ai-body' + (m.error ? ' error' : '') + '">' + tools + contentHtml + notice + provHtml + '</div>' +
                 '</div>';
         }).join("");
         box.scrollTop = box.scrollHeight;
@@ -2661,6 +2827,8 @@
             state.aiStreamId = "";
             state.busy = false;
             if (send) send.disabled = false;
+            // 溯源标签随最终消息记录一起保存（重渲染 / 重载后直接复用）
+            cloudAttachProvenance(state.chat[placeholderIdx]);
             cloudRenderChat();
         }
     }
@@ -2724,5 +2892,10 @@
         cloudMentionInsert: cloudMentionInsert,
         cloudParseMentions: cloudParseMentions,
         cloudEnrichMentions: cloudEnrichMentions,
+        cloudProvenanceDerive: cloudProvenanceDerive,
+        cloudProvenanceFor: cloudProvenanceFor,
+        cloudProvenanceTip: cloudProvenanceTip,
+        cloudProvenanceBadgeHtml: cloudProvenanceBadgeHtml,
+        cloudAttachProvenance: cloudAttachProvenance,
     };
 })();

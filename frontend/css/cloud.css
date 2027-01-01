@@ -364,3 +364,24 @@ body.cloud-ai-resizing { cursor: col-resize; user-select: none; }
 }
 .cloud-ai-send:hover:not(:disabled) { filter: brightness(.92); }
 .cloud-ai-send:disabled { background: var(--nx-border-strong, #adb5bd); color: var(--nx-surface, #fff); cursor: not-allowed; }
+/* 回答级 A/B/C 溯源标签（参考 Posit commons 的 provenance 徽章）：A 绿盾 / B 蓝引文 / C 黄警告 */
+.cloud-ai-prov { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; white-space: normal; }
+.cloud-ai-prov-badge {
+    display: inline-flex; align-items: center; gap: 4px; padding: 1px 9px; border-radius: 999px;
+    font-size: .7rem; font-weight: 600; line-height: 1.65; white-space: nowrap;
+    border: 1px solid transparent; cursor: help; user-select: none;
+}
+.cloud-ai-prov-badge > i { font-size: .72rem; line-height: 1; }
+.cloud-ai-prov-badge:focus { outline: 2px solid rgba(59,130,246,.45); outline-offset: 1px; }
+.cloud-ai-prov[data-prov="A"] .cloud-ai-prov-badge { color: #15803D; background: rgba(34,197,94,.12); border-color: rgba(34,197,94,.35); }
+.cloud-ai-prov[data-prov="B"] .cloud-ai-prov-badge { color: #1D4ED8; background: rgba(59,130,246,.12); border-color: rgba(59,130,246,.35); }
+.cloud-ai-prov[data-prov="C"] .cloud-ai-prov-badge { color: #B45309; background: rgba(245,158,11,.14); border-color: rgba(245,158,11,.4); }
+.cloud-ai-prov-why {
+    display: none; font-size: .68rem; line-height: 1.5; color: var(--nx-text-muted, #6c757d);
+    word-break: break-word;
+}
+.cloud-ai-prov:hover .cloud-ai-prov-why,
+.cloud-ai-prov:focus-within .cloud-ai-prov-why { display: inline; }
+html[data-bs-theme="dark"] .cloud-ai-prov[data-prov="A"] .cloud-ai-prov-badge { color: #86EFAC; background: rgba(34,197,94,.16); border-color: rgba(34,197,94,.4); }
+html[data-bs-theme="dark"] .cloud-ai-prov[data-prov="B"] .cloud-ai-prov-badge { color: #93C5FD; background: rgba(59,130,246,.18); border-color: rgba(59,130,246,.42); }
+html[data-bs-theme="dark"] .cloud-ai-prov[data-prov="C"] .cloud-ai-prov-badge { color: #FCD34D; background: rgba(245,158,11,.16); border-color: rgba(245,158,11,.42); }

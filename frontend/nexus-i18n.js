@@ -61,6 +61,12 @@
             "当前 SDK 不支持图表排序（缺少 sortBy / setSorting）。": "Visual sorting is not supported by the current SDK (no sortBy / setSorting).",
             "当前 SDK 不支持 bookmarksManager.apply 应用书签。": "bookmarksManager.apply is not supported by the current SDK.",
             "当前 SDK 不支持 bookmarksManager.getBookmarks。": "bookmarksManager.getBookmarks is not supported by the current SDK.",
+            // 灵枢回答级 A/B/C 溯源标签
+            "已核实": "Verified", "有引用": "Cited", "未核实": "Unverified",
+            "判定：已核实（依据来自实时报表或平台回执）": "Verdict: Verified (backed by live report data or a platform receipt)",
+            "判定：有引用（引用了外部资料，未经实时报表数据核实）": "Verdict: Cited (external material, not checked against live report data)",
+            "判定：未核实": "Verdict: Unverified",
+            "未读取实时数据，回答含数值，可能来自模型记忆": "no live data read; the answer contains figures that may come from model memory",
             // 灵枢工具卡片：参数 / 结果分区与各工具结果展示
             "结果": "Result", "正在执行...": "Running...", "无返回": "No result",
             "没有可显示的图表数据。": "No visual data to display.",
@@ -2133,6 +2139,11 @@
         'violation: ': '拦截记录：',
         'Please enter account and password': '请输入账号和密码',
         'Thinking...': '思考中...',
+        // 灵枢回答级 A/B/C 溯源标签（英文源 → 中文）
+        'Verified': '已核实', 'Cited': '有引用', 'Unverified': '未核实',
+        'Verdict: Verified (backed by live report data or a platform receipt)': '判定：已核实（依据来自实时报表或平台回执）',
+        'Verdict: Cited (external material, not checked against live report data)': '判定：有引用（引用了外部资料，未经实时报表数据核实）',
+        'Verdict: Unverified': '判定：未核实',
         // 灵枢工具链（英文源 → 中文）
         'Called: ': '已调用：',
         'Calling tools...': '正在调用工具...',
