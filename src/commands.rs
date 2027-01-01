@@ -1889,8 +1889,14 @@ pub async fn cloud_ai_chat(
         return Err("请先在设置中配置模型服务商与 API Key".to_string());
     }
     let url = format!("{}/chat/completions", api_base.trim_end_matches('/'));
-    let full_messages =
-        cloudmod::build_cloud_chat_messages(&context, &messages, tool_results.as_deref());
+    // 把已配置的消息平台（名称 / 类型 / id，不含密钥）注入系统提示词，供 send_message 工具使用
+    let msg_platforms = crate::core::messaging::parse_platforms(&Value::Object(cfg.clone()));
+    let full_messages = cloudmod::build_cloud_chat_messages_with_platforms(
+        &context,
+        &messages,
+        tool_results.as_deref(),
+        &msg_platforms,
+    );
     let streaming = stream.unwrap_or(false);
     let req_id = request_id.unwrap_or_default();
     let mut base_body = cloudmod::build_chat_request(

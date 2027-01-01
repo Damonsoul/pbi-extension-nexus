@@ -1654,6 +1654,7 @@ test('cloud.rs / commands.rs / bridge.js 提供工具定义、tool_results 参�
     for (const name of [
         'get_current_pbi_context', 'get_report_pages', 'navigate_to_page', 'get_visuals_data',
         'get_filter_state', 'set_pbi_filter', 'set_pbi_slicer', 'get_bookmarks', 'apply_bookmark', 'sort_visual',
+        'send_message',
     ]) {
         assert.ok(rs.includes(`"name": "${name}"`), `cloud.rs 缺少工具 ${name}`);
     }
@@ -2033,4 +2034,228 @@ test('副驾驶面板宽度：无 PointerEvent 时走 touch/mouse 回退；cloud
     win.__emit('touchmove', { touches: [{ clientX: 900 }] });
     assert.equal(win.NexusCloud.state.aiPanelWidth, 700, '左拖 100px：600 → 700');
     win.__emit('touchend', {});
+});
+
+// ---- Phase 2：灵枢 send_message 工具 + 输入框 @ 可视化元素 ----
+
+test('index.html 灵枢输入框：含 @ 下拉容器并绑定 cloudAiInput', () => {
+    assert.match(html, /id="cloud-ai-mentions"[^>]*role="listbox"/);
+    assert.match(html, /id="cloud-ai-text"[^>]*oninput="cloudAiInput\(this\)"/);
+    const css = read('frontend/css/cloud.css');
+    assert.match(css, /\.cloud-ai-mentions\s*\{/);
+    assert.match(css, /\.cloud-ai-mention-item/);
+    assert.match(cloudJs, /send_message:\s*cloudToolSendMessage/);
+});
+
+test('cloudMatchPlatform：名称精确 → 名称包含 → id → 平台类型唯一；停用/歧义/未匹配给出清晰错误', () => {
+    const env = makeCloudEnv({});
+    const M = env.window.NexusCloud.cloudMatchPlatform;
+    const list = [
+        { id: 'm_1', name: '我的TG', platform: 'telegram', enabled: true },
+        { id: 'm_2', name: '运营群', platform: 'wecom', enabled: true },
+        { id: 'm_3', name: '战报群', platform: 'feishu', enabled: false },
+    ];
+    assert.equal(M(list, '我的TG').platform.id, 'm_1');
+    assert.equal(M(list, '我的tg').platform.id, 'm_1', '名称匹配大小写不敏感');
+    assert.equal(M(list, 'TG').platform.id, 'm_1', '名称包含匹配');
+    assert.equal(M(list, 'm_2').platform.id, 'm_2', '按 id 匹配');
+    assert.equal(M(list, 'wecom').platform.id, 'm_2', '平台类型唯一时按类型匹配');
+    assert.match(M(list, '战报群').error, /已停用/);
+    const miss = M(list, 'discord');
+    assert.match(miss.error, /未找到匹配的消息平台/);
+    assert.match(miss.error, /我的TG\(telegram\)/, '未匹配时附上可选平台列表');
+    assert.match(M([], 'x').error, /未配置任何消息平台/);
+    // 同类型多个且都可用 → 歧义，提示具体候选
+    const two = [
+        { id: 'a', name: 'A群', platform: 'telegram', enabled: true },
+        { id: 'b', name: 'B群', platform: 'telegram', enabled: true },
+    ];
+    const amb = M(two, 'telegram');
+    assert.match(amb.error, /匹配到多个/);
+    assert.match(amb.error, /A群\(telegram\)/);
+    assert.equal(M(two, 'A群').platform.id, 'a');
+    // 同类型多个但仅一个可用 → 选中可用的那个
+    const mixed = [
+        { id: 'a', name: 'A群', platform: 'telegram', enabled: true },
+        { id: 'b', name: 'B群', platform: 'telegram', enabled: false },
+    ];
+    assert.equal(M(mixed, 'telegram').platform.id, 'a');
+});
+
+test('工具 send_message：按名称匹配平台并调用 msg_send(platform_id, content, image)', async () => {
+    const calls = [];
+    const { exec } = envWithTools({
+        get_msg_platforms: async () => ({ success: true, platforms: [
+            { id: 'm_1', name: '我的TG', platform: 'telegram', enabled: true },
+            { id: 'm_2', name: '运营群', platform: 'wecom', enabled: true },
+        ] }),
+        msg_send: async (id, content, image) => {
+            calls.push({ id, content, image });
+            return { success: true, platform: '我的TG', message_id: '42' };
+        },
+    });
+    const content = '## 经营分析 · 概览\n\n- 销售额 **1,234**\n\n| 月份 | 销售额 |\n|---|---|\n| 1月 | 100 |';
+    const out = await exec('send_message', { platform: '我的TG', content, image: 'C:\\tmp\\shot.png' });
+    assert.equal(out.success, true);
+    assert.equal(out.platform, '我的TG');
+    assert.equal(out.platform_id, 'm_1');
+    assert.equal(out.message_id, '42');
+    assert.deepEqual(plain(calls), [{ id: 'm_1', content, image: 'C:\\tmp\\shot.png' }]);
+    // 不传 image 时传 null（不携带空字符串）
+    await exec('send_message', { platform: 'wecom', content: 'hi' });
+    assert.equal(calls[1].id, 'm_2');
+    assert.equal(calls[1].image, null);
+});
+
+test('工具 send_message：未匹配 / 发送失败 / 空内容都返回 {success:false, error}', async () => {
+    const { exec } = envWithTools({
+        get_msg_platforms: async () => ({ success: true, platforms: [{ id: 'm_1', name: '我的TG', platform: 'telegram', enabled: true }] }),
+        msg_send: async () => ({ success: false, error: 'HTTP 401 Unauthorized' }),
+    });
+    const miss = await exec('send_message', { platform: '不存在', content: 'x' });
+    assert.equal(miss.success, false);
+    assert.match(miss.error, /未找到匹配的消息平台/);
+    assert.deepEqual(plain(miss.available), [{ id: 'm_1', name: '我的TG', platform: 'telegram' }]);
+    const fail = await exec('send_message', { platform: 'telegram', content: 'x' });
+    assert.equal(fail.success, false);
+    assert.equal(fail.error, 'HTTP 401 Unauthorized');
+    assert.equal(fail.platform, '我的TG');
+    const empty = await exec('send_message', { platform: 'telegram', content: '   ' });
+    assert.equal(empty.success, false);
+    assert.match(empty.error, /不能为空/);
+});
+
+test('cloudAiSend + send_message：工具结果卡片显示「已发送到 XX」/「发送失败：原因」', async () => {
+    const { env, st } = envWithTools({
+        get_msg_platforms: async () => ({ success: true, platforms: [{ id: 'm_1', name: '我的TG', platform: 'telegram', enabled: true }] }),
+        msg_send: async () => ({ success: true, platform: '我的TG', message_id: '7' }),
+        cloudAiChat: async (a) => {
+            const last = a.messages[a.messages.length - 1];
+            if (last.role === 'user') {
+                return { content: null, tool_calls: [{ id: 's1', type: 'function', function: { name: 'send_message', arguments: '{"platform":"我的TG","content":"## 标题\\n- 要点"}' } }] };
+            }
+            return { content: '已发送。' };
+        },
+    });
+    env.document.getElementById('cloud-ai-text').value = '发给我的TG';
+    await env.window.cloudAiSend();
+    let out = env.els['cloud-ai-messages'].innerHTML;
+    assert.match(out, /已发送到 我的TG/);
+    assert.match(out, /data-status="done"/);
+    const last = st.chat[st.chat.length - 1];
+    assert.equal(last.toolCalls[0].status, 'done');
+
+    // 发送失败：卡片显示「发送失败：原因」，状态标为 error
+    const failEnv = envWithTools({
+        get_msg_platforms: async () => ({ success: true, platforms: [{ id: 'm_1', name: '我的TG', platform: 'telegram', enabled: true }] }),
+        msg_send: async () => ({ success: false, error: 'bot token invalid' }),
+        cloudAiChat: async (a) => {
+            const lastM = a.messages[a.messages.length - 1];
+            if (lastM.role === 'user') {
+                return { content: null, tool_calls: [{ id: 's2', type: 'function', function: { name: 'send_message', arguments: '{"platform":"我的TG","content":"hi"}' } }] };
+            }
+            return { content: '发送失败。' };
+        },
+    });
+    failEnv.env.document.getElementById('cloud-ai-text').value = '发给我的TG';
+    await failEnv.env.window.cloudAiSend();
+    out = failEnv.env.els['cloud-ai-messages'].innerHTML;
+    assert.match(out, /发送失败：bot token invalid/);
+    assert.match(out, /data-status="error"/);
+    // 失败结果以 {success:false} 回传模型
+    const fchat = failEnv.env.window.NexusCloud.state.chat;
+    const toolRes = fchat[fchat.length - 1].toolCalls[0].result;
+    assert.equal(toolRes.success, false);
+});
+
+test('@ 引用纯函数：触发检测、候选过滤、插入 @[标题]、解析 @[标题]', () => {
+    const env = makeCloudEnv({});
+    const N = env.window.NexusCloud;
+    assert.deepEqual(plain(N.cloudMentionTrigger('帮我看看 @销售', 8)), { start: 5, end: 8, query: '销售' });
+    assert.equal(N.cloudMentionTrigger('user@example.com', 8), null, '邮箱中的 @ 不触发');
+    assert.equal(N.cloudMentionTrigger('@[销售额] 的走势', 11), null, '已插入的 @[标题] 不触发');
+    assert.equal(N.cloudMentionTrigger('没有at符号', 5), null);
+    const visuals = [
+        { name: 'bar1', title: '销售额趋势', type: 'barChart' },
+        { name: 'card1', title: '总销售额', type: 'card' },
+        { name: 'pie1', title: '地区占比', type: 'pieChart' },
+    ];
+    assert.deepEqual(plain(N.cloudMentionCandidates(visuals, '销售').map((v) => v.name)), ['bar1', 'card1'], '前缀匹配优先');
+    assert.deepEqual(plain(N.cloudMentionCandidates(visuals, '占比').map((v) => v.name)), ['pie1']);
+    assert.deepEqual(plain(N.cloudMentionCandidates(visuals, 'zzz')), []);
+    assert.equal(N.cloudMentionInsert('看看 @销售 吧', 3, 6, visuals[0]), '看看 @[销售额趋势] 吧');
+    const refs = plain(N.cloudParseMentions('看 @[销售额趋势] 和 @[不存在] 以及 @[销售额趋势]', visuals));
+    assert.equal(refs.length, 2, '重复引用去重');
+    assert.equal(refs[0].label, '销售额趋势');
+    assert.equal(refs[0].visual.name, 'bar1');
+    assert.equal(refs[1].label, '不存在');
+    assert.equal(refs[1].visual, null);
+});
+
+test('输入框 @ 下拉：输入 @ 弹出当前页图表，上下键+回车选中并插入 @[标题]', () => {
+    const env = makeCloudEnv({});
+    const N = env.window.NexusCloud;
+    const st = N.state;
+    st.contextObj = { visuals: [
+        { name: 'bar1', title: '销售额趋势', type: 'barChart' },
+        { name: 'card1', title: '总销售额', type: 'card' },
+    ] };
+    const ta = env.document.getElementById('cloud-ai-text');
+    ta.value = '看看 @销售';
+    ta.selectionStart = 8;
+    env.window.cloudAiInput(ta);
+    assert.equal(st.mention.open, true);
+    assert.deepEqual(plain(st.mention.items.map((v) => v.name)), ['bar1', 'card1']);
+    const box = env.els['cloud-ai-mentions'];
+    assert.equal(box.classList.contains('d-none'), false, '下拉可见');
+    assert.match(box.innerHTML, /销售额趋势/);
+    assert.match(box.innerHTML, /barChart/);
+    // 下键切到第二项，回车选中
+    env.window.cloudAiKeyDown({ key: 'ArrowDown', preventDefault() {} });
+    assert.equal(st.mention.index, 1);
+    env.window.cloudAiKeyDown({ key: 'Enter', preventDefault() {} });
+    assert.equal(ta.value, '看看 @[总销售额] ');
+    assert.equal(st.mention.open, false);
+    assert.equal(box.classList.contains('d-none'), true, '选中后下拉关闭');
+    // 输入框没有 @ 查询时关闭下拉
+    ta.value = '普通提问';
+    ta.selectionStart = 4;
+    env.window.cloudAiInput(ta);
+    assert.equal(st.mention.open, false);
+});
+
+test('cloudAiSend 解析 @[标题]：把对应图表实时数据附到给 AI 的用户消息，展示文本保持原文', async () => {
+    const rounds = [];
+    const { env, st } = envWithTools({
+        cloudAiChat: async (a) => { rounds.push(JSON.parse(JSON.stringify(a))); return { content: '好的' }; },
+    });
+    st.contextObj = { visuals: [{ name: 'bar1', title: '销售额', type: 'barChart' }] };
+    env.document.getElementById('cloud-ai-text').value = '看看 @[销售额] 的数据';
+    await env.window.cloudAiSend();
+    assert.equal(rounds.length, 1);
+    const sent = rounds[0].messages[0].content;
+    assert.match(sent, /^看看 @\[销售额\] 的数据/);
+    assert.match(sent, /【用户 @ 引用的图表数据/);
+    assert.match(sent, /【引用图表 1】销售额（barChart） · bar1/);
+    assert.match(sent, /"columns"/);
+    assert.match(sent, /"Month"/);
+    // 对话气泡展示保持原文
+    const userMsg = st.chat.find((m) => m.role === 'user');
+    assert.equal(userMsg.content, '看看 @[销售额] 的数据');
+});
+
+test('cloudAiSend 解析 @[标题]：图表数据取不到时保留标题、不阻塞发送', async () => {
+    const rounds = [];
+    const env = makeCloudEnv({
+        cloudAiChat: async (a) => { rounds.push(JSON.parse(JSON.stringify(a))); return { content: '好的' }; },
+    });
+    const st = env.window.NexusCloud.state;
+    st.contextObj = { visuals: [{ name: 'bar1', title: '销售额', type: 'barChart' }] };
+    // 未设置 st.embed：cloudToolGetVisualsData 会抛错
+    env.document.getElementById('cloud-ai-text').value = '看看 @[销售额] 的数据';
+    await env.window.cloudAiSend();
+    assert.equal(rounds.length, 1);
+    const sent = rounds[0].messages[0].content;
+    assert.match(sent, /^看看 @\[销售额\] 的数据/);
+    assert.match(sent, /未能读取该图表的实时数据，仅保留标题/);
 });

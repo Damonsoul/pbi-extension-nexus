@@ -37,6 +37,7 @@
         reportLoaded: false,
         pageVisible: false,
         context: "",
+        contextObj: null,
         chat: [],
         busy: false,
         aiOpen: true,
@@ -45,6 +46,8 @@
         profileId: "",
         remembered: [],
         aiStreamId: "",
+        // 输入框 @ 可视化元素下拉：{ open, items, index, start, end }
+        mention: { open: false, items: [], index: 0, start: -1, end: -1 },
     };
 
     function api() {
@@ -1009,6 +1012,7 @@
             const ctx = await cloudCollectContext();
             if (!ctx) return;
             state.context = ctx.text;
+            state.contextObj = ctx;
             updateContextChip();
         } catch (_) {}
     }
@@ -1462,6 +1466,18 @@
         }
         return "";
     }
+    // send_message：成功显示「已发送到 XX」，失败显示「发送失败：原因」
+    function cloudSendMessageResultHtml(r) {
+        r = r && typeof r === "object" ? r : {};
+        if (r.success) {
+            const tgt = r.platform || r.platform_id || "";
+            return '<div class="cloud-ai-tool-summary-text"><i class="bi bi-send-check"></i>' +
+                esc(cloudToolFmt(cloudTr("已发送到 {platform}", "Sent to {platform}"), { platform: tgt })) + '</div>';
+        }
+        const why = r.error || cloudTr("未知错误", "Unknown error");
+        return '<div class="cloud-ai-tool-summary-text cloud-ai-tool-error"><i class="bi bi-x-circle"></i>' +
+            esc(cloudToolFmt(cloudTr("发送失败：{reason}", "Send failed: {reason}"), { reason: why })) + '</div>';
+    }
     function cloudToolResultHtml(c) {
         if (c.status === "running") return '<div class="cloud-ai-tool-empty">' + esc(cloudTr("正在执行...", "Running...")) + '</div>';
         if (c.error) return '<pre class="cloud-ai-tool-pre error">' + esc(c.error) + '</pre>';
@@ -1470,6 +1486,7 @@
         if (c.name === "get_visuals_data") return cloudVisualsResultHtml(r);
         if (c.name === "get_filter_state") return cloudFilterStateHtml(r);
         if (c.name === "get_report_pages") return cloudPagesResultHtml(r);
+        if (c.name === "send_message") return cloudSendMessageResultHtml(r);
         if (r && typeof r === "object" && typeof r.error === "string" && !r.success) {
             return '<pre class="cloud-ai-tool-pre error">' + esc(r.error) + '</pre>';
         }
@@ -1541,7 +1558,194 @@
         state.chat.push({ role: role, content: content, error: !!isError });
         cloudRenderChat();
     }
+    // ---- 输入框 @ 可视化元素 ----
+    // 检测光标前是否正在输入 @ 查询：返回 { start, end, query } 或 null。
+    // 仅在 '@' 位于行首/空白/标点之后、且其后不含空白或方括号时触发（避免把邮箱或已插入的 @[标题] 当查询）。
+    function cloudMentionTrigger(text, caret) {
+        const s = String(text == null ? "" : text);
+        const pos = Math.max(0, Math.min(typeof caret === "number" ? caret : s.length, s.length));
+        const before = s.slice(0, pos);
+        const at = before.lastIndexOf("@");
+        if (at < 0) return null;
+        if (at > 0 && !/[\s(（,，;；:：]/.test(before.charAt(at - 1))) return null;
+        const query = before.slice(at + 1);
+        if (/[\s\[\]]/.test(query)) return null;
+        return { start: at, end: pos, query: query };
+    }
+    function cloudMentionLabel(v) {
+        if (!v) return "";
+        return String(v.title || v.name || "").trim();
+    }
+    // 按查询词过滤当前页图表：标题/Name 前缀匹配优先，其次包含匹配；空查询返回前 12 个
+    function cloudMentionCandidates(visuals, query) {
+        const list = (Array.isArray(visuals) ? visuals : []).filter(function (v) { return v && (v.title || v.name); });
+        const q = cloudNorm(query);
+        if (!q) return list.slice(0, 12);
+        const scored = [];
+        list.forEach(function (v) {
+            const t = cloudNorm(v.title);
+            const n = cloudNorm(v.name);
+            if (t === q || n === q) scored.push({ v: v, s: 0 });
+            else if (t.indexOf(q) === 0 || n.indexOf(q) === 0) scored.push({ v: v, s: 1 });
+            else if (t.indexOf(q) >= 0 || n.indexOf(q) >= 0) scored.push({ v: v, s: 2 });
+        });
+        scored.sort(function (a, b) { return a.s - b.s; });
+        return scored.slice(0, 12).map(function (x) { return x.v; });
+    }
+    // 把 [start, end) 的 "@查询" 替换为 "@[标题] "
+    function cloudMentionInsert(text, start, end, visual) {
+        const s = String(text == null ? "" : text);
+        const label = cloudMentionLabel(visual);
+        if (!label) return s;
+        const st = Math.max(0, Math.min(start, s.length));
+        const en = Math.max(st, Math.min(end, s.length));
+        return s.slice(0, st) + "@[" + label + "] " + s.slice(en).replace(/^\s+/, "");
+    }
+    // 解析文本中的 @[标题]：返回 [{ label, visual|null }]（按出现顺序去重）
+    function cloudParseMentions(text, visuals) {
+        const s = String(text == null ? "" : text);
+        const list = Array.isArray(visuals) ? visuals : [];
+        const re = /@\[([^\[\]\n]+)\]/g;
+        const out = [];
+        const seen = {};
+        let m;
+        while ((m = re.exec(s))) {
+            const label = m[1].trim();
+            const key = cloudNorm(label);
+            if (!key || seen[key]) continue;
+            seen[key] = true;
+            const hit = list.find(function (v) {
+                return v && (cloudNorm(v.title) === key || cloudNorm(v.name) === key);
+            }) || null;
+            out.push({ label: label, visual: hit });
+        }
+        return out;
+    }
+    function cloudMentionVisuals() {
+        const o = state.contextObj;
+        return (o && Array.isArray(o.visuals)) ? o.visuals : [];
+    }
+    function cloudMentionClose() {
+        state.mention = { open: false, items: [], index: 0, start: -1, end: -1 };
+    }
+    function cloudMentionRender() {
+        const box = $("cloud-ai-mentions");
+        if (!box) return;
+        if (!state.mention.open) { box.classList.add("d-none"); box.innerHTML = ""; return; }
+        const items = state.mention.items || [];
+        if (!items.length) {
+            box.innerHTML = '<div class="cloud-ai-mention-empty">' + esc(cloudTr("当前页面没有匹配的图表", "No matching visuals on this page")) + '</div>';
+        } else {
+            box.innerHTML = items.map(function (v, i) {
+                const active = i === state.mention.index ? " is-active" : "";
+                return '<button type="button" class="cloud-ai-mention-item' + active + '" role="option" data-idx="' + i + '"' +
+                    ' onmousedown="cloudMentionPick(event, ' + i + ')">' +
+                    '<i class="bi bi-bar-chart"></i>' +
+                    '<span class="cloud-ai-mention-title">' + esc(cloudMentionLabel(v)) + '</span>' +
+                    '<span class="cloud-ai-mention-type">' + esc(v.type || "") + '</span></button>';
+            }).join("");
+        }
+        box.classList.remove("d-none");
+    }
+    // 输入框 oninput：自动增高 + 维护 @ 下拉
+    function cloudAiInput(ta) {
+        cloudAiAutoGrow(ta);
+        if (!ta) return;
+        const text = String(ta.value || "");
+        const caret = typeof ta.selectionStart === "number" ? ta.selectionStart : text.length;
+        const trig = cloudMentionTrigger(text, caret);
+        if (!trig) {
+            if (state.mention.open) { cloudMentionClose(); cloudMentionRender(); }
+            return;
+        }
+        state.mention = {
+            open: true,
+            items: cloudMentionCandidates(cloudMentionVisuals(), trig.query),
+            index: 0, start: trig.start, end: trig.end,
+        };
+        cloudMentionRender();
+        // 尚未采集过上下文时异步刷新一次（不阻塞输入）
+        if (!state.contextObj && typeof cloudSyncContext === "function") {
+            Promise.resolve().then(cloudSyncContext).then(function () {
+                if (!state.mention.open) return;
+                const t2 = String(ta.value || "");
+                const c2 = typeof ta.selectionStart === "number" ? ta.selectionStart : t2.length;
+                const tg2 = cloudMentionTrigger(t2, c2);
+                if (!tg2) return;
+                state.mention.items = cloudMentionCandidates(cloudMentionVisuals(), tg2.query);
+                state.mention.index = 0;
+                state.mention.start = tg2.start;
+                state.mention.end = tg2.end;
+                cloudMentionRender();
+            }).catch(function () {});
+        }
+    }
+    function cloudMentionPick(ev, idx) {
+        if (ev && typeof ev.preventDefault === "function") ev.preventDefault();
+        const items = state.mention.items || [];
+        const v = items[typeof idx === "number" ? idx : state.mention.index];
+        if (!v) return;
+        const ta = $("cloud-ai-text");
+        if (!ta) return;
+        const text = String(ta.value || "");
+        const start = state.mention.start >= 0 ? state.mention.start : text.length;
+        const end = state.mention.end >= 0 ? state.mention.end : text.length;
+        const token = "@[" + cloudMentionLabel(v) + "] ";
+        ta.value = cloudMentionInsert(text, start, end, v);
+        const caret = Math.min(ta.value.length, start + token.length);
+        try { if (typeof ta.setSelectionRange === "function") ta.setSelectionRange(caret, caret); } catch (_) {}
+        cloudMentionClose();
+        cloudMentionRender();
+        cloudAiAutoGrow(ta);
+    }
+    // 发送时把 @[标题] 对应的图表实时数据附到给 AI 的用户消息里；取不到数据时保留标题不阻塞发送
+    async function cloudEnrichMentions(text) {
+        const refs = cloudParseMentions(text, cloudMentionVisuals());
+        if (!refs.length) return text;
+        const names = refs.filter(function (r) { return r.visual && r.visual.name; })
+            .map(function (r) { return r.visual.name; });
+        let data = null;
+        if (names.length) {
+            try { data = await cloudToolGetVisualsData({ visual_names: names }); } catch (_) { data = null; }
+        }
+        const byName = {};
+        if (data && Array.isArray(data.visuals)) {
+            data.visuals.forEach(function (v) { if (v && v.name) byName[v.name] = v; });
+        }
+        const blocks = refs.map(function (r, i) {
+            const v = r.visual;
+            const head = "【引用图表 " + (i + 1) + "】" + r.label +
+                (v && v.type ? "（" + v.type + "）" : "") +
+                (v && v.name && v.name !== r.label ? " · " + v.name : "");
+            const item = v && v.name ? byName[v.name] : null;
+            if (item && !item.error) return head + "\n" + cloudToolResultText({ visuals: [item] }, 6000);
+            if (item && item.error) return head + "\n（未能读取该图表数据：" + item.error + "）";
+            return head + "\n（未能读取该图表的实时数据，仅保留标题）";
+        });
+        return text + "\n\n【用户 @ 引用的图表数据（供回答与发送使用）】\n" + blocks.join("\n");
+    }
     function cloudAiKeyDown(e) {
+        if (state.mention.open) {
+            const items = state.mention.items || [];
+            if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) {
+                e.preventDefault();
+                const n = items.length;
+                state.mention.index = (state.mention.index + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+                cloudMentionRender();
+                return;
+            }
+            if ((e.key === "Enter" || e.key === "Tab") && items.length) {
+                e.preventDefault();
+                cloudMentionPick(null, state.mention.index);
+                return;
+            }
+            if (e.key === "Escape") {
+                e.preventDefault();
+                cloudMentionClose();
+                cloudMentionRender();
+                return;
+            }
+        }
         if (e.key === "Enter" && !e.shiftKey) {
             e.preventDefault();
             cloudAiSend();
@@ -1629,6 +1833,7 @@
         const ctx = await cloudCollectContext();
         if (!ctx) throw new Error(cloudTr("当前报表没有活动页面。", "The report has no active page."));
         state.context = ctx.text;
+        state.contextObj = ctx;
         updateContextChip();
         return ctx;
     }
@@ -2171,6 +2376,87 @@
         };
     }
 
+    // 消息平台匹配：AI 传来的 platform 可能是用户起的名字、平台类型或 id。
+    // 顺序：名称精确 → 名称包含 → id 精确 → 平台类型（唯一或仅一个可用时）。
+    // 返回 { platform } 或 { error }；已停用的平台直接报错，不发送。
+    function cloudMatchPlatform(platforms, query) {
+        const list = Array.isArray(platforms) ? platforms.filter(function (p) { return p && typeof p === "object"; }) : [];
+        const fmtList = function (arr) {
+            return arr.map(function (p) { return (p.name || p.id || "") + "(" + (p.platform || "") + ")"; }).join("、");
+        };
+        if (!list.length) {
+            return { error: cloudTr("用户尚未配置任何消息平台，请先在「设置 → 集成 → Message Platforms」添加。",
+                "No message platforms are configured. Add one in Settings → Integration → Message Platforms first.") };
+        }
+        const q = cloudNorm(query);
+        if (!q) return { error: cloudTr("未指定目标消息平台。可用平台：" + fmtList(list), "No target platform specified. Available: " + fmtList(list)) };
+        let cands = list.filter(function (p) { return cloudNorm(p.name) === q; });
+        if (!cands.length) cands = list.filter(function (p) { return cloudNorm(p.name) && cloudNorm(p.name).indexOf(q) >= 0; });
+        if (!cands.length) cands = list.filter(function (p) { return cloudNorm(p.id) === q; });
+        if (!cands.length) cands = list.filter(function (p) { return cloudNorm(p.platform) === q; });
+        if (!cands.length) {
+            return { error: cloudToolFmt(cloudTr("未找到匹配的消息平台「{q}」。可用平台：{list}", "No message platform matches \"{q}\". Available: {list}"),
+                { q: String(query == null ? "" : query), list: fmtList(list) }) };
+        }
+        if (cands.length > 1) {
+            const en = cands.filter(function (p) { return p.enabled !== false; });
+            if (en.length === 1) cands = en;
+            else {
+                return { error: cloudToolFmt(cloudTr("消息平台「{q}」匹配到多个，请说明具体是哪一个：{list}", "Platform \"{q}\" is ambiguous; specify one of: {list}"),
+                    { q: String(query == null ? "" : query), list: fmtList(cands) }) };
+            }
+        }
+        const hit = cands[0];
+        if (hit.enabled === false) {
+            return { error: cloudToolFmt(cloudTr("消息平台「{name}」已停用，请先在设置中启用。", "Message platform \"{name}\" is disabled; enable it in Settings first."),
+                { name: hit.name || hit.id || hit.platform || "" }) };
+        }
+        return { platform: hit };
+    }
+
+    // 第 11 个工具 send_message：把 Markdown 内容（可选图片）发到已配置的消息平台
+    async function cloudToolSendMessage(args) {
+        const a = args || {};
+        const content = String(a.content == null ? "" : a.content).trim();
+        const image = a.image ? String(a.image).trim() : "";
+        if (!content && !image) {
+            return { success: false, error: cloudTr("消息内容不能为空。", "Message content is empty.") };
+        }
+        const br = api();
+        if (typeof br.get_msg_platforms !== "function" || typeof br.msg_send !== "function") {
+            return { success: false, error: cloudTr("当前环境不支持消息平台发送。", "Message sending is not available in this environment.") };
+        }
+        let listRes = null;
+        try { listRes = await br.get_msg_platforms(); } catch (e) {
+            return { success: false, error: errText(e) };
+        }
+        const platforms = (listRes && Array.isArray(listRes.platforms)) ? listRes.platforms : [];
+        const m = cloudMatchPlatform(platforms, a.platform);
+        if (!m.platform) {
+            return {
+                success: false, error: m.error,
+                available: platforms.filter(function (p) { return p && p.enabled !== false; })
+                    .map(function (p) { return { id: p.id, name: p.name || "", platform: p.platform || "" }; }),
+            };
+        }
+        const target = m.platform;
+        const label = target.name || target.id || target.platform || "";
+        let r = null;
+        try { r = await br.msg_send(target.id, content, image || null); } catch (e) {
+            return { success: false, platform: label, platform_id: target.id, error: errText(e) };
+        }
+        if (r && r.success) {
+            const out = { success: true, platform: label, platform_id: target.id, platform_type: target.platform || "" };
+            if (r.message_id) out.message_id = r.message_id;
+            if (image) out.image = image;
+            return out;
+        }
+        return {
+            success: false, platform: label, platform_id: target.id,
+            error: (r && (r.error || r.msg || r.message)) || cloudTr("发送失败（未返回原因）", "Send failed (no reason given)"),
+        };
+    }
+
     const CLOUD_TOOL_HANDLERS = {
         get_current_pbi_context: cloudToolGetCurrentPbiContext,
         get_report_pages: cloudToolGetReportPages,
@@ -2182,6 +2468,7 @@
         get_bookmarks: cloudToolGetBookmarks,
         apply_bookmark: cloudToolApplyBookmark,
         sort_visual: cloudToolSortVisual,
+        send_message: cloudToolSendMessage,
     };
 
     // 执行单个工具调用；args 可为对象或 JSON 字符串。返回纯 JSON 可序列化的结果。
@@ -2254,11 +2541,18 @@
         const text = (ta && ta.value.trim()) || "";
         if (!text) return;
         if (ta) { ta.value = ""; ta.style.height = ""; }
+        cloudMentionClose();
+        cloudMentionRender();
         state.busy = true;
         const send = $("cloud-ai-send");
         if (send) send.disabled = true;
         cloudBindAiStreamEvents();
         cloudAppendMessage("user", text, false);
+        const userMsgIdx = state.chat.length - 1;
+        // 解析 @[标题]：把对应图表的实时数据附到发给 AI 的用户消息里（取不到数据时不阻塞发送）
+        if (cloudParseMentions(text, cloudMentionVisuals()).length) {
+            try { state.chat[userMsgIdx].aiContent = await cloudEnrichMentions(text); } catch (_) {}
+        }
         state.chat.push({ role: "assistant", content: "", error: false, streaming: true, toolCalls: [] });
         const placeholderIdx = state.chat.length - 1;
         const allToolCalls = [];
@@ -2267,7 +2561,9 @@
             const msgs = state.chat.filter(function (m, i) {
                 return m.role !== "assistant" || (i !== placeholderIdx && !m.error);
             }).filter(function (m) { return m.role === "user" || m.role === "assistant"; })
-              .map(function (m) { return { role: m.role, content: m.content }; });
+              .map(function (m) {
+                  return { role: m.role, content: (m.role === "user" && m.aiContent) ? m.aiContent : m.content };
+              });
             let finalText = "";
             let stoppedNote = "";
             let prevRoundSig = "";
@@ -2321,7 +2617,8 @@
                     let out;
                     try {
                         out = await cloudExecuteTool(name, args);
-                        rec.status = "done";
+                        // send_message 返回 {success:false} 时也标记为失败，便于摘要行显示「失败」
+                        rec.status = (name === "send_message" && out && out.success === false) ? "error" : "done";
                     } catch (e) {
                         out = { error: errText(e) };
                         rec.status = "error";
@@ -2401,6 +2698,8 @@
     window.cloudClearChat = cloudClearChat;
     window.cloudAiKeyDown = cloudAiKeyDown;
     window.cloudAiAutoGrow = cloudAiAutoGrow;
+    window.cloudAiInput = cloudAiInput;
+    window.cloudMentionPick = cloudMentionPick;
     window.cloudPickRemembered = cloudPickRemembered;
     window.cloudDeleteRemembered = cloudDeleteRemembered;
     window.cloudAiSend = cloudAiSend;
@@ -2419,5 +2718,11 @@
         cloudClampPanelWidth: cloudClampPanelWidth,
         cloudSetAiPanelWidth: cloudSetAiPanelWidth,
         cloudInitAiResizer: cloudInitAiResizer,
+        cloudMatchPlatform: cloudMatchPlatform,
+        cloudMentionTrigger: cloudMentionTrigger,
+        cloudMentionCandidates: cloudMentionCandidates,
+        cloudMentionInsert: cloudMentionInsert,
+        cloudParseMentions: cloudParseMentions,
+        cloudEnrichMentions: cloudEnrichMentions,
     };
 })();

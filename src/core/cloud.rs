@@ -786,15 +786,57 @@ pub fn parse_reports(body: &Value) -> Vec<Value> {
     out
 }
 
+/// 把已配置的消息平台列表格式化为系统提示词片段。
+/// 只暴露「名称 / 平台类型 / id / 是否可用」，绝不包含 bot_token、secret 等密钥字段。
+/// 空列表时明确要求模型不要调用 send_message。
+pub fn msg_platforms_prompt_block(platforms: &[crate::core::messaging::MsgPlatform]) -> String {
+    if platforms.is_empty() {
+        return "【消息平台】用户未配置任何消息平台，不要调用 send_message；如果用户要求发送消息，请提示其先到「设置 → 集成 → Message Platforms」添加并启用平台。".to_string();
+    }
+    let lines: Vec<String> = platforms
+        .iter()
+        .map(|p| {
+            let name = if p.name.trim().is_empty() {
+                p.id.as_str()
+            } else {
+                p.name.trim()
+            };
+            let status = if p.enabled {
+                "可用"
+            } else {
+                "已停用（不要发送）"
+            };
+            format!(
+                "- 名称: '{}' | 平台类型: {} | id: {} | {}",
+                name, p.platform, p.id, status
+            )
+        })
+        .collect();
+    format!(
+        "【消息平台】用户已配置以下消息平台。调用 send_message(platform, content) 发送时，platform 可传名称、平台类型或 id：\n{}",
+        lines.join("\n")
+    )
+}
+
 /// 报表侧边 AI 的系统提示词：把当前页面上下文（页面名 / 图表清单 / 切片器状态）
 /// 注入为已知事实，说明可调用的前端工具，并要求模型不得编造未出现的图表名或数值。
+/// 未传入消息平台列表时按「用户未配置任何消息平台」处理。
 pub fn report_copilot_system_prompt(context: &str) -> String {
+    report_copilot_system_prompt_with_platforms(context, &[])
+}
+
+/// 带消息平台列表的系统提示词：额外注入已配置平台（名称/类型/id）并说明 send_message 用法。
+pub fn report_copilot_system_prompt_with_platforms(
+    context: &str,
+    platforms: &[crate::core::messaging::MsgPlatform],
+) -> String {
     let ctx = context.trim();
     let ctx_block = if ctx.is_empty() {
         "（暂未读取到报表页面上下文：报表可能仍在加载，或用户尚未打开报表。）".to_string()
     } else {
         ctx.to_string()
     };
+    let platforms_block = msg_platforms_prompt_block(platforms);
     format!(
         "你是「灵枢」（Nexus Insight），嵌入在云端报表右侧的 Power BI 报表数据助手，帮助用户理解并操控当前正在查看的报表。\n\
 \n\
@@ -817,7 +859,10 @@ pub fn report_copilot_system_prompt(context: &str) -> String {
 - get_bookmarks(): 列出报表书签（name / displayName / state）。\n\
 - apply_bookmark(bookmark_name): 应用指定书签（书签 name）。\n\
 - sort_visual(visual_name, sort_by, direction, table?): 按字段对图表排序（direction: asc / desc）；sort_by 推荐写成「表名.字段名」或「表名[字段名]」，或单独写字段名并传 table。\n\
+- send_message(platform, content, image?): 把内容发送到用户配置的消息平台。仅在用户明确要求发送/推送/转发时调用；platform 用下方【消息平台】里的名称、平台类型或 id；content 用 Markdown 组织（标题、要点、表格），并带上当前报表名、当前页面与筛选器/切片器状态，让接收方无需打开报表也能看懂；image 仅在用户给出本地图片绝对路径时填写，否则省略。发送前如需数字，先调用 get_visuals_data 取真实数据。\n\
 调用工具前先用上下文里的唯一 Name 或标题定位对象；工具报错时如实告知用户，不要猜测结果。\n\
+\n\
+{platforms_block}\n\
 \n\
 【当前报表上下文】\n{ctx_block}"
     )
@@ -983,6 +1028,22 @@ pub fn cloud_copilot_tools() -> Value {
                     "required": ["visual_name", "sort_by", "direction"]
                 }
             }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "send_message",
+                "description": "把内容发送到用户配置的消息平台（Telegram / 飞书 / 企业微信 / Discord）。仅在用户明确要求发送、推送或转发时调用。content 用 Markdown 组织（标题、要点、表格），并带上当前报表上下文（报表名、当前页面、筛选器/切片器状态），让接收方无需打开报表也能看懂。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "platform": { "type": "string", "description": "目标消息平台：平台名称（用户起的名字，如「我的TG」）、平台类型（telegram / feishu / wecom / discord）或平台 id" },
+                        "content": { "type": "string", "description": "要发送的消息正文，Markdown 格式（标题、要点、表格）" },
+                        "image": { "type": "string", "description": "可选：本地图片绝对路径；没有图片时留空" }
+                    },
+                    "required": ["platform", "content"]
+                }
+            }
         }
     ])
 }
@@ -994,9 +1055,19 @@ pub fn build_cloud_chat_messages(
     messages: &[Value],
     tool_results: Option<&[Value]>,
 ) -> Vec<Value> {
+    build_cloud_chat_messages_with_platforms(context, messages, tool_results, &[])
+}
+
+/// 同 build_cloud_chat_messages，但把已配置的消息平台列表注入系统提示词（供 send_message 使用）。
+pub fn build_cloud_chat_messages_with_platforms(
+    context: &str,
+    messages: &[Value],
+    tool_results: Option<&[Value]>,
+    platforms: &[crate::core::messaging::MsgPlatform],
+) -> Vec<Value> {
     let mut out = vec![json!({
         "role": "system",
-        "content": report_copilot_system_prompt(context),
+        "content": report_copilot_system_prompt_with_platforms(context, platforms),
     })];
     out.extend(messages.iter().cloned());
     if let Some(results) = tool_results {
@@ -1585,7 +1656,7 @@ mod tests {
     fn copilot_tools_have_expected_names_and_required_args() {
         let tools = cloud_copilot_tools();
         let arr = tools.as_array().expect("tools 必须是数组");
-        assert_eq!(arr.len(), 10);
+        assert_eq!(arr.len(), 11);
         let mut names = Vec::new();
         for t in arr {
             assert_eq!(t["type"], "function");
@@ -1609,6 +1680,7 @@ mod tests {
             "get_bookmarks",
             "apply_bookmark",
             "sort_visual",
+            "send_message",
         ] {
             assert!(names.iter().any(|n| n == want), "缺少工具 {want}");
         }
@@ -1638,6 +1710,7 @@ mod tests {
             req("sort_visual"),
             vec!["visual_name", "sort_by", "direction"]
         );
+        assert_eq!(req("send_message"), vec!["platform", "content"]);
         // sort_visual 额外声明可选 table 参数（orderBy 目标需要表名 + 字段名）
         let sort_props = arr
             .iter()
@@ -1732,7 +1805,7 @@ mod tests {
         ];
         let base = build_chat_request("m1", &msgs, 0.2, None);
         let body = with_copilot_tools(base.clone(), &cloud_copilot_tools());
-        assert_eq!(body["tools"].as_array().unwrap().len(), 10);
+        assert_eq!(body["tools"].as_array().unwrap().len(), 11);
         assert_eq!(body["tool_choice"], "auto");
         assert_eq!(body["model"], "m1");
         assert!(base.get("tools").is_none());
@@ -2073,5 +2146,124 @@ mod tests {
         let rec = RememberedLogin::default();
         assert!(upsert_remembered_at(&path, &rec, 1).is_err());
         assert!(load_remembered_list_at(&path).is_empty());
+    }
+
+    #[test]
+    fn send_message_tool_is_declared_with_platform_content_and_optional_image() {
+        let tools = cloud_copilot_tools();
+        let t = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["function"]["name"] == "send_message")
+            .expect("缺少 send_message 工具");
+        let f = &t["function"];
+        let desc = f["description"].as_str().unwrap();
+        assert!(desc.contains("消息平台"));
+        assert!(desc.contains("Markdown"));
+        let props = f["parameters"]["properties"].as_object().unwrap();
+        assert!(props.contains_key("platform"));
+        assert!(props.contains_key("content"));
+        assert!(props.contains_key("image"));
+        let required: Vec<&str> = f["parameters"]["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(required, vec!["platform", "content"]);
+        // image 是可选参数，不在 required 里
+        assert!(!required.contains(&"image"));
+    }
+
+    #[test]
+    fn msg_platforms_prompt_block_lists_platforms_without_secrets() {
+        use crate::core::messaging::MsgPlatform;
+        let list = vec![
+            MsgPlatform {
+                id: "m_abc".into(),
+                platform: "telegram".into(),
+                name: "我的TG".into(),
+                enabled: true,
+                bot_token: "SECRET-BOT-TOKEN".into(),
+                chat_id: "12345".into(),
+                ..Default::default()
+            },
+            MsgPlatform {
+                id: "m_off".into(),
+                platform: "feishu".into(),
+                name: "".into(),
+                enabled: false,
+                app_secret: "SECRET-APP-SECRET".into(),
+                ..Default::default()
+            },
+        ];
+        let block = msg_platforms_prompt_block(&list);
+        assert!(block.contains("我的TG"));
+        assert!(block.contains("telegram"));
+        assert!(block.contains("m_abc"));
+        assert!(block.contains("可用"));
+        assert!(block.contains("已停用"));
+        assert!(block.contains("m_off"));
+        assert!(!block.contains("SECRET-BOT-TOKEN"));
+        assert!(!block.contains("SECRET-APP-SECRET"));
+        assert!(!block.contains("12345"));
+    }
+
+    #[test]
+    fn msg_platforms_prompt_block_without_platforms_forbids_send_message() {
+        let block = msg_platforms_prompt_block(&[]);
+        assert!(block.contains("未配置任何消息平台"));
+        assert!(block.contains("不要调用 send_message"));
+    }
+
+    #[test]
+    fn copilot_prompt_injects_platform_list_and_send_message_usage() {
+        use crate::core::messaging::MsgPlatform;
+        let p = report_copilot_system_prompt("【当前页面】: 概览");
+        assert!(p.contains("send_message"));
+        assert!(p.contains("未配置任何消息平台"));
+        let list = vec![MsgPlatform {
+            id: "m_1".into(),
+            platform: "wecom".into(),
+            name: "运营群".into(),
+            enabled: true,
+            corp_secret: "SECRET".into(),
+            ..Default::default()
+        }];
+        let p2 = report_copilot_system_prompt_with_platforms("【当前页面】: 概览", &list);
+        assert!(p2.contains("运营群"));
+        assert!(p2.contains("wecom"));
+        assert!(p2.contains("m_1"));
+        assert!(!p2.contains("SECRET"));
+        // 平台段（【消息平台】用户已配置…）出现在最终的【当前报表上下文】标题之前
+        let i_plat = p2.rfind("【消息平台】用户已配置").unwrap();
+        let i_ctx = p2.rfind("【当前报表上下文】").unwrap();
+        assert!(i_plat < i_ctx);
+    }
+
+    #[test]
+    fn build_cloud_chat_messages_with_platforms_injects_into_system_prompt() {
+        use crate::core::messaging::MsgPlatform;
+        let msgs = vec![json!({"role": "user", "content": "发给运营群"})];
+        let list = vec![MsgPlatform {
+            id: "m_1".into(),
+            platform: "discord".into(),
+            name: "战报频道".into(),
+            enabled: true,
+            bot_token: "SECRET-TOKEN".into(),
+            ..Default::default()
+        }];
+        let out = build_cloud_chat_messages_with_platforms("ctx", &msgs, None, &list);
+        let sys = out[0]["content"].as_str().unwrap();
+        assert!(sys.contains("战报频道"));
+        assert!(sys.contains("discord"));
+        assert!(!sys.contains("SECRET-TOKEN"));
+        // 默认版本（无平台）仍提示未配置
+        let plain = build_cloud_chat_messages("ctx", &msgs, None);
+        assert!(plain[0]["content"]
+            .as_str()
+            .unwrap()
+            .contains("未配置任何消息平台"));
     }
 }

@@ -1478,7 +1478,8 @@
                                 </div>
                             </div>
                             <div class="cloud-ai-input">
-                                <textarea id="cloud-ai-text" rows="1" placeholder="Ask..." oninput="cloudAiAutoGrow(this)" onkeydown="cloudAiKeyDown(event)"></textarea>
+                                <div id="cloud-ai-mentions" class="cloud-ai-mentions d-none" role="listbox" aria-label="可视化元素"></div>
+                                <textarea id="cloud-ai-text" rows="1" placeholder="Ask..." oninput="cloudAiInput(this)" onkeydown="cloudAiKeyDown(event)"></textarea>
                                 <button id="cloud-ai-send" type="button" class="cloud-ai-send" onclick="cloudAiSend()" title="发送" data-i18n-title="Send" aria-label="Send">
                                     <i class="bi bi-send-fill"></i>
                                 </button>
