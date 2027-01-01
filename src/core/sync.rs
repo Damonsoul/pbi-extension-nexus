@@ -246,7 +246,8 @@ pub fn s3_object_location(cfg: &S3Config) -> (String, String, String) {
 }
 
 /// 手写 HMAC-SHA256（仅依赖 sha2），避免引入 hmac crate。
-fn hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
+/// `pub(crate)`：消息平台（钉钉加签）也复用这一实现。
+pub(crate) fn hmac_sha256(key: &[u8], data: &[u8]) -> Vec<u8> {
     let mut k = if key.len() > 64 {
         Sha256::digest(key).to_vec()
     } else {

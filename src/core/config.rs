@@ -56,6 +56,9 @@ pub fn defaults() -> Config {
     m.insert("pbip_experimental".into(), json!(false));
     // MCP 写操作 token：首次打开 MCP 设置时生成，写入客户端配置的 NEXUS_MCP_TOKEN。
     m.insert("mcp_token".into(), json!(""));
+    // 消息平台账号（Telegram / Discord / 飞书 / 企业微信），灵枢对话可向已配置
+    // 的平台发送分析结果。每个条目含 id/platform/name/enabled 及平台凭据字段。
+    m.insert("msg_platforms".into(), json!([]));
     m.insert("http_timeout".into(), json!(600));
     m.insert("http_max_retries".into(), json!(2));
     m.insert("auto_compact".into(), json!(true));
@@ -234,6 +237,7 @@ mod tests {
             "extra_body_options",
             "pbip_path",
             "pbip_experimental",
+            "msg_platforms",
             "http_timeout",
             "http_max_retries",
             "auto_compact",

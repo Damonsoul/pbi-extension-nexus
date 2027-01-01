@@ -1889,8 +1889,14 @@ pub async fn cloud_ai_chat(
         return Err("请先在设置中配置模型服务商与 API Key".to_string());
     }
     let url = format!("{}/chat/completions", api_base.trim_end_matches('/'));
-    let full_messages =
-        cloudmod::build_cloud_chat_messages(&context, &messages, tool_results.as_deref());
+    // 把已配置的消息平台（名称 / 类型 / id，不含密钥）注入系统提示词，供 send_message 工具使用
+    let msg_platforms = crate::core::messaging::parse_platforms(&Value::Object(cfg.clone()));
+    let full_messages = cloudmod::build_cloud_chat_messages_with_platforms(
+        &context,
+        &messages,
+        tool_results.as_deref(),
+        &msg_platforms,
+    );
     let streaming = stream.unwrap_or(false);
     let req_id = request_id.unwrap_or_default();
     let mut base_body = cloudmod::build_chat_request(
@@ -5370,4 +5376,500 @@ abc123  other.exe
         assert_eq!(short["maxLineLength"], 1);
         assert_eq!(short["callerApp"], "Nexus");
     }
+}
+
+// ---------------------------------------------------------------------------
+// 消息平台发送（Telegram / Discord / 飞书 / 企业微信）
+// ---------------------------------------------------------------------------
+//
+// 切分 / 截断 / 回退策略参考 Alma 本体（只读参考）：
+// - Telegram：4096 码点切段；parse_mode 被拒（can't parse entities）时纯文本重发一次。
+// - Discord：2000 字符切段（换行→空格→硬切，未闭合代码块带到下一段）。
+// - 飞书：先 post 富文本，被拒退回 text；token 带过期缓存，失效码时清缓存重取一次。
+// - 企业微信：markdown（4096 字节）分段发送；token 带过期缓存，失效码时重取一次。
+
+/// 读取 HTTP 响应体，无论状态码都尝试解析成 JSON；返回 (状态码, 是否 2xx, JSON, 原文)。
+async fn msg_read_body(resp: reqwest::Response) -> Result<(u16, bool, Value, String), String> {
+    let status = resp.status();
+    let text = resp
+        .text()
+        .await
+        .map_err(|e| format!("read body failed: {e}"))?;
+    let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    Ok((status.as_u16(), status.is_success(), parsed, text))
+}
+
+/// 从响应里拼一条可读的错误信息（不含 token）。
+fn msg_http_error(platform: &str, code: u16, body: &Value, raw: &str) -> String {
+    let desc = ["description", "message", "msg", "errmsg"]
+        .iter()
+        .find_map(|k| body.get(*k).and_then(Value::as_str))
+        .filter(|s| !s.is_empty());
+    match desc {
+        Some(d) => format!("{platform} HTTP {code}: {d}"),
+        None => format!(
+            "{platform} HTTP {code}: {}",
+            raw.chars().take(300).collect::<String>()
+        ),
+    }
+}
+
+/// 读 HTTP 响应：非 2xx 时优先取平台描述字段，否则带 300 字符片段；不含 token。
+async fn msg_read_json(platform: &str, resp: reqwest::Response) -> Result<Value, String> {
+    let (code, ok, parsed, raw) = msg_read_body(resp).await?;
+    if !ok {
+        return Err(msg_http_error(platform, code, &parsed, &raw));
+    }
+    Ok(parsed)
+}
+
+/// 读取本地图片并返回 (bytes, file_name)。
+fn msg_read_image(path: &str) -> Result<(Vec<u8>, String), String> {
+    let data = std::fs::read(path).map_err(|e| format!("Image not readable: {path} ({e})"))?;
+    let name = std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| "image.png".to_string());
+    Ok((data, name))
+}
+
+/// 按魔数猜测图片 MIME（PNG/JPEG/GIF/WebP，其他按 PNG）。
+fn msg_guess_mime(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
+        "image/png"
+    } else if bytes.starts_with(&[0xFF, 0xD8]) {
+        "image/jpeg"
+    } else if bytes.starts_with(b"GIF8") {
+        "image/gif"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else {
+        "image/png"
+    }
+}
+
+/// 当前 Unix 时间戳（秒），用于 token 缓存过期判断。
+fn msg_now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+/// 把 `msg_send` 的结果包成 Value。
+fn msg_outcome(platform: &str, message_id: Option<String>) -> Result<Value, String> {
+    serde_json::to_value(crate::core::messaging::SendOutcome::ok(
+        platform, message_id,
+    ))
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn msg_send(
+    state: State<'_, Arc<AppState>>,
+    platform_id: String,
+    content: String,
+    image_path: Option<String>,
+) -> Result<Value, String> {
+    use crate::core::messaging as m;
+    let cfg = state.snapshot_config();
+    let platform = m::parse_platforms(&Value::Object(cfg))
+        .into_iter()
+        .find(|p| p.id == platform_id)
+        .ok_or_else(|| format!("Message platform not found: {platform_id}"))?;
+    let has_image = image_path
+        .as_deref()
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false);
+    if content.trim().is_empty() && !has_image {
+        return Err("Message content is empty".to_string());
+    }
+    let missing = platform.missing_fields();
+    if !missing.is_empty() {
+        return Err(format!(
+            "Message platform '{}' is missing fields: {}",
+            platform.name,
+            missing.join(", ")
+        ));
+    }
+    if !platform.enabled {
+        return Err(format!("Message platform '{}' is disabled", platform.name));
+    }
+
+    let client = state.http.clone();
+    let timeout = std::time::Duration::from_secs(30);
+    let image = if has_image {
+        Some(msg_read_image(image_path.as_deref().unwrap_or_default())?)
+    } else {
+        None
+    };
+
+    match platform.platform.as_str() {
+        "telegram" => send_telegram(&client, &platform, &content, image, timeout).await,
+        "discord" => send_discord(&client, &platform, &content, image, timeout).await,
+        "feishu" | "lark" => {
+            send_feishu(&client, state.inner(), &platform, &content, timeout).await
+        }
+        "wecom" => send_wecom(&client, state.inner(), &platform, &content, timeout).await,
+        "dingtalk" => send_dingtalk(&client, &platform, &content, timeout).await,
+        other => Err(format!("Unsupported message platform: {other}")),
+    }
+}
+
+/// Telegram 发一段文本：先带 Markdown 解析模式；若被拒（can't parse entities）
+/// 则去掉 parse_mode 以纯文本重发一次，避免 Markdown 特殊字符导致整条发不出去。
+async fn telegram_send_text(
+    client: &reqwest::Client,
+    base: &str,
+    chat_id: &str,
+    text: &str,
+    timeout: std::time::Duration,
+) -> Result<Value, String> {
+    use crate::core::messaging as m;
+    let url = format!("{base}/sendMessage");
+    let payload = m::build_telegram_payload(chat_id, text, Some("Markdown"));
+    let resp = client
+        .post(&url)
+        .timeout(timeout)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("Telegram request failed: {e}"))?;
+    let (code, ok, body, raw) = msg_read_body(resp).await?;
+    if ok {
+        return Ok(body);
+    }
+    if m::telegram_is_parse_error(&body) {
+        let plain = m::build_telegram_payload(chat_id, text, None);
+        let resp = client
+            .post(&url)
+            .timeout(timeout)
+            .json(&plain)
+            .send()
+            .await
+            .map_err(|e| format!("Telegram request failed: {e}"))?;
+        return msg_read_json("Telegram", resp).await;
+    }
+    Err(msg_http_error("Telegram", code, &body, &raw))
+}
+
+async fn send_telegram(
+    client: &reqwest::Client,
+    p: &crate::core::messaging::MsgPlatform,
+    content: &str,
+    image: Option<(Vec<u8>, String)>,
+    timeout: std::time::Duration,
+) -> Result<Value, String> {
+    use crate::core::messaging as m;
+    let base = format!("https://api.telegram.org/bot{}", p.bot_token);
+    let mut last_id: Option<String> = None;
+    let mut remaining: String = content.to_string();
+
+    if let Some((bytes, file_name)) = image {
+        let mime = msg_guess_mime(&bytes);
+        let part = reqwest::multipart::Part::bytes(bytes)
+            .file_name(file_name)
+            .mime_str(mime)
+            .map_err(|e| e.to_string())?;
+        // caption 上限 1024 码点；超出的部分走下面的文本消息继续发
+        let chars: Vec<char> = remaining.chars().collect();
+        let caption: String = chars
+            .iter()
+            .take(m::TELEGRAM_CAPTION_LIMIT)
+            .collect::<String>();
+        remaining = if chars.len() > m::TELEGRAM_CAPTION_LIMIT {
+            chars[m::TELEGRAM_CAPTION_LIMIT..].iter().collect()
+        } else {
+            String::new()
+        };
+        let mut form = reqwest::multipart::Form::new()
+            .part("photo", part)
+            .text("chat_id", p.chat_id.clone());
+        if !caption.trim().is_empty() {
+            form = form.text("caption", caption);
+        }
+        let resp = client
+            .post(format!("{base}/sendPhoto"))
+            .timeout(timeout)
+            .multipart(form)
+            .send()
+            .await
+            .map_err(|e| format!("Telegram request failed: {e}"))?;
+        let body = msg_read_json("Telegram", resp).await?;
+        last_id = m::parse_telegram_response(&body)?;
+    }
+
+    if !remaining.trim().is_empty() {
+        for chunk in m::split_plain_text(&remaining, m::TELEGRAM_TEXT_LIMIT) {
+            let body = telegram_send_text(client, &base, &p.chat_id, &chunk, timeout).await?;
+            last_id = m::parse_telegram_response(&body)?;
+        }
+    }
+
+    msg_outcome("telegram", last_id)
+}
+
+async fn send_discord(
+    client: &reqwest::Client,
+    p: &crate::core::messaging::MsgPlatform,
+    content: &str,
+    image: Option<(Vec<u8>, String)>,
+    timeout: std::time::Duration,
+) -> Result<Value, String> {
+    use crate::core::messaging as m;
+    let url = format!(
+        "https://discord.com/api/v10/channels/{}/messages",
+        p.chat_id
+    );
+    let auth = format!("Bot {}", p.bot_token);
+    let chunks = m::split_discord_content(content, m::DISCORD_CONTENT_LIMIT);
+    let mut image = image;
+    let mut last_id: Option<String> = None;
+
+    for chunk in chunks {
+        // 图片挂在第一段上：multipart（files[0] + payload_json），其余段走纯 JSON
+        let body = if let Some((bytes, file_name)) = image.take() {
+            let mime = msg_guess_mime(&bytes);
+            let part = reqwest::multipart::Part::bytes(bytes)
+                .file_name(file_name)
+                .mime_str(mime)
+                .map_err(|e| e.to_string())?;
+            let form = reqwest::multipart::Form::new()
+                .part("files[0]", part)
+                .text("payload_json", m::build_discord_payload(&chunk).to_string());
+            let resp = client
+                .post(&url)
+                .header(reqwest::header::AUTHORIZATION, &auth)
+                .timeout(timeout)
+                .multipart(form)
+                .send()
+                .await
+                .map_err(|e| format!("Discord request failed: {e}"))?;
+            msg_read_json("Discord", resp).await?
+        } else {
+            let resp = client
+                .post(&url)
+                .header(reqwest::header::AUTHORIZATION, &auth)
+                .timeout(timeout)
+                .json(&m::build_discord_payload(&chunk))
+                .send()
+                .await
+                .map_err(|e| format!("Discord request failed: {e}"))?;
+            msg_read_json("Discord", resp).await?
+        };
+        last_id = m::parse_discord_response(&body)?;
+    }
+
+    msg_outcome("discord", last_id)
+}
+
+/// 飞书 / Lark 的显示名（两者 API 相同，仅域名不同）。
+fn feishu_label(platform: &str) -> &'static str {
+    if platform == "lark" {
+        "Lark"
+    } else {
+        "Feishu"
+    }
+}
+
+/// 取飞书 / Lark 的 tenant_access_token：先看内存缓存，过期/没有才请求；成功写入缓存。
+/// 域名按 `p.platform` 选择（feishu → open.feishu.cn，lark → open.larksuite.com）。
+async fn feishu_token(
+    client: &reqwest::Client,
+    st: &AppState,
+    p: &crate::core::messaging::MsgPlatform,
+    timeout: std::time::Duration,
+) -> Result<String, String> {
+    use crate::core::messaging as m;
+    let label = feishu_label(&p.platform);
+    // 缓存 key 带上平台类型，避免同一个 app_id 在飞书/Lark 之间串用
+    let key = format!("{}:{}", p.platform, p.app_id);
+    let now = msg_now_unix();
+    if let Ok(cache) = st.msg_tokens.lock() {
+        if let Some(t) = cache.get(&key, now) {
+            return Ok(t.to_string());
+        }
+    }
+    let resp = client
+        .post(m::feishu_token_url(&p.platform))
+        .timeout(timeout)
+        .json(&m::build_feishu_token_payload(&p.app_id, &p.app_secret))
+        .send()
+        .await
+        .map_err(|e| format!("{label} token request failed: {e}"))?;
+    let body = msg_read_json(label, resp).await?;
+    let (token, expire) = m::parse_feishu_token_response(&body)?;
+    if let Ok(mut cache) = st.msg_tokens.lock() {
+        cache.put(key, m::CachedToken::new(token.clone(), expire, now));
+    }
+    Ok(token)
+}
+
+/// 发一条飞书 / Lark 消息（用给定的 token）。
+async fn feishu_send_once(
+    client: &reqwest::Client,
+    platform: &str,
+    token: &str,
+    payload: &Value,
+    timeout: std::time::Duration,
+) -> Result<Value, String> {
+    use crate::core::messaging as m;
+    let label = feishu_label(platform);
+    let resp = client
+        .post(m::feishu_message_url(platform))
+        .bearer_auth(token)
+        .timeout(timeout)
+        .json(payload)
+        .send()
+        .await
+        .map_err(|e| format!("{label} message request failed: {e}"))?;
+    msg_read_json(label, resp).await
+}
+
+async fn send_feishu(
+    client: &reqwest::Client,
+    st: &AppState,
+    p: &crate::core::messaging::MsgPlatform,
+    content: &str,
+    timeout: std::time::Duration,
+) -> Result<Value, String> {
+    use crate::core::messaging as m;
+    let key = format!("{}:{}", p.platform, p.app_id);
+    let mut token = feishu_token(client, st, p, timeout).await?;
+
+    // 先试 post（富文本 md），再退回 text；post 报文过大时直接用 text
+    let mut attempts: Vec<Value> = Vec::new();
+    if let Some(post) = m::build_feishu_post_payload(&p.chat_id, content) {
+        attempts.push(post);
+    }
+    attempts.push(m::build_feishu_text_payload(&p.chat_id, content));
+
+    let mut last_body = Value::Null;
+    for (i, payload) in attempts.iter().enumerate() {
+        last_body = feishu_send_once(client, &p.platform, &token, payload, timeout).await?;
+        // token 失效 → 清缓存重取一次再发
+        if m::feishu_should_retry_token(&last_body) {
+            if let Ok(mut cache) = st.msg_tokens.lock() {
+                cache.invalidate(&key);
+            }
+            token = feishu_token(client, st, p, timeout).await?;
+            last_body = feishu_send_once(client, &p.platform, &token, payload, timeout).await?;
+        }
+        if last_body.get("code").and_then(Value::as_i64) == Some(0) {
+            break;
+        }
+        // 还有备选格式（post → text）就继续试
+        if i + 1 >= attempts.len() {
+            break;
+        }
+    }
+
+    let message_id = m::parse_feishu_message_response(&last_body)?;
+    msg_outcome(&p.platform, message_id)
+}
+
+/// 取企业微信 access_token：先看内存缓存，过期/没有才请求；成功写入缓存。
+async fn wecom_token(
+    client: &reqwest::Client,
+    st: &AppState,
+    p: &crate::core::messaging::MsgPlatform,
+    timeout: std::time::Duration,
+) -> Result<String, String> {
+    use crate::core::messaging as m;
+    let key = format!("wecom:{}", p.corp_id);
+    let now = msg_now_unix();
+    if let Ok(cache) = st.msg_tokens.lock() {
+        if let Some(t) = cache.get(&key, now) {
+            return Ok(t.to_string());
+        }
+    }
+    let resp = client
+        .get("https://qyapi.weixin.qq.com/cgi-bin/gettoken")
+        .timeout(timeout)
+        .query(&m::build_wecom_token_params(&p.corp_id, &p.corp_secret))
+        .send()
+        .await
+        .map_err(|e| format!("WeCom token request failed: {e}"))?;
+    let body = msg_read_json("WeCom", resp).await?;
+    let (token, expires) = m::parse_wecom_token_response(&body)?;
+    if let Ok(mut cache) = st.msg_tokens.lock() {
+        cache.put(key, m::CachedToken::new(token.clone(), expires, now));
+    }
+    Ok(token)
+}
+
+/// 发一条企业微信消息（用给定的 token）。
+async fn wecom_send_once(
+    client: &reqwest::Client,
+    token: &str,
+    payload: &Value,
+    timeout: std::time::Duration,
+) -> Result<Value, String> {
+    let resp = client
+        .post("https://qyapi.weixin.qq.com/cgi-bin/message/send")
+        .timeout(timeout)
+        .query(&[("access_token", token)])
+        .json(payload)
+        .send()
+        .await
+        .map_err(|e| format!("WeCom message request failed: {e}"))?;
+    msg_read_json("WeCom", resp).await
+}
+
+async fn send_wecom(
+    client: &reqwest::Client,
+    st: &AppState,
+    p: &crate::core::messaging::MsgPlatform,
+    content: &str,
+    timeout: std::time::Duration,
+) -> Result<Value, String> {
+    use crate::core::messaging as m;
+    let key = format!("wecom:{}", p.corp_id);
+    let mut token = wecom_token(client, st, p, timeout).await?;
+    // markdown 上限 4096 字节：超长按字节切段逐条发
+    let chunks = m::split_by_bytes(content, m::WECOM_MARKDOWN_LIMIT_BYTES);
+    let mut last_body = Value::Null;
+    for chunk in chunks {
+        let payload = m::build_wecom_markdown_payload(&p.agent_id, &chunk);
+        last_body = wecom_send_once(client, &token, &payload, timeout).await?;
+        let errcode = last_body
+            .get("errcode")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        // token 失效 → 清缓存重取一次再发
+        if m::wecom_should_retry_token(errcode) {
+            if let Ok(mut cache) = st.msg_tokens.lock() {
+                cache.invalidate(&key);
+            }
+            token = wecom_token(client, st, p, timeout).await?;
+            last_body = wecom_send_once(client, &token, &payload, timeout).await?;
+        }
+    }
+    let message_id = m::parse_wecom_message_response(&last_body)?;
+    msg_outcome("wecom", message_id)
+}
+
+/// 钉钉自定义群机器人：POST markdown 到 webhook。
+/// 配了加签密钥（`secret`）时拼上 `&timestamp=..&sign=..`；未配则直接发 webhook。
+/// 只支持文本（markdown），图片参数忽略。
+async fn send_dingtalk(
+    client: &reqwest::Client,
+    p: &crate::core::messaging::MsgPlatform,
+    content: &str,
+    timeout: std::time::Duration,
+) -> Result<Value, String> {
+    use crate::core::messaging as m;
+    let timestamp_ms = msg_now_unix().saturating_mul(1000);
+    let url = m::dingtalk_signed_url(&p.webhook, &p.secret, timestamp_ms);
+    let payload = m::build_dingtalk_markdown_payload(content);
+    let resp = client
+        .post(&url)
+        .timeout(timeout)
+        .json(&payload)
+        .send()
+        .await
+        .map_err(|e| format!("DingTalk request failed: {e}"))?;
+    let body = msg_read_json("DingTalk", resp).await?;
+    let message_id = m::parse_dingtalk_response(&body)?;
+    msg_outcome("dingtalk", message_id)
 }

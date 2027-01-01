@@ -1478,7 +1478,8 @@
                                 </div>
                             </div>
                             <div class="cloud-ai-input">
-                                <textarea id="cloud-ai-text" rows="1" placeholder="Ask..." oninput="cloudAiAutoGrow(this)" onkeydown="cloudAiKeyDown(event)"></textarea>
+                                <div id="cloud-ai-mentions" class="cloud-ai-mentions d-none" role="listbox" aria-label="可视化元素"></div>
+                                <textarea id="cloud-ai-text" rows="1" placeholder="Ask..." oninput="cloudAiInput(this)" onkeydown="cloudAiKeyDown(event)"></textarea>
                                 <button id="cloud-ai-send" type="button" class="cloud-ai-send" onclick="cloudAiSend()" title="发送" data-i18n-title="Send" aria-label="Send">
                                     <i class="bi bi-send-fill"></i>
                                 </button>
@@ -2658,6 +2659,80 @@
             </div>
             <div id="external-tool-msg" class="small text-muted nx-card-foot pt-0"></div>
         </div>
+
+        <div class="settings-section nx-settings-card" id="msgplat-section">
+            <div class="settings-section-head"><span class="settings-section-icon"><i class="bi bi-send"></i></span><div><h6 data-i18n="Message Platforms">Message Platforms</h6><p data-i18n="Configure Telegram, Feishu, Lark, WeCom, DingTalk or Discord accounts so analysis results can be sent from the Nexus chat.">Configure Telegram, Feishu, Lark, WeCom, DingTalk or Discord accounts so analysis results can be sent from the Nexus chat.</p></div></div>
+            <div id="msgplat-list"></div>
+            <div id="msgplat-empty" class="nx-row">
+                <div class="nx-row-label"><div class="nx-row-desc text-muted" data-i18n="No message platforms configured yet.">No message platforms configured yet.</div></div>
+                <div class="nx-row-control"></div>
+            </div>
+            <div id="msgplat-form" class="d-none border rounded p-3 mt-2 mb-2 bg-body-tertiary">
+                <div class="row g-2">
+                    <div class="col-12 col-md-4">
+                        <label class="form-label small mb-1" for="msgplat-platform" data-i18n="Platform">Platform</label>
+                        <select class="form-select form-select-sm" id="msgplat-platform">
+                            <option value="telegram">Telegram</option>
+                            <option value="feishu">Feishu</option>
+                            <option value="lark">Lark</option>
+                            <option value="wecom">WeCom</option>
+                            <option value="dingtalk">DingTalk</option>
+                            <option value="discord">Discord</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-8">
+                        <label class="form-label small mb-1" for="msgplat-name" data-i18n="Name">Name</label>
+                        <input type="text" class="form-control form-control-sm" id="msgplat-name" placeholder="e.g. Team alerts" data-i18n-placeholder="e.g. Team alerts" maxlength="60">
+                    </div>
+                </div>
+                <div class="row g-2 mt-1">
+                    <div class="col-12 col-md-6 msgplat-field" data-platform="telegram discord">
+                        <label class="form-label small mb-1" for="msgplat-bot-token" data-i18n="Bot Token">Bot Token</label>
+                        <input type="password" class="form-control form-control-sm" id="msgplat-bot-token" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="col-12 col-md-6 msgplat-field" data-platform="telegram discord feishu lark">
+                        <label class="form-label small mb-1" for="msgplat-chat-id" id="msgplat-chat-id-label" data-i18n="Chat ID">Chat ID</label>
+                        <input type="text" class="form-control form-control-sm" id="msgplat-chat-id" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="col-12 col-md-6 msgplat-field" data-platform="feishu lark">
+                        <label class="form-label small mb-1" for="msgplat-app-id" data-i18n="App ID">App ID</label>
+                        <input type="text" class="form-control form-control-sm" id="msgplat-app-id" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="col-12 col-md-6 msgplat-field" data-platform="feishu lark">
+                        <label class="form-label small mb-1" for="msgplat-app-secret" data-i18n="App Secret">App Secret</label>
+                        <input type="password" class="form-control form-control-sm" id="msgplat-app-secret" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="col-12 col-md-6 msgplat-field" data-platform="wecom">
+                        <label class="form-label small mb-1" for="msgplat-corp-id" data-i18n="Corp ID">Corp ID</label>
+                        <input type="text" class="form-control form-control-sm" id="msgplat-corp-id" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="col-12 col-md-6 msgplat-field" data-platform="wecom">
+                        <label class="form-label small mb-1" for="msgplat-corp-secret" data-i18n="Corp Secret">Corp Secret</label>
+                        <input type="password" class="form-control form-control-sm" id="msgplat-corp-secret" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="col-12 col-md-6 msgplat-field" data-platform="wecom">
+                        <label class="form-label small mb-1" for="msgplat-agent-id" data-i18n="Agent ID">Agent ID</label>
+                        <input type="text" class="form-control form-control-sm" id="msgplat-agent-id" autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="col-12 col-md-6 msgplat-field" data-platform="dingtalk">
+                        <label class="form-label small mb-1" for="msgplat-webhook" data-i18n="Webhook">Webhook</label>
+                        <input type="text" class="form-control form-control-sm" id="msgplat-webhook" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..." autocomplete="off" spellcheck="false">
+                    </div>
+                    <div class="col-12 col-md-6 msgplat-field" data-platform="dingtalk">
+                        <label class="form-label small mb-1" for="msgplat-secret" data-i18n="Secret">Secret</label>
+                        <input type="password" class="form-control form-control-sm" id="msgplat-secret" autocomplete="off" spellcheck="false">
+                    </div>
+                </div>
+                <div class="d-flex align-items-center gap-2 mt-3">
+                    <button type="button" class="btn btn-sm btn-primary" id="msgplat-save-btn" data-i18n="Save">Save</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="msgplat-cancel-btn" data-i18n="Cancel">Cancel</button>
+                    <span id="msgplat-status" class="small text-muted"></span>
+                </div>
+            </div>
+            <div class="d-flex justify-content-end mt-2">
+                <button type="button" class="btn btn-sm btn-outline-primary" id="msgplat-add-btn"><i class="bi bi-plus-lg me-1"></i><span data-i18n="Add platform">Add platform</span></button>
+            </div>
+        </div>
     </div>
                         <div class="settings-pane pe-2">
                             <div class="settings-section nx-settings-card">
@@ -3608,6 +3683,7 @@
     <script src="js/query_builder.js"></script>
     <script src="js/settings_outline.js?v=1.1"></script>
     <script src="js/settings_ui.js?v=1.0"></script>
+    <script src="js/msg_platforms.js?v=1.0"></script>
     <script src="js/store.js?v=1.4"></script>
     <script src="js/chat.js?v=7.11"></script>
     <script src="js/html_workspace.js"></script>

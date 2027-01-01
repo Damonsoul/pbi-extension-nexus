@@ -19,6 +19,7 @@ pub mod html_charts_full;
 pub mod lineage;
 pub mod local_lib;
 pub mod logging;
+pub mod messaging;
 pub mod model_ops;
 pub mod native_dotnet;
 pub mod paths;
