@@ -22,7 +22,7 @@
   pair('meta.release.title', 'Release Notes — Nexus', '发布说明 — Nexus');
 
   // Hero
-  pair('hero.badge', 'v2.2.19', 'v2.2.19');
+  pair('hero.badge', 'v2.2.20', 'v2.2.20');
   pair('hero.badge.os', 'Windows 10/11 x64', 'Windows 10/11 x64');
   pair('hero.title1', 'The complete workbench', 'Power BI 语义模型的');
   pair('hero.title2', 'for Power BI semantic models', '全能工作台');
@@ -245,8 +245,24 @@
 
   // ---- Rich release notes (bilingual, rendered by release.html) ----
   const RICH = {
+    "2220": {
+      en: { tag: "v2.2.20", title: "Message platforms, Chinese settings text and a cleaner homepage", date: "2027-01-01", lead: "Current main line. This release adds message platform integrations so Nexus Insight can send findings to Telegram, Discord, Feishu, Lark, WeCom and DingTalk, fixes English text left in the Chinese settings UI, and moves the recent-updates block off the site homepage into the release notes page.", bullets: [
+        "Settings → Integrations → Message Platforms lets you configure Telegram, Discord, Feishu, Lark, WeCom and DingTalk: add several platforms, give each one a name, and enable or disable them individually.",
+        "In the Nexus Insight panel the AI can call a send_message tool to post insights from the conversation to a configured platform, matched by its name, platform type or id; disabled platforms are marked as off-limits to the model.",
+        "Typing @ in the chat input references a visual of the current report; when the question is sent, the live data behind the referenced visuals is attached to the message for the AI.",
+        "English text left over in the Chinese settings UI is now translated, with regression tests for the settings dictionary.",
+        "The GitHub Pages homepage no longer shows a recent-updates block; all release history lives on the release notes page (release.html)."
+      ], link: { href: "docs.html#cloud", label: "Cloud reports & Nexus Insight" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.2.20", title: "消息平台集成、设置页中文化与首页精简", date: "2027-01-01", lead: "当前 main 主线版本。本次新增消息平台集成：灵枢可以把对话里的见解发送到 Telegram、Discord、飞书、Lark、企业微信与钉钉；同时修复中文设置界面下残留的英文文案，并把站点首页的「近期更新」区块移到发布说明页。", bullets: [
+        "设置 → 集成 → Message Platforms 支持配置 Telegram、Discord、飞书、Lark、企业微信与钉钉：可添加多个平台、每个单独命名，并单独启用或停用。",
+        "灵枢对话中，AI 可调用 send_message 工具把对话里的见解发送到已配置的平台，按平台名称、类型或 id 匹配；已停用的平台会明确告知模型不要发送。",
+        "在对话输入框输入 @ 可引用当前报表的可视化元素；发送时会把被引用图表的实时数据附在问题里一起交给 AI。",
+        "中文界面设置页里残留的英文文案已中文化，并补充了设置词典的回归测试。",
+        "GitHub Pages 首页不再显示「近期更新」区块，最近更新统一在发布说明页（release.html）查看。"
+      ], link: { href: "docs.html#cloud", label: "云端报表与灵枢 AI" }, download: { label: "下载最新安装包" } }
+    },
     "2219": {
-      en: { tag: "v2.2.19", title: "Site downloads with SHA-256, faster local Power BI connection", date: "2027-01-01", lead: "Current main line. This release brings the download section of the documentation site up to date with fixed-name installers served directly from GitHub Pages, explicit GitHub Release backup links and checksums, and makes local Power BI Desktop detection and connection noticeably faster.", bullets: [
+      en: { tag: "v2.2.19", title: "Site downloads with SHA-256, faster local Power BI connection", date: "2027-01-01", lead: "Previous main line. This release brings the download section of the documentation site up to date with fixed-name installers served directly from GitHub Pages, explicit GitHub Release backup links and checksums, and makes local Power BI Desktop detection and connection noticeably faster.", bullets: [
         "The homepage download buttons point to fixed-name installers served by GitHub Pages, with a backup row for GitHub Release links, copy-link buttons and SHA-256 verification; the Pages workflow publishes SHA256SUMS.txt as a release asset.",
         "Downloads are never silently redirected to a mirror: a backup mirror appears only when the owner configures a verified HTTPS endpoint, and the in-app updater only reads official GitHub Release assets.",
         "Local Power BI Desktop scanning now queries WMI only when the running instance list is incomplete, so a scan usually finishes in 16–92 ms instead of waiting 1–10 s for PowerShell.",
@@ -254,7 +270,7 @@
         "Measured on the developer machine: median local connection about 0.8 s (previously about 1.4 s); model add/edit/delete queries and AI chat tool calls were exercised against a local Desktop instance.",
         "Sponsorship QR codes are unified at 480×480 so the README and the site display them at the same size."
       ], link: { href: "index.html#download", label: "Go to the download section" }, download: { label: "Download the latest build" } },
-      zh: { tag: "v2.2.19", title: "本站下载与 SHA-256 校验、本地 Power BI 连接提速", date: "2027-01-01", lead: "当前 main 主线版本。本次将文档站点下载区补齐：固定名安装包由 GitHub Pages 直出，附 GitHub Release 备用链接与校验值；同时显著加快本地 Power BI Desktop 的检测与连接。", bullets: [
+      zh: { tag: "v2.2.19", title: "本站下载与 SHA-256 校验、本地 Power BI 连接提速", date: "2027-01-01", lead: "上一版 main 主线版本。本次将文档站点下载区补齐：固定名安装包由 GitHub Pages 直出，附 GitHub Release 备用链接与校验值；同时显著加快本地 Power BI Desktop 的检测与连接。", bullets: [
         "首页下载按钮改指 GitHub Pages 直出的固定名安装包，并新增备用行：GitHub Release 链接、一键复制、SHA-256 校验与镜像说明；Pages 工作流会把 SHA256SUMS.txt 作为 Release 资产发布。",
         "下载不会静默切换到镜像：只有项目所有者配置了已验证的 HTTPS 端点时才显示备用镜像；应用内更新器只读取官方 GitHub Release 资产。",
         "本地 Power BI Desktop 扫描改为仅在运行实例信息不完整时才查询 WMI，常规扫描 16–92 ms 即完成，不再等待 1–10 s 的 PowerShell。",
