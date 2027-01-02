@@ -504,6 +504,10 @@
                                 <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tab-overview"
                                     type="button" data-page-node-id="KiwbbwfyXT1kJOr4cCn99G">Overview</button>
                             </li>
+                            <li class="nav-item" data-page-node-id="mhNavTabItem">
+                                <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-health"
+                                    type="button" onclick="initModelHealth()" data-page-node-id="mhNavTabBtn">Model health</button>
+                            </li>
                             <li class="nav-item" data-page-node-id="elHdaWmQqBf4JWcTDRHn4f">
                                 <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tab-lineage"
                                     type="button" onclick="handleLineageTab()" data-page-node-id="L0LbgSNrFezWZi20Q2j5Ob">Lineage</button>
@@ -704,6 +708,25 @@
                                         <button class="btn btn-light border" onclick="cancelNewMeasure()" data-page-node-id="lkeh02ioh5rPV4Xdmn0lPa">Cancel</button>
                                     </div>
                                 </div>
+                            </div>
+
+                            <div class="tab-pane fade h-100 overflow-auto p-4" id="tab-health" data-page-node-id="mhTabPane">
+                                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                                    <div>
+                                        <h5 class="mb-1"><i class="bi bi-heart-pulse me-1"></i>Model health check</h5>
+                                        <div class="small text-muted" id="mh-source"></div>
+                                    </div>
+                                    <div class="d-flex gap-2">
+                                        <button type="button" class="btn btn-primary btn-sm" id="mh-scan-btn" onclick="runModelHealthScan()">
+                                            <i class="bi bi-search me-1"></i>Scan model</button>
+                                        <button type="button" class="btn btn-outline-primary btn-sm" id="mh-fixall-btn" onclick="applyAllModelHealthFixes()" disabled>
+                                            <i class="bi bi-wrench-adjustable me-1"></i>Fix all fixable</button>
+                                    </div>
+                                </div>
+                                <div id="mh-status" class="small mb-2"></div>
+                                <div id="mh-summary" class="d-flex flex-wrap gap-2 mb-3"></div>
+                                <div id="mh-filters" class="btn-group btn-group-sm mb-3" role="group"></div>
+                                <div id="mh-list" class="d-flex flex-column gap-2"></div>
                             </div>
 
                             <div class="tab-pane fade h-100 overflow-hidden position-relative" id="tab-lineage" data-page-node-id="fEE8W6sCvuEtaRbs9C6mCZ">
@@ -3679,6 +3702,7 @@
     <script src="js/dax_highlight.js"></script>
     <script src="js/daxref.js"></script>
     <script src="js/model_funcs.js?v=8.0"></script>
+    <script src="js/model_health.js?v=1.0"></script>
     <script src="js/field_params.js?v=1.0"></script>
     <script src="js/query_builder.js"></script>
     <script src="js/settings_outline.js?v=1.1"></script>

@@ -845,6 +845,39 @@
     });
 
     // ------------------------------------------------------------
+    // 3.1 模型体检（Best Practice Analyzer）
+    // ------------------------------------------------------------
+    // 扫描/修复目标：优先当前连接的本地模型（port/catalog）；未连接时回退到
+    // 设置里启用并配置的 PBIP 项目文件夹（与 fp_project 同一套配置键）。
+    async function bpaScanArgs() {
+        const { port, catalog } = await connArgs();
+        let pbip_path = null;
+        if (!port) {
+            try {
+                const cfg = await get_config();
+                const values = (cfg && cfg.values) || cfg || {};
+                if (values.pbip_experimental === true) {
+                    const p = String(values.pbip_project_path || values.pbip_path || "").trim();
+                    if (p) pbip_path = p;
+                }
+            } catch (_) {}
+        }
+        return { port, catalog, pbip_path };
+    }
+
+    const bpa_scan = soft(async function () {
+        const a = await bpaScanArgs();
+        return await ti("bpa_scan", { port: a.port, catalog: a.catalog, pbip_path: a.pbip_path });
+    }, "Model health scan failed");
+
+    const bpa_apply_fix = soft(async function (fix) {
+        const a = await bpaScanArgs();
+        return await ti("bpa_apply_fix", {
+            fix: fix || null, port: a.port, catalog: a.catalog, pbip_path: a.pbip_path,
+        });
+    }, "Model health fix failed");
+
+    // ------------------------------------------------------------
     // 4. 模型操作（TOM 写路径）
     // ------------------------------------------------------------
     function connArgs() {
@@ -2427,6 +2460,7 @@ async function browse_folder() {
         dotnet_status, scan_ports, connect_pbi, set_current_pbi_name, get_model_tree,
         update_model_item, add_measure, delete_measure, batch_delete_measures,
         set_measures_folder, batch_replace,
+        bpa_scan, bpa_apply_fix,
         get_measure_lineage, get_all_measures_lineage, get_measures_lineage, get_measure_dependents,
         get_column_lineage, get_table_lineage,
         add_last_refresh, execute_dax_query, get_column_values,

@@ -2318,4 +2318,17 @@
         'Failed to read sync and backup status:': '读取同步与备份状态失败：',
         'Restore backup「{name}」? A snapshot is created before restoring, so you can undo it later with "-restore snapshot".': '确定恢复备份「{name}」？恢复前会先创建快照，之后可用「-restore snapshot」撤销。',
     });
+
+    // 模型体检（Best Practice Analyzer）
+    Object.assign(DICT.zh, {
+        'Model health': '模型体检',
+        'Model health check': '模型体检',
+        'Scan model': '扫描模型',
+        'Fix all fixable': '一键修复全部',
+        'Scanning model…': '正在扫描模型…',
+        'Applying fixes…': '正在应用修复…',
+        'Apply this fix?': '确认应用此修复？',
+        'Model health scan failed': '模型体检扫描失败',
+        'Model health fix failed': '模型体检修复失败',
+    });
 })();
