@@ -2690,7 +2690,6 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-shell",
  "tauri-plugin-single-instance",
- "thiserror 2.0.21",
  "tokio",
  "uuid",
  "windows-sys 0.61.2",

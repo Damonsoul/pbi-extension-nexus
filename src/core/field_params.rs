@@ -9,6 +9,8 @@
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
+use super::i18n_err::nx_errp;
+
 // ── 与原版对齐的常量 ──────────────────────────────────────────────
 /// 字段参数（kind=2）；kind=1 数值范围参数不在本模块支持范围内。
 pub const PARAMETER_METADATA_NAME: &str = "ParameterMetadata";
@@ -263,7 +265,11 @@ pub fn parse_parameters(tmdl: &str) -> Result<Vec<Value>, String> {
             continue;
         }
         if b.text.to_ascii_lowercase().contains("expression") && ctor.is_none() {
-            return Err(format!("表 '{name}' 的 DAX 表构造式花括号不匹配"));
+            return Err(nx_errp(
+                "FP_UNBALANCED_BRACES",
+                &[("name", name.clone())],
+                format!("表 '{name}' 的 DAX 表构造式花括号不匹配"),
+            ));
         }
 
         let mut obj = Map::new();
@@ -337,7 +343,60 @@ fn field_from_value(v: &Value, idx: usize) -> Result<(String, String, String, i6
         let order = o.get("order").and_then(Value::as_i64).unwrap_or(idx as i64);
         return Ok((label, table, name, order));
     }
-    Err("字段条目必须是对象或字符串".into())
+    Err(nx_errp(
+        "FP_ENTRY_INVALID",
+        &[],
+        "字段条目必须是对象或字符串",
+    ))
+}
+
+/// 校验字段参数表名并生成缓存文件名 `<table>.tmdl`。
+///
+/// 表名会直接拼进 `cache_dir/field_parameters/` 下的文件名：拒绝空名、过长、
+/// 路径分隔符、`..`、控制字符、Windows 文件名非法字符与保留设备名，避免目录穿越。
+pub fn parameter_file_name(table: &str) -> Result<String, String> {
+    let name = table.trim();
+    if name.is_empty() {
+        return Err(nx_errp("FP_TABLE_NAME_EMPTY", &[], "表名不能为空"));
+    }
+    if name.chars().count() > 128 {
+        return Err(nx_errp(
+            "FP_TABLE_NAME_TOO_LONG",
+            &[("name", name.chars().take(40).collect::<String>())],
+            format!(
+                "表名过长（最多 128 个字符）：{}",
+                name.chars().take(40).collect::<String>()
+            ),
+        ));
+    }
+    let illegal = |c: char| {
+        matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control()
+    };
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit());
+    if name == "."
+        || name == ".."
+        || name.contains("..")
+        || name.ends_with('.')
+        || name.ends_with(' ')
+        || name.chars().any(illegal)
+        || reserved
+    {
+        return Err(nx_errp(
+            "FP_TABLE_NAME_INVALID",
+            &[("name", name.to_string())],
+            format!("表名包含非法字符或路径：{name}"),
+        ));
+    }
+    Ok(format!("{name}.tmdl"))
 }
 
 /// 由参数对象数组生成字段参数表的 TMDL 文本。
@@ -347,7 +406,7 @@ pub fn build_parameter_tmdl(params: &[Value]) -> Result<String, String> {
     for p in params {
         let name = p.get("name").and_then(Value::as_str).unwrap_or("").trim();
         if name.is_empty() {
-            return Err("参数名称不能为空".into());
+            return Err(nx_errp("FP_NAME_EMPTY", &[], "参数名称不能为空"));
         }
         let table = escape_table_name(name);
         let field_col = escape_table_name(&format!("{name} Fields"));
@@ -378,7 +437,11 @@ pub fn build_parameter_tmdl(params: &[Value]) -> Result<String, String> {
                 continue;
             }
             if seen.iter().any(|(t, n)| t == &tname && n == &cname) {
-                return Err(format!("字段重复: '{tname}'[{cname}]"));
+                return Err(nx_errp(
+                    "FP_DUPLICATE_FIELD",
+                    &[("table", tname.clone()), ("column", cname.clone())],
+                    format!("字段重复: '{tname}'[{cname}]"),
+                ));
             }
             seen.push((tname.clone(), cname.clone()));
             rows.push(format!(
@@ -447,7 +510,7 @@ pub fn upsert_parameter(tmdl: &str, param: &Value) -> Result<String, String> {
         .unwrap_or("")
         .trim();
     if name.is_empty() {
-        return Err("参数名称不能为空".into());
+        return Err(nx_errp("FP_NAME_EMPTY", &[], "参数名称不能为空"));
     }
     let new_block = build_parameter_tmdl(std::slice::from_ref(param))?;
     let mut out = String::new();
@@ -481,7 +544,7 @@ pub fn upsert_parameter(tmdl: &str, param: &Value) -> Result<String, String> {
 pub fn delete_parameter(tmdl: &str, name: &str) -> Result<String, String> {
     let target = name.trim();
     if target.is_empty() {
-        return Err("参数名称不能为空".into());
+        return Err(nx_errp("FP_NAME_EMPTY", &[], "参数名称不能为空"));
     }
     let mut out = String::new();
     for b in parse_blocks(tmdl) {
@@ -716,5 +779,42 @@ table 'Sales' =
         assert_eq!(unescape_table_name("O''Brien"), "O'Brien");
         assert_eq!(escape_object_name("a]b"), "a]]b");
         assert_eq!(unescape_object_name("a]]b"), "a]b");
+    }
+
+    #[test]
+    fn parameter_file_name_accepts_normal_and_chinese_names() {
+        assert_eq!(
+            parameter_file_name("Metric Selector").unwrap(),
+            "Metric Selector.tmdl"
+        );
+        assert_eq!(
+            parameter_file_name(" 指标选择器 ").unwrap(),
+            "指标选择器.tmdl"
+        );
+    }
+
+    #[test]
+    fn parameter_file_name_rejects_path_traversal_and_invalid_names() {
+        for bad in [
+            "",
+            "   ",
+            "..",
+            "../evil",
+            "..\\evil",
+            "a/b",
+            "a\\b",
+            "C:evil",
+            "NUL",
+            "con.tmdl",
+            "trailing.",
+            "a*b",
+            "a?b",
+            "a<b",
+            "line\nbreak",
+        ] {
+            assert!(parameter_file_name(bad).is_err(), "应拒绝非法表名: {bad:?}");
+        }
+        let long = "表".repeat(129);
+        assert!(parameter_file_name(&long).is_err());
     }
 }

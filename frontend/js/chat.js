@@ -1236,6 +1236,9 @@ async function submitUserMessage(text, sessionId, webSearch, attachments, imageU
                 // 失败提示：只显示后端给出的「用户可读」文案，绝不渲染 traceback。
                 // 技术细节用 console.error 留档，便于排查。
                 var errMsg = (res && res.msg) ? res.msg : "The backend returned no valid response";
+                try {
+                    if (typeof window.nexusLocalizeError === "function") errMsg = window.nexusLocalizeError(errMsg);
+                } catch (e) {}
                 var errCode = (res && res.code) ? String(res.code) : "";
                 console.error("Chat stream failed [" + errCode + "]:", errMsg);
                 var failText;
@@ -1947,7 +1950,17 @@ function _renderApprovalModal(toolName, b64Args, b64Doc, requestId) {
 
     const hintEl = document.getElementById('tool-approval-hint');
     if (hintEl) {
-        hintEl.textContent = 'This action changes the live Power BI model. Review the arguments carefully before allowing.';
+        // 英文源文案 + data-i18n：由 nexus-i18n 字典按当前界面语言翻译（zh 显示中文，en 显示英文）。
+        const hint = 'This action changes the live Power BI model. Review the arguments carefully before allowing.';
+        hintEl.textContent = hint;
+        try {
+            if (typeof hintEl.setAttribute === 'function') {
+                hintEl.setAttribute('data-i18n', hint);
+                if (typeof window !== 'undefined' && typeof window.nexusTranslate === 'function') {
+                    window.nexusTranslate(hintEl);
+                }
+            }
+        } catch (e) { /* 无 DOM 环境下跳过 */ }
     }
 }
 

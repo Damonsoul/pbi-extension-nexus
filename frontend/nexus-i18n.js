@@ -300,7 +300,7 @@
             "授权执行工具": "Authorize Tool Execution",
             "AI 智能体正在申请对您的模型执行以下操作，是否允许？": "The AI agent is requesting to perform the following operations on your model. Allow?",
             "拒绝": "Deny", "允许": "Allow", "允许执行": "Allow Execution",
-            "需要你的授权": "Approval Required",
+            "需要你的授权": "Approval required",
             "AI 助手想要执行一个未授权的操作": "The AI assistant wants to perform an unauthorized operation",
             "调用参数": "Call Arguments",
             "记住我的选择，将此工具加入白名单（以后自动允许）": "Remember my choice and whitelist this tool (auto-allow in future)",
@@ -446,7 +446,7 @@
         "保存度量值时自动Format DAX 新增 / 编辑度量值保存时调用在线格式化服务美化排版。需联网；离线或失败时自动跳过，保留原文本。": "Format DAX via an online service on save; silently skipped when offline.",
         "两个字段必须一致；留空保留已保存值": "Both must match; leave empty to keep saved values",
         "允许": "Allow", "拒绝": "Deny", "允许执行": "Allow Execution",
-        "需要你的授权": "Approval Required", "授权执行工具": "Authorize Tool Execution",
+        "需要你的授权": "Approval required", "授权执行工具": "Authorize Tool Execution",
         "AI 智能体正在申请对您的模型执行以下操作，是否允许？": "The AI agent requests to perform these model operations. Allow?",
         "AI 助手想要执行一个未授权的操作": "The AI assistant wants to perform an unauthorized operation",
         "调用参数": "Call Arguments",
@@ -2317,5 +2317,15 @@
         '(leave empty to keep the saved value; never echoed)': '（留空则保持已保存的值，不会回显）',
         'Failed to read sync and backup status:': '读取同步与备份状态失败：',
         'Restore backup「{name}」? A snapshot is created before restoring, so you can undo it later with "-restore snapshot".': '确定恢复备份「{name}」？恢复前会先创建快照，之后可用「-restore snapshot」撤销。',
+    });
+
+    // 工具写操作审批弹窗（英文源 → 中文；与 index.html / chat.js 的英文源文案一致）
+    Object.assign(DICT.zh, {
+        'Confirm this write action before it runs': '执行前请确认此写操作',
+        'High impact': '高影响操作',
+        'Tool': '工具',
+        'Arguments (read only)': '参数（只读）',
+        'Allow this exact tool and arguments for 5 minutes': '5 分钟内允许此工具及相同参数',
+        'This action changes the live Power BI model. Review the arguments carefully before allowing.': '此操作会修改当前 Power BI 模型，请仔细检查参数后再允许。',
     });
 })();
