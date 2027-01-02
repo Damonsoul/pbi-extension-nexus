@@ -76,10 +76,22 @@
         }
     }
 
+    // 后端写入的收尾说明 / 对话错误带 [[nx:CODE]] 或 <!--nx-error:CODE--> 标记，
+    // 渲染前统一按当前界面语言本地化（不含标记的内容原样返回）。
+    function _localizeContent(content) {
+        if (typeof content !== 'string' || !content) return content;
+        if (content.indexOf('[[nx:') < 0 && content.indexOf('<!--nx-error:') < 0) return content;
+        try {
+            if (typeof window.nexusLocalizeContent === 'function') return window.nexusLocalizeContent(content);
+        } catch (e) { /* 忽略 */ }
+        return content;
+    }
+
     // ---- Streaming: chunk_start → chunk* → chunk_end ----
     function sendChunk(content, contentType) {
         if (content == null && content !== '') return;
         if (_isForeignStream()) return;
+        content = _localizeContent(content);
 
         // First chunk opens a new streaming message.
         // IMPORTANT: always open the message as a "markdown" segment.
@@ -139,6 +151,7 @@
 
     // ---- Complete (non-streaming) message ----
     function sendMessage(role, content, contentType) {
+        if ((role || "assistant") !== "user") content = _localizeContent(content);
         sendAction({
             type: "message",
             message: {

@@ -300,7 +300,7 @@
             "授权执行工具": "Authorize Tool Execution",
             "AI 智能体正在申请对您的模型执行以下操作，是否允许？": "The AI agent is requesting to perform the following operations on your model. Allow?",
             "拒绝": "Deny", "允许": "Allow", "允许执行": "Allow Execution",
-            "需要你的授权": "Approval Required",
+            "需要你的授权": "Approval required",
             "AI 助手想要执行一个未授权的操作": "The AI assistant wants to perform an unauthorized operation",
             "调用参数": "Call Arguments",
             "记住我的选择，将此工具加入白名单（以后自动允许）": "Remember my choice and whitelist this tool (auto-allow in future)",
@@ -446,7 +446,7 @@
         "保存度量值时自动Format DAX 新增 / 编辑度量值保存时调用在线格式化服务美化排版。需联网；离线或失败时自动跳过，保留原文本。": "Format DAX via an online service on save; silently skipped when offline.",
         "两个字段必须一致；留空保留已保存值": "Both must match; leave empty to keep saved values",
         "允许": "Allow", "拒绝": "Deny", "允许执行": "Allow Execution",
-        "需要你的授权": "Approval Required", "授权执行工具": "Authorize Tool Execution",
+        "需要你的授权": "Approval required", "授权执行工具": "Authorize Tool Execution",
         "AI 智能体正在申请对您的模型执行以下操作，是否允许？": "The AI agent requests to perform these model operations. Allow?",
         "AI 助手想要执行一个未授权的操作": "The AI assistant wants to perform an unauthorized operation",
         "调用参数": "Call Arguments",
@@ -768,10 +768,24 @@
     //    zh 模式不允许输出纯英文（除非原文就是英文）。没有这条守卫，en 模式会把
     //    英文原文翻成中文、zh 模式会把中文原文翻回英文。
     function hasCJK(s) { return /[一-鿿]/.test(s); }
+    // 新 keyed 字典（frontend/lang/zh.json / en.json，由 i18n_errors.js 暴露为
+    // window.nexusDict）：text 恰为字典 key（如 settings.* / updater.* / errors.*）时
+    // 直接按当前语言取词；未命中返回 null，继续走旧的源文本词典。
+    function dictLookup(text, lang) {
+        try {
+            if (window.nexusDict && typeof window.nexusDict.t === "function") {
+                var v = window.nexusDict.t(text, lang);
+                if (typeof v === "string" && v) return v;
+            }
+        } catch (e) { /* 忽略 */ }
+        return null;
+    }
     function translation(text, lang) {
         if (!text) return null;
         var raw = text.trim();
         if (!raw) return null;
+        var keyed = dictLookup(raw, lang);
+        if (keyed !== null) return keyed;
         var dict = DICT[lang];
         if (!dict) return null;
         var mapped = dict[raw];
@@ -964,6 +978,9 @@
     window.nexusT = function (text) {
         if (!text) return text;
         var lang = appliedLang || "zh";
+        // keyed 字典（frontend/lang/*.json）优先：代码里写 key 即可取到当前语言文案。
+        var keyed = dictLookup(text, lang);
+        if (keyed !== null) return keyed;
         if (lang === "en") return text;
         var mapped = translation(text, lang);
         return mapped || text;
@@ -2332,5 +2349,15 @@
         'Apply this fix?': '确认应用此修复？',
         'Model health scan failed': '模型体检扫描失败',
         'Model health fix failed': '模型体检修复失败',
+    });
+
+    // 工具写操作审批弹窗（英文源 → 中文；与 index.html / chat.js 的英文源文案一致）
+    Object.assign(DICT.zh, {
+        'Confirm this write action before it runs': '执行前请确认此写操作',
+        'High impact': '高影响操作',
+        'Tool': '工具',
+        'Arguments (read only)': '参数（只读）',
+        'Allow this exact tool and arguments for 5 minutes': '5 分钟内允许此工具及相同参数',
+        'This action changes the live Power BI model. Review the arguments carefully before allowing.': '此操作会修改当前 Power BI 模型，请仔细检查参数后再允许。',
     });
 })();

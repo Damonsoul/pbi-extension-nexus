@@ -1,0 +1,4 @@
+#!/bin/sh
+# Nexus pre-commit：i18n 双语门禁（新增裸中文字符串字面量 / 字典缺项）
+# 安装（一次性，不改 .git/hooks）：git config core.hooksPath .githooks
+node frontend/test/i18n-staged.mjs

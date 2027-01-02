@@ -1,6 +1,7 @@
 //! Agent 工具调度：把已移植的本地能力暴露为 OpenAI function-calling 工具。
 //! 前端「工具」页的 allowed_tools 决定本次请求携带哪些工具。
 
+use crate::core::i18n_err::{nx_err, nx_errp};
 use crate::core::{
     agnes, config as cfgmod, dax_functions, html_charts, pbip, safe_powershell, web_search,
 };
@@ -814,7 +815,10 @@ pub fn selected(cfg: &Map<String, Value>) -> Vec<Value> {
         if name.starts_with("pbip_") && !pbip_on {
             return false;
         }
-        implicit.contains(&name)
+        // 隐藏工具（format_dax / dax_search_functions / 字段参数读取等）不在权限面板
+        // 展示，用户无法勾选；它们与隐式工具一样始终放行，不能因 allowed_tools 非空被排除。
+        crate::core::tool_registry::is_hidden(name)
+            || implicit.contains(&name)
             || (pbip_on && name.starts_with("pbip_"))
             || allowed.iter().any(|a| a == name)
     };
@@ -859,11 +863,19 @@ async fn model_lookup(
         .lock()
         .map_err(|e| e.to_string())?
         .clone()
-        .ok_or_else(|| "尚未连接 Power BI 模型，请先在左侧连接实例。".to_string())?;
+        .ok_or_else(|| {
+            nx_err(
+                "AGENT_PBI_NOT_CONNECTED",
+                "尚未连接 Power BI 模型，请先在左侧连接实例。",
+            )
+        })?;
     let port = pbi.get("port").and_then(Value::as_u64).unwrap_or(0) as u16;
     let catalog = pbi.get("catalog").and_then(Value::as_str).unwrap_or("");
     if port == 0 {
-        return Err("当前连接缺少端口，请重新连接。".to_string());
+        return Err(nx_err(
+            "AGENT_PBI_NO_PORT",
+            "当前连接缺少端口，请重新连接。",
+        ));
     }
     let key = format!("{port}:{catalog}");
     let tree = if let Some(t) = crate::state::cached_model_tree(&key, 60) {
@@ -967,7 +979,12 @@ fn pbi_conn(state: &AppState) -> Result<(u16, String), String> {
         .lock()
         .map_err(|e| e.to_string())?
         .clone()
-        .ok_or_else(|| "尚未连接 Power BI 模型，请先在左侧连接实例。".to_string())?;
+        .ok_or_else(|| {
+            nx_err(
+                "AGENT_PBI_NOT_CONNECTED",
+                "尚未连接 Power BI 模型，请先在左侧连接实例。",
+            )
+        })?;
     let port = pbi.get("port").and_then(Value::as_u64).unwrap_or(0) as u16;
     let catalog = pbi
         .get("catalog")
@@ -975,7 +992,10 @@ fn pbi_conn(state: &AppState) -> Result<(u16, String), String> {
         .unwrap_or("")
         .to_string();
     if port == 0 {
-        return Err("当前连接缺少端口，请重新连接。".to_string());
+        return Err(nx_err(
+            "AGENT_PBI_NO_PORT",
+            "当前连接缺少端口，请重新连接。",
+        ));
     }
     Ok((port, catalog))
 }
@@ -1470,10 +1490,18 @@ pub async fn run(
             let table = arg_str(args, "table_name");
             let expr = arg_str(args, "expression");
             if table.is_empty() {
-                return Err("计算表名称不能为空".into());
+                return Err(nx_errp(
+                    "AGENT_CALC_TABLE_NAME_EMPTY",
+                    &[],
+                    "计算表名称不能为空",
+                ));
             }
             if expr.is_empty() {
-                return Err("计算表表达式不能为空".into());
+                return Err(nx_errp(
+                    "AGENT_CALC_TABLE_EXPR_EMPTY",
+                    &[],
+                    "计算表表达式不能为空",
+                ));
             }
             // 计算表也走进程内 TOM：此前这条路径用 PowerShell 且把 stderr 包成
             // success:true，实际是 WindowsImpersonationContext 失败却显示成功。
@@ -1486,7 +1514,10 @@ pub async fn run(
                 "expression": expr,
             });
             if !crate::core::native_dotnet::native_available() {
-                return Err("无法连接本地 Power BI 模型以创建计算表".into());
+                return Err(nx_err(
+                    "AGENT_CALC_TABLE_NO_CONNECTION",
+                    "无法连接本地 Power BI 模型以创建计算表",
+                ));
             }
             crate::core::native_dotnet::connect_tom(port)?;
             let r = crate::core::native_dotnet::tom_measure_apply(&payload)?;
@@ -1609,7 +1640,9 @@ pub async fn run(
                     }
                     v
                 }
-                Err(e) => json!({"success": false, "msg": format!("安装失败：{e}")}),
+                Err(e) => {
+                    json!({"success": false, "msg": nx_errp("AGENT_INSTALL_FAILED", &[("e", e.clone())], format!("安装失败：{e}"))})
+                }
             }))
         }
         "get_library_package_functions" => {
@@ -2025,28 +2058,40 @@ pub async fn run(
         }
         "get_field_parameter" => {
             let t = arg_str(args, "table_name");
+            let file = crate::core::field_params::parameter_file_name(&t)?;
             let path = crate::core::paths::cache_dir()
                 .join("field_parameters")
-                .join(format!("{}.tmdl", t));
-            let tmdl = std::fs::read_to_string(&path)
-                .map_err(|e| format!("读取字段参数表 {t} 失败: {e}"))?;
+                .join(file);
+            let tmdl = std::fs::read_to_string(&path).map_err(|e| {
+                nx_errp(
+                    "AGENT_FP_READ_FAILED",
+                    &[("table", t.clone()), ("e", e.to_string())],
+                    format!("读取字段参数表 {t} 失败: {e}"),
+                )
+            })?;
             Ok(compact(&json!({"success": true, "table": t, "tmdl": tmdl})))
         }
         "get_field_parameter_candidates" => model_lookup(state, "get_model_schema", args).await,
         "create_field_parameter" | "update_field_parameter" => {
             let table = arg_str(args, "table_name");
             let raw_fields = arg_str(args, "fields");
-            let fields: Vec<Value> = serde_json::from_str(&raw_fields)
-                .map_err(|e| format!("fields 不是合法 JSON 数组: {e}"))?;
+            let fields: Vec<Value> = serde_json::from_str(&raw_fields).map_err(|e| {
+                nx_errp(
+                    "AGENT_FP_FIELDS_INVALID",
+                    &[("e", e.to_string())],
+                    format!("fields 不是合法 JSON 数组: {e}"),
+                )
+            })?;
             let param = json!({
                 "name": table,
                 "values": fields,
             });
             let tmdl =
                 crate::core::field_params::build_parameter_tmdl(std::slice::from_ref(&param))?;
+            let file = crate::core::field_params::parameter_file_name(&table)?;
             let path = crate::core::paths::cache_dir()
                 .join("field_parameters")
-                .join(format!("{}.tmdl", table));
+                .join(file);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
             }
@@ -2057,9 +2102,10 @@ pub async fn run(
         }
         "delete_field_parameter" => {
             let table = arg_str(args, "table_name");
+            let file = crate::core::field_params::parameter_file_name(&table)?;
             let path = crate::core::paths::cache_dir()
                 .join("field_parameters")
-                .join(format!("{}.tmdl", table));
+                .join(file);
             if path.exists() {
                 std::fs::remove_file(&path).map_err(|e| e.to_string())?;
             }
@@ -2073,7 +2119,11 @@ pub async fn run(
         "preview_html_measure" => {
             let tool = arg_str(args, "tool");
             if !tool.starts_with("add_html_") {
-                return Err(format!("预览只接受 add_html_* 工具：{tool}"));
+                return Err(nx_errp(
+                    "AGENT_PREVIEW_HTML_ONLY",
+                    &[("tool", tool.clone())],
+                    format!("预览只接受 add_html_* 工具：{tool}"),
+                ));
             }
             let inner = match args.get("args") {
                 Some(Value::Object(m)) => m.clone(),
@@ -2224,7 +2274,11 @@ pub async fn run(
             }
 
             if chart_type.is_empty() {
-                return Err(format!("未知的 HTML 工具：{other}"));
+                return Err(nx_errp(
+                    "AGENT_UNKNOWN_HTML_TOOL",
+                    &[("other", other.to_string())],
+                    format!("未知的 HTML 工具：{other}"),
+                ));
             }
 
             // 把工具参数映射成模板生成器认识的形状。
@@ -2360,7 +2414,11 @@ pub async fn run(
         "save_report" => {
             let html = arg_str(args, "html");
             if html.trim().is_empty() {
-                return Err("报告 HTML 内容不能为空".into());
+                return Err(nx_errp(
+                    "AGENT_REPORT_HTML_EMPTY",
+                    &[],
+                    "报告 HTML 内容不能为空",
+                ));
             }
             let title = arg_str(args, "title");
             let folder = arg_str(args, "folder");
@@ -2369,7 +2427,13 @@ pub async fn run(
             } else {
                 std::path::PathBuf::from(folder)
             };
-            std::fs::create_dir_all(&dir).map_err(|e| format!("创建报告目录失败: {e}"))?;
+            std::fs::create_dir_all(&dir).map_err(|e| {
+                nx_errp(
+                    "AGENT_REPORT_DIR_FAILED",
+                    &[("e", e.to_string())],
+                    format!("创建报告目录失败: {e}"),
+                )
+            })?;
             let safe_title: String = if title.trim().is_empty() {
                 "report".to_string()
             } else {
@@ -2389,7 +2453,13 @@ pub async fn run(
             };
             let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
             let path = dir.join(format!("{}_{}.html", safe_title, stamp));
-            std::fs::write(&path, html.as_bytes()).map_err(|e| format!("保存报告失败: {e}"))?;
+            std::fs::write(&path, html.as_bytes()).map_err(|e| {
+                nx_errp(
+                    "AGENT_REPORT_SAVE_FAILED",
+                    &[("e", e.to_string())],
+                    format!("保存报告失败: {e}"),
+                )
+            })?;
             let full = path.to_string_lossy().to_string();
             Ok(compact(&json!({
                 "success": true,
@@ -2399,7 +2469,11 @@ pub async fn run(
                 "open_url": format!("file:///{}", full.replace(char::from(92), "/"))
             })))
         }
-        other => Err(format!("未知工具: {other}")),
+        other => Err(nx_errp(
+            "AGENT_UNKNOWN_TOOL",
+            &[("other", other.to_string())],
+            format!("未知工具: {other}"),
+        )),
     }
 }
 
@@ -2411,7 +2485,28 @@ mod tests {
     fn selected_respects_allowed_tools() {
         let mut cfg = Map::new();
         let implicit = selected(&cfg);
-        assert_eq!(implicit.len(), 5, "模型读取与报告保存工具默认始终提供");
+        // 空 allowed_tools：5 个隐式工具 + 不在权限面板展示的隐藏工具（默认放行）。
+        let implicit_names: Vec<String> = implicit
+            .iter()
+            .map(|t| t["function"]["name"].as_str().unwrap_or("").to_string())
+            .collect();
+        for must in [
+            "get_model_schema",
+            "find_table",
+            "find_measure",
+            "search_model",
+            "save_report",
+            "format_dax",
+            "dax_search_functions",
+            "get_field_parameter",
+        ] {
+            assert!(
+                implicit_names.iter().any(|n| n == must),
+                "默认应提供 {must}，实际: {implicit_names:?}"
+            );
+        }
+        assert!(!implicit_names.iter().any(|n| n == "delete_measure"));
+        assert_eq!(implicit.len(), 11, "5 个隐式工具 + 6 个已定义隐藏工具");
         cfg.insert("allowed_tools".into(), json!(["web_search"]));
         let tools = selected(&cfg);
         assert!(tools.len() >= 4);
@@ -2723,5 +2818,32 @@ mod tests {
         assert!(tmdl.contains("NAMEOF('Sales'[Revenue])"));
         assert!(tmdl.contains("NAMEOF('Sales'[Profit])"));
         let _ = std::fs::remove_file(v["path"].as_str().unwrap());
+    }
+
+    #[test]
+    fn selected_keeps_hidden_tools_when_allowed_tools_non_empty() {
+        let mut cfg = Map::new();
+        cfg.insert("allowed_tools".into(), json!(["web_search"]));
+        let names: Vec<String> = selected(&cfg)
+            .iter()
+            .map(|t| t["function"]["name"].as_str().unwrap_or("").to_string())
+            .collect();
+        for hidden in [
+            "format_dax",
+            "dax_search_functions",
+            "list_field_parameters",
+            "get_field_parameter",
+            "get_field_parameter_candidates",
+        ] {
+            assert!(
+                names.iter().any(|n| n == hidden),
+                "隐藏工具 {hidden} 不应因 allowed_tools 非空被排除，实际: {names:?}"
+            );
+        }
+        assert!(names.iter().any(|n| n == "web_search"));
+        // 非隐藏、未勾选、非隐式的工具仍不应暴露。
+        assert!(!names.iter().any(|n| n == "delete_measure"));
+        // 可选 HTML 图表组未勾选时也不应暴露。
+        assert!(!names.iter().any(|n| n.starts_with("add_html_")));
     }
 }

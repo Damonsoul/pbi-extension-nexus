@@ -6,6 +6,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, State};
 
+use crate::core::i18n_err::{nx_err, nx_errp};
 use crate::core::{
     agent_tools, agnes, backup, chat_core, cloud as cloudmod, config as cfgmod, dax_functions,
     daxlib_meta, error_hints, field_params, history, html_charts, html_charts_full, local_lib,
@@ -126,10 +127,16 @@ pub fn config_get(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
 pub fn config_set(state: State<'_, Arc<AppState>>, values: Value) -> Result<Value, String> {
     let obj = values
         .as_object()
-        .ok_or_else(|| "配置必须是对象".to_string())?;
+        .ok_or_else(|| nx_err("CMD_CONFIG_NOT_OBJECT", "配置必须是对象"))?;
     let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
     cfgmod::merge_config_values(&mut cfg, obj)?;
-    cfgmod::save_config(&cfg).map_err(|e| format!("保存配置失败: {e}"))?;
+    cfgmod::save_config(&cfg).map_err(|e| {
+        nx_errp(
+            "CMD_SAVE_CONFIG",
+            &[("e", e.to_string())],
+            format!("保存配置失败: {e}"),
+        )
+    })?;
     // 配置变更后清除聊天客户端缓存，确保下次使用最新配置
     if let Ok(mut clients) = state.chat_clients.lock() {
         clients.clear();
@@ -193,7 +200,11 @@ pub fn dax_list_functions(
 pub fn dax_get_function(name: String) -> Result<Value, String> {
     match dax_functions::get_function(&name) {
         Some(f) => Ok(json!({"success": true, "function": f})),
-        None => Err(format!("未找到函数：{name}")),
+        None => Err(nx_errp(
+            "CMD_FUNCTION_NOT_FOUND",
+            &[("name", name.clone())],
+            format!("未找到函数：{name}"),
+        )),
     }
 }
 
@@ -235,11 +246,20 @@ pub async fn dax_format(
         .json(&body)
         .send()
         .await
-        .map_err(|e| format!("格式化请求失败: {e}"))?;
-    let value: Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("格式化响应解析失败: {e}"))?;
+        .map_err(|e| {
+            nx_errp(
+                "CMD_FORMAT_REQUEST_FAILED",
+                &[("e", e.to_string())],
+                format!("格式化请求失败: {e}"),
+            )
+        })?;
+    let value: Value = resp.json().await.map_err(|e| {
+        nx_errp(
+            "CMD_FORMAT_RESPONSE_INVALID",
+            &[("e", e.to_string())],
+            format!("格式化响应解析失败: {e}"),
+        )
+    })?;
     if let Some(errors) = value.get("errors").and_then(Value::as_array) {
         if !errors.is_empty() {
             let joined = errors
@@ -252,7 +272,11 @@ pub async fn dax_format(
                 })
                 .collect::<Vec<_>>()
                 .join("; ");
-            return Err(format!("格式化错误: {joined}"));
+            return Err(nx_errp(
+                "CMD_FORMAT_ERROR",
+                &[("joined", joined.clone())],
+                format!("格式化错误: {joined}"),
+            ));
         }
     }
     let formatted = value
@@ -261,7 +285,7 @@ pub async fn dax_format(
         .unwrap_or("")
         .to_string();
     if formatted.trim().is_empty() {
-        return Err("格式化服务返回空结果".to_string());
+        return Err(nx_err("CMD_FORMAT_EMPTY", "格式化服务返回空结果"));
     }
     Ok(json!({"success": true, "formatted": formatted, "data": formatted}))
 }
@@ -791,9 +815,15 @@ pub async fn chat_stream(
     }
     // 输出长度截断：明确提示而非让答案戛然而止。
     if finish_reason.as_deref() == Some("length") && !full.is_empty() {
-        let note = "\n\n> ⚠️ 回复因达到输出长度上限被截断。可发送「继续」接着输出。";
-        full.push_str(note);
-        emit_chat_text(&app, &conv_id, generation, note, &mut segments);
+        let note = format!(
+            "\n\n> {}",
+            nx_err(
+                "CHAT_TRUNCATED_NOTE",
+                "⚠️ 回复因达到输出长度上限被截断。可发送「继续」接着输出。"
+            )
+        );
+        full.push_str(&note);
+        emit_chat_text(&app, &conv_id, generation, &note, &mut segments);
     }
     // 记录 token 用量：优先用服务端 usage；缺失时按文本估算。
     let in_tokens = if usage_in < 0 {
@@ -1093,9 +1123,15 @@ async fn chat_stream_with_tools(
         if calls.is_empty() {
             // 输出长度截断且无工具调用：明确提示而非让答案戛然而止。
             if round_finish_reason.as_deref() == Some("length") && !round_text.is_empty() {
-                let note = "\n\n> ⚠️ 回复因达到输出长度上限被截断。可发送「继续」接着输出。";
-                full.push_str(note);
-                emit_chat_segment(&app, &conv_id, generation, note, "markdown", &mut segments);
+                let note = format!(
+                    "\n\n> {}",
+                    nx_err(
+                        "CHAT_TRUNCATED_NOTE",
+                        "⚠️ 回复因达到输出长度上限被截断。可发送「继续」接着输出。"
+                    )
+                );
+                full.push_str(&note);
+                emit_chat_segment(&app, &conv_id, generation, &note, "markdown", &mut segments);
             }
             break;
         }
@@ -1331,10 +1367,14 @@ async fn chat_stream_with_tools(
                 executed_tools.join("、")
             };
             let note = if summary.is_empty() {
-                "⚠️ 本次回复内已连续执行工具达到上限（20 轮），过程在此暂停。发送「继续」我会接着处理。".to_string()
+                nx_err("CHAT_TOOL_ROUNDS_LIMIT", "⚠️ 本次回复内已连续执行工具达到上限（20 轮），过程在此暂停。发送「继续」我会接着处理。")
             } else {
-                format!(
-                    "⚠️ 本次回复内已连续执行工具达到上限（20 轮），过程在此暂停。\n\n本轮已执行：{summary}。\n\n发送「继续」我会接着处理。"
+                nx_errp(
+                    "CHAT_TOOL_ROUNDS_LIMIT_SUMMARY",
+                    &[("summary", summary.clone())],
+                    format!(
+                        "⚠️ 本次回复内已连续执行工具达到上限（20 轮），过程在此暂停。\n\n本轮已执行：{summary}。\n\n发送「继续」我会接着处理。"
+                    ),
                 )
             };
             full.push_str(&note);
@@ -1376,11 +1416,17 @@ async fn chat_stream_with_tools(
     {
         let summary = executed_tools.join("、");
         let note = if summary.is_empty() {
-            "⚠️ 模型在工具执行后没有继续回复（连接可能中断）。发送「继续」我会接着处理。"
-                .to_string()
+            nx_err(
+                "CHAT_EMPTY_AFTER_TOOLS",
+                "⚠️ 模型在工具执行后没有继续回复（连接可能中断）。发送「继续」我会接着处理。",
+            )
         } else {
-            format!(
-                "⚠️ 模型在工具执行后没有继续回复（连接可能中断）。\n\n已执行：{summary}。\n\n发送「继续」我会基于以上结果接着处理。"
+            nx_errp(
+                "CHAT_EMPTY_AFTER_TOOLS_SUMMARY",
+                &[("summary", summary.clone())],
+                format!(
+                    "⚠️ 模型在工具执行后没有继续回复（连接可能中断）。\n\n已执行：{summary}。\n\n发送「继续」我会基于以上结果接着处理。"
+                ),
             )
         };
         full.push_str(&note);
@@ -1439,7 +1485,12 @@ fn cloud_session(state: &State<'_, Arc<AppState>>) -> Result<cloudmod::CloudSess
         .lock()
         .map_err(|e| e.to_string())?
         .clone()
-        .ok_or_else(|| "尚未登录云端 Power BI，请先输入账号密码登录".to_string())
+        .ok_or_else(|| {
+            nx_err(
+                "CMD_CLOUD_NOT_LOGGED_IN",
+                "尚未登录云端 Power BI，请先输入账号密码登录",
+            )
+        })
 }
 
 /// 向 AAD token 端点提交表单并解析令牌。
@@ -1448,18 +1499,25 @@ async fn cloud_post_token(
     url: &str,
     form: Vec<(String, String)>,
 ) -> Result<(String, String, i64), String> {
-    let resp = http
-        .post(url)
-        .form(&form)
-        .send()
-        .await
-        .map_err(|e| format!("连接云端登录服务失败: {e}"))?;
+    let resp = http.post(url).form(&form).send().await.map_err(|e| {
+        nx_errp(
+            "CMD_CLOUD_CONNECT_FAILED",
+            &[("e", e.to_string())],
+            format!("连接云端登录服务失败: {e}"),
+        )
+    })?;
     let status = resp.status().as_u16();
     let text = resp.text().await.unwrap_or_default();
     if status >= 400 {
         return Err(cloudmod::map_aad_error(&text));
     }
-    let v: Value = serde_json::from_str(&text).map_err(|e| format!("解析登录响应失败: {e}"))?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| {
+        nx_errp(
+            "CMD_CLOUD_LOGIN_RESPONSE_INVALID",
+            &[("e", e.to_string())],
+            format!("解析登录响应失败: {e}"),
+        )
+    })?;
     cloudmod::parse_token_response(&v, cloudmod::now_secs())
 }
 
@@ -1473,7 +1531,10 @@ async fn cloud_ensure_token(
     }
     if sess.refresh_token.is_empty() {
         *state.cloud.lock().map_err(|e| e.to_string())? = None;
-        return Err("云端登录已过期，请重新输入账号密码登录".to_string());
+        return Err(nx_err(
+            "CMD_CLOUD_LOGIN_EXPIRED",
+            "云端登录已过期，请重新输入账号密码登录",
+        ));
     }
     let ep = cloudmod::endpoints(&sess.cloud);
     let form = cloudmod::refresh_form(
@@ -1495,7 +1556,11 @@ async fn cloud_ensure_token(
         }
         Err(e) => {
             *state.cloud.lock().map_err(|e| e.to_string())? = None;
-            Err(format!("云端登录已过期且自动续期失败，请重新登录：{e}"))
+            Err(nx_errp(
+                "CMD_CLOUD_REFRESH_FAILED",
+                &[("e", e.to_string())],
+                format!("云端登录已过期且自动续期失败，请重新登录：{e}"),
+            ))
         }
     }
 }
@@ -1510,7 +1575,13 @@ async fn cloud_api_get(state: &State<'_, Arc<AppState>>, url: &str) -> Result<Va
             .bearer_auth(&sess.access_token)
             .send()
             .await
-            .map_err(|e| format!("请求 Power BI 接口失败: {e}"))?;
+            .map_err(|e| {
+                nx_errp(
+                    "CMD_CLOUD_REQUEST_FAILED",
+                    &[("e", e.to_string())],
+                    format!("请求 Power BI 接口失败: {e}"),
+                )
+            })?;
         let status = resp.status().as_u16();
         let text = resp.text().await.unwrap_or_default();
         if status == 401 && attempt == 0 {
@@ -1526,9 +1597,15 @@ async fn cloud_api_get(state: &State<'_, Arc<AppState>>, url: &str) -> Result<Va
         if status >= 400 {
             return Err(cloudmod::map_http_error(status, &text));
         }
-        return serde_json::from_str(&text).map_err(|e| format!("解析 Power BI 响应失败: {e}"));
+        return serde_json::from_str(&text).map_err(|e| {
+            nx_errp(
+                "CMD_CLOUD_RESPONSE_INVALID",
+                &[("e", e.to_string())],
+                format!("解析 Power BI 响应失败: {e}"),
+            )
+        });
     }
-    Err("云端认证失败，请重新登录".to_string())
+    Err(nx_err("CMD_CLOUD_AUTH_FAILED", "云端认证失败，请重新登录"))
 }
 
 /// Power BI REST POST JSON：401 时尝试续期并重放一次；返回 (状态码, 响应文本)。
@@ -1546,7 +1623,13 @@ async fn cloud_api_post(
             .json(body)
             .send()
             .await
-            .map_err(|e| format!("请求 Power BI 接口失败: {e}"))?;
+            .map_err(|e| {
+                nx_errp(
+                    "CMD_CLOUD_REQUEST_FAILED",
+                    &[("e", e.to_string())],
+                    format!("请求 Power BI 接口失败: {e}"),
+                )
+            })?;
         let status = resp.status().as_u16();
         let text = resp.text().await.unwrap_or_default();
         if status == 401 && attempt == 0 {
@@ -1560,7 +1643,7 @@ async fn cloud_api_post(
         }
         return Ok((status, text));
     }
-    Err("云端认证失败，请重新登录".to_string())
+    Err(nx_err("CMD_CLOUD_AUTH_FAILED", "云端认证失败，请重新登录"))
 }
 
 /// Power BI REST POST JSON（带响应大小上限）：401 时尝试续期并重放一次；返回 (状态码, 响应文本)。
@@ -1929,7 +2012,7 @@ pub async fn cloud_open_report(
     let wid = workspace_id.trim();
     let rid = report_id.trim();
     if rid.is_empty() {
-        return Err("缺少报表 ID".to_string());
+        return Err(nx_err("CMD_CLOUD_MISSING_REPORT_ID", "缺少报表 ID"));
     }
     let personal = wid.is_empty() || wid.eq_ignore_ascii_case("me");
     let detail_url = if personal {
@@ -1974,21 +2057,31 @@ pub async fn cloud_open_report(
     let mut embed_token: Option<(String, i64)> = None;
     if !roles.is_empty() {
         if dataset_id.is_empty() {
-            return Err("该报表未绑定数据集，无法按 RLS 角色生成嵌入令牌".to_string());
+            return Err(nx_err(
+                "CMD_CLOUD_NO_DATASET",
+                "该报表未绑定数据集，无法按 RLS 角色生成嵌入令牌",
+            ));
         }
         let token_url = cloudmod::generate_token_url(ep.api_base, &wid, rid);
         let body = cloudmod::generate_token_body(dataset_id, rid, &login_user, &roles);
         let (status, text) = cloud_api_post(&state, &token_url, &body).await?;
         if status >= 400 {
             if !(personal && status == 404) {
-                return Err(format!(
-                    "按 RLS 角色生成嵌入令牌失败：{}",
-                    cloudmod::map_http_error(status, &text)
+                let detail = cloudmod::map_http_error(status, &text);
+                return Err(nx_errp(
+                    "CMD_CLOUD_RLS_TOKEN_FAILED",
+                    &[("detail", detail.clone())],
+                    format!("按 RLS 角色生成嵌入令牌失败：{detail}"),
                 ));
             }
         } else {
-            let v: Value =
-                serde_json::from_str(&text).map_err(|e| format!("解析嵌入令牌响应失败: {e}"))?;
+            let v: Value = serde_json::from_str(&text).map_err(|e| {
+                nx_errp(
+                    "CMD_CLOUD_EMBED_TOKEN_INVALID",
+                    &[("e", e.to_string())],
+                    format!("解析嵌入令牌响应失败: {e}"),
+                )
+            })?;
             embed_token = Some(cloudmod::parse_embed_token(&v, cloudmod::now_secs())?);
         }
     }
@@ -2039,7 +2132,13 @@ pub async fn cloud_ai_chat(
             .iter()
             .find(|p| p.get("id").and_then(Value::as_str) == Some(pid))
             .cloned()
-            .ok_or_else(|| format!("未找到所选模型配置（{pid}），请检查模型配置"))?
+            .ok_or_else(|| {
+                nx_errp(
+                    "CMD_MODEL_PROFILE_NOT_FOUND",
+                    &[("pid", pid.to_string())],
+                    format!("未找到所选模型配置（{pid}），请检查模型配置"),
+                )
+            })?
     } else {
         profiles
             .iter()
@@ -2070,7 +2169,10 @@ pub async fn cloud_ai_chat(
         .unwrap_or("")
         .trim();
     if api_key.is_empty() || api_base.is_empty() || model.is_empty() {
-        return Err("请先在设置中配置模型服务商与 API Key".to_string());
+        return Err(nx_err(
+            "CMD_MODEL_NOT_CONFIGURED",
+            "请先在设置中配置模型服务商与 API Key",
+        ));
     }
     let url = format!("{}/chat/completions", api_base.trim_end_matches('/'));
     // 把已配置的消息平台（名称 / 类型 / id，不含密钥）注入系统提示词，供 send_message 工具使用
@@ -2114,9 +2216,19 @@ pub async fn cloud_ai_chat(
     }
     if !streaming {
         let text = resp.text().await.unwrap_or_default();
-        let v: Value = serde_json::from_str(&text).map_err(|e| format!("解析模型响应失败: {e}"))?;
+        let v: Value = serde_json::from_str(&text).map_err(|e| {
+            nx_errp(
+                "CMD_MODEL_RESPONSE_INVALID",
+                &[("e", e.to_string())],
+                format!("解析模型响应失败: {e}"),
+            )
+        })?;
         if let Some(err) = sse_inband_error(&v) {
-            return Err(format!("模型返回错误: {err}"));
+            return Err(nx_errp(
+                "CMD_MODEL_RETURNED_ERROR",
+                &[("err", err.clone())],
+                format!("模型返回错误: {err}"),
+            ));
         }
         let (content, tool_calls) = cloudmod::parse_chat_message(&v);
         return Ok(json!({
@@ -2137,7 +2249,13 @@ pub async fn cloud_ai_chat(
         if sse_error.is_some() {
             break;
         }
-        let chunk = chunk.map_err(|e| format!("连接模型失败: 流式响应中断 ({e})"))?;
+        let chunk = chunk.map_err(|e| {
+            nx_errp(
+                "CMD_MODEL_STREAM_INTERRUPTED",
+                &[("e", e.to_string())],
+                format!("连接模型失败: 流式响应中断 ({e})"),
+            )
+        })?;
         let piece = String::from_utf8_lossy(&chunk);
         raw.push_str(&piece);
         buf.push_str(&piece);
@@ -2170,13 +2288,21 @@ pub async fn cloud_ai_chat(
         }
     }
     if let Some(err) = sse_error {
-        return Err(format!("模型返回错误: {err}"));
+        return Err(nx_errp(
+            "CMD_MODEL_RETURNED_ERROR",
+            &[("err", err.clone())],
+            format!("模型返回错误: {err}"),
+        ));
     }
     if !saw_sse {
         // 供应商忽略 stream，直接返回完整 JSON：按非流式解析并补发一次 delta。
         if let Ok(v) = serde_json::from_str::<Value>(raw.trim()) {
             if let Some(err) = sse_inband_error(&v) {
-                return Err(format!("模型返回错误: {err}"));
+                return Err(nx_errp(
+                    "CMD_MODEL_RETURNED_ERROR",
+                    &[("err", err.clone())],
+                    format!("模型返回错误: {err}"),
+                ));
             }
             let (content, tool_calls) = cloudmod::parse_chat_message(&v);
             if !content.is_empty() && !req_id.is_empty() {
@@ -2214,7 +2340,13 @@ async fn cloud_chat_send(
         .json(body)
         .send()
         .await
-        .map_err(|e| format!("连接模型服务失败: {e}"))
+        .map_err(|e| {
+            nx_errp(
+                "CMD_MODEL_CONNECT_FAILED",
+                &[("e", e.to_string())],
+                format!("连接模型服务失败: {e}"),
+            )
+        })
 }
 
 // ---------------------------------------------------------------------------
@@ -2247,7 +2379,9 @@ pub fn util_open_file(app: AppHandle, path: String) -> Result<Value, String> {
     use tauri_plugin_opener::OpenerExt;
     let p = std::path::Path::new(&path);
     if !p.exists() {
-        return Ok(json!({"success": false, "msg": format!("文件不存在: {}", path)}));
+        return Ok(
+            json!({"success": false, "msg": nx_errp("CMD_FILE_NOT_FOUND", &[("path", path.clone())], format!("文件不存在: {}", path))}),
+        );
     }
     app.opener()
         .open_path(&path, None::<&str>)
@@ -2260,7 +2394,13 @@ pub fn util_save_text(path: String, content: String) -> Result<Value, String> {
     if let Some(parent) = std::path::Path::new(&path).parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&path, content.as_bytes()).map_err(|e| format!("保存失败: {e}"))?;
+    std::fs::write(&path, content.as_bytes()).map_err(|e| {
+        nx_errp(
+            "CMD_SAVE_FILE_FAILED",
+            &[("e", e.to_string())],
+            format!("保存失败: {e}"),
+        )
+    })?;
     Ok(json!({"success": true}))
 }
 
@@ -2328,7 +2468,13 @@ pub fn log_export(path: String, lines: Option<usize>) -> Result<Value, String> {
     if let Some(parent) = std::path::Path::new(&path).parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&path, body.as_bytes()).map_err(|e| format!("保存失败: {e}"))?;
+    std::fs::write(&path, body.as_bytes()).map_err(|e| {
+        nx_errp(
+            "CMD_SAVE_FILE_FAILED",
+            &[("e", e.to_string())],
+            format!("保存失败: {e}"),
+        )
+    })?;
     logging::info_with("log.export", "诊断日志已导出", &[("path", path.clone())]);
     Ok(json!({"success": true, "path": path}))
 }
@@ -2384,10 +2530,16 @@ pub fn log_write(
 #[tauri::command]
 pub async fn util_copy_text(text: String) -> Result<Value, String> {
     if text.is_empty() {
-        return Err("要复制的内容为空".to_string());
+        return Err(nx_err("CMD_CLIPBOARD_EMPTY", "要复制的内容为空"));
     }
     let tmp = std::env::temp_dir().join(format!("nexus-clip-{}.txt", uuid::Uuid::new_v4()));
-    std::fs::write(&tmp, text.as_bytes()).map_err(|e| format!("写临时文件失败: {e}"))?;
+    std::fs::write(&tmp, text.as_bytes()).map_err(|e| {
+        nx_errp(
+            "CMD_TEMP_FILE_WRITE_FAILED",
+            &[("e", e.to_string())],
+            format!("写临时文件失败: {e}"),
+        )
+    })?;
     let path = tmp.to_string_lossy().to_string();
     // -STA：剪贴板 API 需要 STA 线程；Windows PowerShell 5.1 默认 STA，pwsh 需显式指定。
     let script = format!(
@@ -2408,7 +2560,11 @@ pub async fn util_copy_text(text: String) -> Result<Value, String> {
                 );
                 Ok(json!({"success": true, "transport": "powershell"}))
             } else {
-                let msg = format!("剪贴板写入未确认；stderr: {}", stderr.trim());
+                let msg = nx_errp(
+                    "CMD_CLIPBOARD_UNCONFIRMED",
+                    &[("stderr", stderr.trim().to_string())],
+                    format!("剪贴板写入未确认；stderr: {}", stderr.trim()),
+                );
                 logging::warn("clipboard", &msg);
                 Err(msg)
             }
@@ -2622,7 +2778,13 @@ pub fn backup_export(
         std::path::Path::new(&path),
         &serde_json::from_slice(&raw).map_err(|e| e.to_string())?,
     )
-    .map_err(|e| format!("写入备份失败: {e}"))?;
+    .map_err(|e| {
+        nx_errp(
+            "CMD_BACKUP_WRITE_FAILED",
+            &[("e", e.to_string())],
+            format!("写入备份失败: {e}"),
+        )
+    })?;
     Ok(json!({"success": true, "path": path}))
 }
 
@@ -2633,7 +2795,13 @@ pub fn backup_import(
     passphrase: Option<String>,
     include_secrets: Option<bool>,
 ) -> Result<Value, String> {
-    let raw = std::fs::read(&path).map_err(|e| format!("读取备份失败: {e}"))?;
+    let raw = std::fs::read(&path).map_err(|e| {
+        nx_errp(
+            "CMD_BACKUP_READ_FAILED",
+            &[("e", e.to_string())],
+            format!("读取备份失败: {e}"),
+        )
+    })?;
     let bundle = backup::read_envelope(&raw, passphrase.as_deref().unwrap_or(""))?;
     let include = include_secrets.unwrap_or(false);
     let mut cfg = state.snapshot_config();
@@ -2674,8 +2842,13 @@ fn do_backup_now(state: &AppState, passphrase: Option<&str>) -> Result<Value, St
     );
     let raw = backup::build_envelope(&bundle, passphrase.unwrap_or(""))?;
     let value: Value = serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
-    crate::core::config::write_json_atomic(&dir.join(name), &value)
-        .map_err(|e| format!("写入备份失败: {e}"))?;
+    crate::core::config::write_json_atomic(&dir.join(name), &value).map_err(|e| {
+        nx_errp(
+            "CMD_BACKUP_WRITE_FAILED",
+            &[("e", e.to_string())],
+            format!("写入备份失败: {e}"),
+        )
+    })?;
     Ok(json!({"success": true, "stamp": stamp}))
 }
 
@@ -2739,7 +2912,10 @@ fn require_pbip_experimental(cfg: &cfgmod::Config) -> Result<(), String> {
     if cfgmod::pbip_experimental_enabled(cfg) {
         Ok(())
     } else {
-        Err("PBIP 属于实验性功能，请先在设置中开启 PBIP 实验性功能后再使用。".into())
+        Err(nx_err(
+            "CMD_PBIP_DISABLED",
+            "PBIP 属于实验性功能，请先在设置中开启 PBIP 实验性功能后再使用。",
+        ))
     }
 }
 
@@ -2811,7 +2987,9 @@ pub fn pbip_theme_apply(
     require_pbip_experimental(&cfg)?;
     let path = cfg.get("pbip_path").and_then(|v| v.as_str()).unwrap_or("");
     if path.is_empty() {
-        return Ok(json!({"success": false, "error": "未配置 PBIP 路径"}));
+        return Ok(
+            json!({"success": false, "error": nx_err("CMD_PBIP_NO_PATH", "未配置 PBIP 路径")}),
+        );
     }
     Ok(pbip::apply_report_theme(
         path,
@@ -2998,7 +3176,13 @@ pub fn skill_list(state: State<'_, Arc<AppState>>) -> Result<Value, String> {
 
 #[tauri::command]
 pub fn skill_import(state: State<'_, Arc<AppState>>, path: String) -> Result<Value, String> {
-    let bytes = std::fs::read(&path).map_err(|e| format!("读取技能包失败: {e}"))?;
+    let bytes = std::fs::read(&path).map_err(|e| {
+        nx_errp(
+            "CMD_SKILL_PACKAGE_READ_FAILED",
+            &[("e", e.to_string())],
+            format!("读取技能包失败: {e}"),
+        )
+    })?;
     let mut guard = state.config.lock().map_err(|e| e.to_string())?;
     Ok(skills::import(&bytes, &mut guard))
 }
@@ -3108,7 +3292,13 @@ pub fn lib_import(
     path: String,
     overwrite: Option<bool>,
 ) -> Result<Value, String> {
-    let bytes = std::fs::read(&path).map_err(|e| format!("读取函数库包失败: {e}"))?;
+    let bytes = std::fs::read(&path).map_err(|e| {
+        nx_errp(
+            "CMD_LIB_PACKAGE_READ_FAILED",
+            &[("e", e.to_string())],
+            format!("读取函数库包失败: {e}"),
+        )
+    })?;
     Ok(local_lib::import_daxlib(
         &state.snapshot_config(),
         &bytes,
@@ -3296,7 +3486,13 @@ pub fn remote_dashboard_mark(
     if let Some(obj) = status.as_object_mut() {
         obj.insert(id, ts);
     }
-    cfgmod::save_config(&cfg).map_err(|e| format!("保存配置失败: {e}"))?;
+    cfgmod::save_config(&cfg).map_err(|e| {
+        nx_errp(
+            "CMD_SAVE_CONFIG",
+            &[("e", e.to_string())],
+            format!("保存配置失败: {e}"),
+        )
+    })?;
     Ok(json!({"success": true}))
 }
 
@@ -3313,7 +3509,13 @@ pub fn remote_about_status(state: State<'_, Arc<AppState>>) -> Result<Value, Str
 pub fn remote_about_mark(state: State<'_, Arc<AppState>>, version: i64) -> Result<Value, String> {
     let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
     cfg.insert("about_last_version".into(), json!(version));
-    cfgmod::save_config(&cfg).map_err(|e| format!("保存配置失败: {e}"))?;
+    cfgmod::save_config(&cfg).map_err(|e| {
+        nx_errp(
+            "CMD_SAVE_CONFIG",
+            &[("e", e.to_string())],
+            format!("保存配置失败: {e}"),
+        )
+    })?;
     Ok(json!({"success": true}))
 }
 
@@ -3372,7 +3574,13 @@ pub fn token_reset(state: State<'_, Arc<AppState>>, session_id: String) -> Resul
         let mut map = state.token_usage.lock().map_err(|e| e.to_string())?;
         map.insert(session_id.clone(), usage.clone());
     }
-    history::save_token_usage(&session_id, usage).map_err(|e| format!("重置用量失败: {e}"))?;
+    history::save_token_usage(&session_id, usage).map_err(|e| {
+        nx_errp(
+            "CMD_RESET_USAGE_FAILED",
+            &[("e", e.to_string())],
+            format!("重置用量失败: {e}"),
+        )
+    })?;
     Ok(json!({"success": true}))
 }
 
@@ -3391,14 +3599,26 @@ pub fn token_reset(state: State<'_, Arc<AppState>>, session_id: String) -> Resul
 pub async fn dotnet_status() -> Result<Value, String> {
     tokio::task::spawn_blocking(crate::core::native_dotnet::dotnet_status)
         .await
-        .map_err(|e| format!("dotnet_status 任务异常：{e}"))
+        .map_err(|e| {
+            nx_errp(
+                "CMD_DOTNET_STATUS_TASK_FAILED",
+                &[("e", e.to_string())],
+                format!("dotnet_status 任务异常：{e}"),
+            )
+        })
 }
 
 #[tauri::command]
 pub async fn scan_ports() -> Result<Value, String> {
     let list = tokio::task::spawn_blocking(pbi_ports::scan_ports)
         .await
-        .map_err(|e| format!("scan_ports 任务异常：{e}"))?;
+        .map_err(|e| {
+            nx_errp(
+                "CMD_SCAN_PORTS_TASK_FAILED",
+                &[("e", e.to_string())],
+                format!("scan_ports 任务异常：{e}"),
+            )
+        })?;
     Ok(json!({"success": true, "instances": list}))
 }
 
@@ -3498,7 +3718,11 @@ pub async fn xmla_connect(state: State<'_, Arc<AppState>>, port: u16) -> Result<
     .await
     {
         Ok(r) => r,
-        Err(e) => Err(format!("ADOMD 查询任务异常：{e}")),
+        Err(e) => Err(nx_errp(
+            "CMD_ADOMD_QUERY_TASK_FAILED",
+            &[("e", e.to_string())],
+            format!("ADOMD 查询任务异常：{e}"),
+        )),
     };
     let adomd = match native {
         Ok(v) => Ok(v),
@@ -3734,8 +3958,13 @@ pub fn token_add_call(
     let mut ledger = usage.get("calls").cloned().unwrap_or_else(|| json!({}));
     let updated = pricing::add_call(&mut ledger, &name);
     usage["calls"] = updated.clone();
-    history::save_token_usage(&session_id, usage.clone())
-        .map_err(|e| format!("保存调用台账失败: {e}"))?;
+    history::save_token_usage(&session_id, usage.clone()).map_err(|e| {
+        nx_errp(
+            "CMD_USAGE_LEDGER_SAVE_FAILED",
+            &[("e", e.to_string())],
+            format!("保存调用台账失败: {e}"),
+        )
+    })?;
     Ok(updated)
 }
 
@@ -3785,8 +4014,20 @@ pub fn lib_meta_resolve_market(id: String, version: String) -> Result<Value, Str
 
 #[tauri::command]
 pub fn lib_meta_validate_zip(path: String) -> Result<Value, String> {
-    let file = std::fs::File::open(&path).map_err(|e| format!("打开压缩包失败: {e}"))?;
-    let archive = zip::ZipArchive::new(file).map_err(|e| format!("读取压缩包失败: {e}"))?;
+    let file = std::fs::File::open(&path).map_err(|e| {
+        nx_errp(
+            "CMD_ZIP_OPEN_FAILED",
+            &[("e", e.to_string())],
+            format!("打开压缩包失败: {e}"),
+        )
+    })?;
+    let archive = zip::ZipArchive::new(file).map_err(|e| {
+        nx_errp(
+            "CMD_ZIP_READ_FAILED",
+            &[("e", e.to_string())],
+            format!("读取压缩包失败: {e}"),
+        )
+    })?;
     let entries: Vec<String> = archive.file_names().map(str::to_string).collect();
     daxlib_meta::validate_zip_entries(&entries)
 }
@@ -3828,7 +4069,16 @@ pub async fn xmla_model_tree(port: u16, catalog: String) -> Result<Value, String
         Err(http_err) => xmla::model_tree_via_adomd(port, &catalog)
             .await
             .map_err(|adomd_err| {
-                format!("XMLA-over-HTTP 读取模型树失败：{http_err}；ADOMD 降级也失败：{adomd_err}")
+                nx_errp(
+                    "CMD_MODEL_TREE_FAILED",
+                    &[
+                        ("http_err", http_err.clone()),
+                        ("adomd_err", adomd_err.to_string()),
+                    ],
+                    format!(
+                        "XMLA-over-HTTP 读取模型树失败：{http_err}；ADOMD 降级也失败：{adomd_err}"
+                    ),
+                )
             })?,
     };
     crate::state::set_cached_model_tree(key, tree.clone());
@@ -4131,7 +4381,13 @@ pub async fn tom_dotnet_snippet(
         "add" | "create" => tom_write::TomMeasureAction::Add,
         "update" => tom_write::TomMeasureAction::Update,
         "delete" => tom_write::TomMeasureAction::Delete,
-        other => return Err(format!("未知 TOM 操作: {other}")),
+        other => {
+            return Err(nx_errp(
+                "CMD_UNKNOWN_TOM_OP",
+                &[("other", other.to_string())],
+                format!("未知 TOM 操作: {other}"),
+            ))
+        }
     };
     let req = tom_write::TomMeasureRequest {
         action: act,
@@ -4520,7 +4776,7 @@ pub fn chat_attachment_from_path(
 pub fn chat_attachment_content(attachment: Value) -> Result<Value, String> {
     let m = attachment
         .as_object()
-        .ok_or_else(|| "附件必须是对象".to_string())?;
+        .ok_or_else(|| nx_err("CMD_ATTACHMENT_NOT_OBJECT", "附件必须是对象"))?;
     chat_core::attachment_to_content(m)
 }
 
@@ -4534,7 +4790,9 @@ pub fn chat_normalize_message(message: Value) -> Result<Value, String> {
 #[tauri::command]
 pub fn mcp_exe_path() -> Result<String, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let dir = exe.parent().ok_or_else(|| "无法定位程序目录".to_string())?;
+    let dir = exe
+        .parent()
+        .ok_or_else(|| nx_err("CMD_EXE_DIR_NOT_FOUND", "无法定位程序目录"))?;
     Ok(dir.join("nexus-mcp.exe").to_string_lossy().to_string())
 }
 
@@ -4555,7 +4813,13 @@ pub fn mcp_token_get_or_create(state: State<'_, Arc<AppState>>) -> Result<Value,
     }
     let token = new_mcp_token();
     cfg.insert("mcp_token".into(), json!(token));
-    cfgmod::save_config(&cfg).map_err(|e| format!("保存配置失败: {e}"))?;
+    cfgmod::save_config(&cfg).map_err(|e| {
+        nx_errp(
+            "CMD_SAVE_CONFIG",
+            &[("e", e.to_string())],
+            format!("保存配置失败: {e}"),
+        )
+    })?;
     Ok(json!({ "token": token }))
 }
 
@@ -4565,7 +4829,13 @@ pub fn mcp_token_regenerate(state: State<'_, Arc<AppState>>) -> Result<Value, St
     let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
     let token = new_mcp_token();
     cfg.insert("mcp_token".into(), json!(token));
-    cfgmod::save_config(&cfg).map_err(|e| format!("保存配置失败: {e}"))?;
+    cfgmod::save_config(&cfg).map_err(|e| {
+        nx_errp(
+            "CMD_SAVE_CONFIG",
+            &[("e", e.to_string())],
+            format!("保存配置失败: {e}"),
+        )
+    })?;
     Ok(json!({ "token": token }))
 }
 
@@ -5031,9 +5301,19 @@ async fn resolve_updater_version(
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
-        .map_err(|e| format!("检查更新失败：{e}"))?;
+        .map_err(|e| {
+            nx_errp(
+                "CMD_UPDATE_CHECK_FAILED",
+                &[("e", e.to_string())],
+                format!("检查更新失败：{e}"),
+            )
+        })?;
     if !resp.status().is_success() {
-        return Err(format!("GitHub API 返回 {}", resp.status()));
+        return Err(nx_errp(
+            "CMD_GITHUB_API_STATUS",
+            &[("status", resp.status().to_string())],
+            format!("GitHub API 返回 {}", resp.status()),
+        ));
     }
     let release: GitHubRelease = resp.json().await.map_err(|e| e.to_string())?;
     Ok(release.tag_name)
@@ -5047,7 +5327,7 @@ pub async fn updater_check() -> Result<serde_json::Value, String> {
         return Ok(serde_json::json!({
             "success": true, "current_version": current,
             "update_available": false,
-            "message": "未配置更新仓库（updater_repo）",
+            "message": nx_err("CMD_UPDATER_NOT_CONFIGURED", "未配置更新仓库（updater_repo）"),
         }));
     }
     let client = crate::state::http_client_checked(15).map_err(|e| e.to_string())?;
@@ -5144,7 +5424,13 @@ pub async fn updater_check() -> Result<serde_json::Value, String> {
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
-        .map_err(|e| format!("检查更新失败：{e}"))?;
+        .map_err(|e| {
+            nx_errp(
+                "CMD_UPDATE_CHECK_FAILED",
+                &[("e", e.to_string())],
+                format!("检查更新失败：{e}"),
+            )
+        })?;
     if !response.status().is_success() {
         if let Some((cached_ver, cached_notes, cached_url, _)) = load_updater_cache() {
             let latest = cached_ver.trim_start_matches('v').to_string();
@@ -5168,10 +5454,14 @@ pub async fn updater_check() -> Result<serde_json::Value, String> {
                 "release_notes_list": updater_notes_json(&list),
                 "release_url": cached_url,
                 "cached": true,
-                "message": "GitHub API 暂时不可用，显示缓存的检查结果",
+                "message": nx_err("CMD_GITHUB_API_UNAVAILABLE_CACHED", "GitHub API 暂时不可用，显示缓存的检查结果"),
             }));
         }
-        return Err(format!("GitHub API 返回 {}", response.status()));
+        return Err(nx_errp(
+            "CMD_GITHUB_API_STATUS",
+            &[("status", response.status().to_string())],
+            format!("GitHub API 返回 {}", response.status()),
+        ));
     }
     let releases: Vec<GitHubRelease> = response.json().await.map_err(|e| e.to_string())?;
     let published: Vec<&GitHubRelease> = releases
@@ -5289,7 +5579,7 @@ async fn download_asset_resumable(
     const PROGRESS_STEP: u64 = 256 * 1024;
 
     let mut bytes: Vec<u8> = Vec::new();
-    let mut total: Option<u64> = None;
+    let mut total: Option<u64>;
     let mut next_report = PROGRESS_STEP;
     let mut last_error = String::from("下载安装包失败");
 
@@ -5304,13 +5594,21 @@ async fn download_asset_resumable(
         let response = match req.send().await {
             Ok(r) => r,
             Err(e) => {
-                last_error = format!("下载安装包失败：{}", error_chain(&e));
+                last_error = nx_errp(
+                    "CMD_DOWNLOAD_FAILED",
+                    &[("detail", error_chain(&e))],
+                    format!("下载安装包失败：{}", error_chain(&e)),
+                );
                 continue;
             }
         };
         let status = response.status();
         if !status.is_success() {
-            last_error = format!("下载安装包失败：HTTP {status}");
+            last_error = nx_errp(
+                "CMD_DOWNLOAD_HTTP",
+                &[("status", status.to_string())],
+                format!("下载安装包失败：HTTP {status}"),
+            );
             // 4xx（除 408/429）重试无意义，直接返回。
             if status.is_client_error() && status.as_u16() != 408 && status.as_u16() != 429 {
                 return Err(last_error);
@@ -5326,7 +5624,6 @@ async fn download_asset_resumable(
                 _ => {
                     // 续传起点与本地数据对不上：丢弃已下载内容，从头重下。
                     bytes.clear();
-                    total = content_length;
                     next_report = PROGRESS_STEP;
                     continue;
                 }
@@ -5353,7 +5650,11 @@ async fn download_asset_resumable(
                 }
                 Ok(None) => break,
                 Err(e) => {
-                    last_error = format!("下载安装包失败：{}", error_chain(&e));
+                    last_error = nx_errp(
+                        "CMD_DOWNLOAD_FAILED",
+                        &[("detail", error_chain(&e))],
+                        format!("下载安装包失败：{}", error_chain(&e)),
+                    );
                     interrupted = true;
                     break;
                 }
@@ -5373,15 +5674,29 @@ async fn download_asset_resumable(
                 return Ok((bytes, Some(downloaded)));
             }
             // 流正常结束但长度与 Content-Length 不符：当作断流续传。
-            last_error = format!(
-                "下载安装包不完整（已收到 {downloaded} / {} 字节）",
-                total.unwrap_or(0)
+            last_error = nx_errp(
+                "CMD_DOWNLOAD_INCOMPLETE",
+                &[
+                    ("downloaded", downloaded.to_string()),
+                    ("total", total.unwrap_or(0).to_string()),
+                ],
+                format!(
+                    "下载安装包不完整（已收到 {downloaded} / {} 字节）",
+                    total.unwrap_or(0)
+                ),
             );
         }
         // 保留已下载字节，下一轮带 Range 续传。
         emit_update_progress(app, "downloading", downloaded, total);
     }
-    Err(format!("{last_error}（已重试 {MAX_ATTEMPTS} 次）"))
+    Err(nx_errp(
+        "CMD_DOWNLOAD_RETRIES_EXHAUSTED",
+        &[
+            ("detail", last_error.clone()),
+            ("attempts", MAX_ATTEMPTS.to_string()),
+        ],
+        format!("{last_error}（已重试 {MAX_ATTEMPTS} 次）"),
+    ))
 }
 
 #[tauri::command]
@@ -5391,7 +5706,10 @@ pub async fn updater_install(
 ) -> Result<serde_json::Value, String> {
     let repo = updater_repo();
     if repo.is_empty() {
-        return Err("未配置更新仓库（updater_repo）".to_string());
+        return Err(nx_err(
+            "CMD_UPDATER_NOT_CONFIGURED",
+            "未配置更新仓库（updater_repo）",
+        ));
     }
     emit_update_progress(&app, "resolving", 0, None);
     let client = crate::state::http_client_checked(30).map_err(|e| e.to_string())?;
@@ -5406,7 +5724,14 @@ pub async fn updater_install(
     // 流式下载：分块读取并推送进度，断线自动 Range 续传。
     // 不能用上面 30 秒总超时的 client：总时限覆盖整个响应体读取，大安装包必然中途被掐断。
     let download_client = crate::state::http_download_client().map_err(|e| e.to_string())?;
-    let manual_hint = format!("\n可手动下载安装包：{download_url}");
+    let manual_hint = format!(
+        "\n{}",
+        nx_errp(
+            "CMD_MANUAL_DOWNLOAD_HINT",
+            &[("url", download_url.clone())],
+            format!("可手动下载安装包：{download_url}")
+        )
+    );
     let (bytes, total) = download_asset_resumable(&download_client, &download_url, &app)
         .await
         .map_err(|e| format!("{e}{manual_hint}"))?;
@@ -5419,19 +5744,46 @@ pub async fn updater_install(
         .header("User-Agent", "Nexus-Updater")
         .send()
         .await
-        .map_err(|e| format!("下载校验清单失败：{}{manual_hint}", error_chain(&e)))?
+        .map_err(|e| {
+            nx_errp(
+                "CMD_CHECKSUM_LIST_DOWNLOAD_FAILED",
+                &[("detail", error_chain(&e)), ("hint", manual_hint.clone())],
+                format!("下载校验清单失败：{}{manual_hint}", error_chain(&e)),
+            )
+        })?
         .error_for_status()
-        .map_err(|e| format!("校验清单不可用：{}{manual_hint}", error_chain(&e)))?
+        .map_err(|e| {
+            nx_errp(
+                "CMD_CHECKSUM_LIST_UNAVAILABLE",
+                &[("detail", error_chain(&e)), ("hint", manual_hint.clone())],
+                format!("校验清单不可用：{}{manual_hint}", error_chain(&e)),
+            )
+        })?
         .text()
         .await
-        .map_err(|e| format!("下载校验清单失败：{}{manual_hint}", error_chain(&e)))?;
-    let expected = checksum_for_asset(&sums_text, &asset_name)
-        .ok_or_else(|| format!("校验清单中找不到资源 {asset_name} 的 SHA-256{manual_hint}"))?;
+        .map_err(|e| {
+            nx_errp(
+                "CMD_CHECKSUM_LIST_DOWNLOAD_FAILED",
+                &[("detail", error_chain(&e)), ("hint", manual_hint.clone())],
+                format!("下载校验清单失败：{}{manual_hint}", error_chain(&e)),
+            )
+        })?;
+    let expected = checksum_for_asset(&sums_text, &asset_name).ok_or_else(|| {
+        nx_errp(
+            "CMD_CHECKSUM_ASSET_MISSING",
+            &[("asset", asset_name.clone()), ("hint", manual_hint.clone())],
+            format!("校验清单中找不到资源 {asset_name} 的 SHA-256{manual_hint}"),
+        )
+    })?;
     let actual = sha256_hex(&bytes);
     if !actual.eq_ignore_ascii_case(&expected) {
-        return Err(format!(
-            "安装包 SHA-256 校验失败（期望 {}, 实际 {}），已拒绝启动安装程序",
-            expected, actual
+        return Err(nx_errp(
+            "CMD_CHECKSUM_MISMATCH",
+            &[("expected", expected.clone()), ("actual", actual.clone())],
+            format!(
+                "安装包 SHA-256 校验失败（期望 {}, 实际 {}），已拒绝启动安装程序",
+                expected, actual
+            ),
         ));
     }
     let dir = crate::core::paths::cache_dir().join("updates");
@@ -5441,7 +5793,7 @@ pub async fn updater_install(
         .file_name()
         .and_then(|s| s.to_str())
         .filter(|s| !s.is_empty() && *s != "." && *s != "..")
-        .ok_or_else(|| "安装包文件名无效".to_string())?;
+        .ok_or_else(|| nx_err("CMD_INSTALLER_NAME_INVALID", "安装包文件名无效"))?;
     let path = dir.join(safe_name);
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
     // 只下载、校验并缓存安装包，不在这里启动安装器：必须等用户在前端明确点
@@ -5475,15 +5827,28 @@ fn validate_cached_installer(
     dir: &std::path::Path,
     path: &std::path::Path,
 ) -> Result<std::path::PathBuf, String> {
-    let dir_canon = std::fs::canonicalize(dir).map_err(|e| format!("更新缓存目录不可用：{e}"))?;
-    let file_canon = std::fs::canonicalize(path)
-        .map_err(|_| "安装包不存在或已被移除，请重新下载更新".to_string())?;
+    let dir_canon = std::fs::canonicalize(dir).map_err(|e| {
+        nx_errp(
+            "CMD_UPDATE_CACHE_DIR_UNAVAILABLE",
+            &[("e", e.to_string())],
+            format!("更新缓存目录不可用：{e}"),
+        )
+    })?;
+    let file_canon = std::fs::canonicalize(path).map_err(|_| {
+        nx_err(
+            "CMD_INSTALLER_MISSING",
+            "安装包不存在或已被移除，请重新下载更新",
+        )
+    })?;
     if !file_canon.starts_with(&dir_canon) {
-        return Err("拒绝启动更新缓存目录之外的安装包".to_string());
+        return Err(nx_err(
+            "CMD_INSTALLER_OUTSIDE_CACHE",
+            "拒绝启动更新缓存目录之外的安装包",
+        ));
     }
     let meta = std::fs::metadata(&file_canon).map_err(|e| e.to_string())?;
     if !meta.is_file() {
-        return Err("安装包路径不是文件".to_string());
+        return Err(nx_err("CMD_INSTALLER_NOT_FILE", "安装包路径不是文件"));
     }
     Ok(path.to_path_buf())
 }
@@ -5519,9 +5884,13 @@ fn launch_installer_elevated(path: &std::path::Path) -> Result<(), String> {
     };
     // ShellExecuteW 返回值 <= 32 表示失败（32 及以上才是成功句柄）。
     if ret as isize <= 32 {
-        return Err(format!(
-            "启动安装程序失败（ShellExecute 返回 {}），请手动运行下载的安装包",
-            ret as isize
+        return Err(nx_errp(
+            "CMD_INSTALLER_LAUNCH_FAILED_CODE",
+            &[("code", (ret as isize).to_string())],
+            format!(
+                "启动安装程序失败（ShellExecute 返回 {}），请手动运行下载的安装包",
+                ret as isize
+            ),
         ));
     }
     Ok(())
@@ -5532,7 +5901,13 @@ fn launch_installer_elevated(path: &std::path::Path) -> Result<(), String> {
     std::process::Command::new(path)
         .spawn()
         .map(|_| ())
-        .map_err(|e| format!("启动安装程序失败：{e}"))
+        .map_err(|e| {
+            nx_errp(
+                "CMD_INSTALLER_LAUNCH_FAILED",
+                &[("e", e.to_string())],
+                format!("启动安装程序失败：{e}"),
+            )
+        })
 }
 
 /// 更新完成后退出应用，让安装器替换正在运行的文件。

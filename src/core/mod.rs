@@ -17,6 +17,7 @@ pub mod field_params;
 pub mod history;
 pub mod html_charts;
 pub mod html_charts_full;
+pub mod i18n_err;
 pub mod lineage;
 pub mod local_lib;
 pub mod logging;

@@ -511,13 +511,13 @@ async function saveHttpTimeout() {
         } catch (e2) { /* 老版本后端没有该配置时忽略 */ }
         if (msg) {
             msg.className = 'form-text text-success';
-            msg.textContent = nxTr('Saved: {timeout}s, retry {retry} (takes effect immediately, no restart needed)')
+            msg.textContent = nxTr('settings.http_timeout_saved')
                 .replace('{timeout}', saved).replace('{retry}', retrySaved);
         }
     } catch (e) {
         if (msg) {
             msg.className = 'form-text text-danger';
-            msg.textContent = nxTr('Save failed: ') + (e && e.message ? e.message : String(e));
+            msg.textContent = nxTr('settings.save_failed_prefix') + (e && e.message ? e.message : String(e));
         }
     }
 }
@@ -568,20 +568,20 @@ async function saveCompactPrefs() {
     const cw = winEl ? (parseInt(winEl.value, 10) || 0) : 0;
     try {
         const r = await appBridge.api.save_compact_prefs(enabled, ratio, cw);
-        if (!r || !r.success) throw new Error((r && r.error) || nxTr('Unknown error'));
+        if (!r || !r.success) throw new Error((r && r.error) || nxTr('settings.unknown_error'));
         applyCompactPrefsToForm(r);
         if (msg) {
             msg.className = 'form-text text-success';
             msg.textContent = enabled
-                ? nxTr('Saved: auto-compact at {ratio}% (window {window})')
+                ? nxTr('settings.auto_compact_saved')
                     .replace('{ratio}', Math.round((r.auto_compact_ratio || ratio) * 100))
                     .replace('{window}', r.context_window || nxTr('Auto'))
-                : nxTr('Saved: auto-compaction disabled (manual /compact still works)');
+                : nxTr('settings.auto_compact_disabled');
         }
     } catch (e) {
         if (msg) {
             msg.className = 'form-text text-danger';
-            msg.textContent = nxTr('Save failed: ') + (e && e.message ? e.message : String(e));
+            msg.textContent = nxTr('settings.save_failed_prefix') + (e && e.message ? e.message : String(e));
         }
     }
 }
@@ -665,8 +665,8 @@ function newProfile() {
 
 async function deleteProfile() {
     const id = document.getElementById('profile-select').value;
-    if (!id) { alert(nxTr('Select a profile to delete first')); return; }
-    if (!await nexusConfirm(nxTr('Delete the selected model profile? This cannot be undone.'))) return;
+    if (!id) { alert(nxTr('settings.profile_delete_none')); return; }
+    if (!await nexusConfirm(nxTr('settings.profile_delete_confirm'))) return;
     const r = await appBridge.api.delete_model_profile(id);
     if (r && r.success) {
         populateProfileSelect(r.profiles, r.active_id);
@@ -675,9 +675,9 @@ async function deleteProfile() {
         window._currentProfileId = r.active_id;
         try { await appBridge.api.reset_chat_clients(); } catch (e) {}
         if (typeof initChatModelSwitcher === 'function') initChatModelSwitcher();
-        toast(nxTr('Configuration deleted'));
+        toast(nxTr('settings.profile_deleted'));
     } else {
-        alert((r && r.error) || nxTr('Delete failed'));
+        alert((r && r.error) || nxTr('settings.profile_delete_failed'));
     }
 }
 
@@ -710,7 +710,7 @@ async function refreshModels(preferModel) {
     const apiBase = document.getElementById('cfg-apibase').value;
     const sel = document.getElementById('cfg-model');
     const current = sel.value;
-    sel.innerHTML = '<option value="">' + nxTr('Loading models...') + '</option>';
+    sel.innerHTML = '<option value="">' + nxTr('settings.models_loading') + '</option>';
 
     const r = await appBridge.api.list_models(provider, apiKey, apiBase);
     sel.innerHTML = '';
@@ -736,7 +736,7 @@ async function refreshModels(preferModel) {
     } else {
         const o = document.createElement('option');
         o.value = '';
-        o.text = nxTr('— Unavailable (enter manually) —');
+        o.text = nxTr('settings.model_unavailable');
         sel.add(o);
         const msg = document.getElementById('conn-msg');
         if (msg && r.message) msg.textContent = r.message;
@@ -753,7 +753,7 @@ async function testConnection() {
 
     btn.disabled = true;
     badge.className = 'badge bg-warning text-dark';
-    badge.textContent = nxTr('Testing...');
+    badge.textContent = nxTr('settings.testing');
     msg.textContent = '';
 
     const modelSel = document.getElementById('cfg-model');
@@ -764,10 +764,10 @@ async function testConnection() {
     btn.disabled = false;
     if (r.valid) {
         badge.className = 'badge bg-success';
-        badge.textContent = nxTr('Connected');
+        badge.textContent = nxTr('settings.connected');
     } else {
         badge.className = 'badge bg-danger';
-        badge.textContent = nxTr('failed');
+        badge.textContent = nxTr('settings.failed');
     }
     msg.textContent = r.message || '';
 
@@ -782,7 +782,7 @@ function toggleCustomModel(show) {
         sel.classList.add('d-none');
         inp.classList.remove('d-none');
         inp.value = sel.value || '';
-        link.textContent = nxTr('Select from list');
+        link.textContent = nxTr('settings.select_from_list');
         link.setAttribute('onclick', 'toggleCustomModel(false)');
     } else {
         sel.classList.remove('d-none');
@@ -802,7 +802,7 @@ async function saveProfile() {
     } else {
         modelName = document.getElementById('cfg-model').value;
     }
-    const name = (document.getElementById('cfg-profile-name').value || '').trim() || nxTr('Unnamed profile');
+    const name = (document.getElementById('cfg-profile-name').value || '').trim() || nxTr('settings.unnamed_profile');
 
     const profile = {
         id: window._currentProfileId || undefined,
@@ -819,7 +819,7 @@ async function saveProfile() {
         try {
             profile.extra_body = JSON.parse(extraBodyRaw);
         } catch (e) {
-            alert(nxTr('Extra parameters JSON is invalid:') + '\n' + e.message);
+            alert(nxTr('settings.extra_params_invalid') + '\n' + e.message);
             return;
         }
     }
@@ -870,7 +870,7 @@ async function saveAgnesKey() {
     try { await appBridge.api.reset_chat_clients(); } catch (e) {}
     // 同步两个界面的开关状态
     if (typeof initAgnesImageToggle === 'function') initAgnesImageToggle();
-    toast(nxTr('Agnes key saved'));
+    toast(nxTr('settings.agnes_key_saved'));
 }
 
 // 同步两个界面的「Agnes 图片理解」开关为同一配置值，并落盘
@@ -958,16 +958,16 @@ async function testAgnes() {
     const msg = document.getElementById('agnes-msg');
     btn.disabled = true;
     badge.className = 'badge bg-warning text-dark';
-    badge.textContent = nxTr('Testing...');
+    badge.textContent = nxTr('settings.testing');
     msg.textContent = '';
     try {
         const r = await appBridge.api.agnes_test(key);
         if (r && r.success) {
             badge.className = 'badge bg-success';
-            badge.textContent = nxTr('Connected');
+            badge.textContent = nxTr('settings.connected');
         } else {
             badge.className = 'badge bg-danger';
-            badge.textContent = nxTr('failed');
+            badge.textContent = nxTr('settings.failed');
         }
         msg.textContent = (r && r.message) || '';
     } catch (e) {
@@ -989,7 +989,7 @@ async function saveSearchKeys() {
     await appBridge.api.save_config('serper_api_key', serper);
     // 重置聊天客户端缓存，使下次对话按最新配置读取搜索 Key
     try { await appBridge.api.reset_chat_clients(); } catch (e) {}
-    toast(nxTr('Web search settings saved'));
+    toast(nxTr('settings.web_search_saved'));
 }
 
 async function saveSearchOptions() {
@@ -1012,14 +1012,14 @@ async function testWebSearch() {
     const q = ((input && input.value) || '').trim();
     if (btn) {
         btn.disabled = true;
-        btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' + nxTr('Testing');
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' + nxTr('settings.search_testing');
     }
     box.classList.remove('d-none');
-    box.innerHTML = '<span class="text-muted">' + nxTr('Querying search engines in parallel…') + '</span>';
+    box.innerHTML = '<span class="text-muted">' + nxTr('settings.search_querying') + '</span>';
     try {
         const res = await appBridge.api.test_web_search(q);
         if (!res || !res.success) {
-            box.innerHTML = '<div class="text-danger">❌ ' + escapeHtml((res && res.msg) || nxTr('Test failed')) + '</div>';
+            box.innerHTML = '<div class="text-danger">❌ ' + escapeHtml((res && res.msg) || nxTr('settings.test_failed')) + '</div>';
             return;
         }
         const statusMap = { ok: '✅', empty: '⚠️', error: '❌', timeout: '⏱', disabled: '—' };
@@ -1040,11 +1040,11 @@ async function testWebSearch() {
             + (samples ? '<div class="mb-1 text-muted">' + nxTr('Sample results:') + '</div>' + samples : '')
             + (res.note ? '<div class="mt-2 text-warning-emphasis">⚠️ ' + escapeHtml(String(res.note)) + '</div>' : '');
     } catch (e) {
-        box.innerHTML = '<div class="text-danger">❌ ' + nxTr('Test failed:') + ' ' + escapeHtml(String(e)) + '</div>';
+        box.innerHTML = '<div class="text-danger">❌ ' + nxTr('settings.test_failed_prefix') + ' ' + escapeHtml(String(e)) + '</div>';
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerHTML = '<i class="bi bi-search"></i> ' + nxTr('Run test');
+            btn.innerHTML = '<i class="bi bi-search"></i> ' + nxTr('settings.run_test');
         }
     }
 }
@@ -1168,7 +1168,7 @@ async function browsePbipPathInline() {
         }
     } catch (e) {
         console.error('Browse folder failed', e);
-        toast(nxTr('Could not open folder picker: ') + (e && e.message ? e.message : e));
+        toast(nxTr('settings.folder_picker_failed_prefix') + (e && e.message ? e.message : e));
     }
 }
 
@@ -1223,7 +1223,7 @@ async function nexusFillMcpPaths() {
     const [exe, token] = await Promise.all([nexusMcpExePath(), nexusMcpToken(false)]);
     const pathEl = document.getElementById('nexus-mcp-exe-path');
     // <pre> 被 i18n 的 shouldSkip 跳过，占位文案需在这里自行翻译
-    if (pathEl) pathEl.textContent = exe || nxTr('(resolving...)');
+    if (pathEl) pathEl.textContent = exe || nxTr('settings.resolving');
     const tokenEl = document.getElementById('nexus-mcp-token');
     if (tokenEl) tokenEl.value = token;
     nexusApplyMcpSnippets(exe, token);
@@ -1304,13 +1304,13 @@ async function browseLocalLibPath() {
             } else {
                 await appBridge.api.save_config('local_lib_path', r.path);
             }
-            toast(nxTr('Local library path selected'));
+            toast(nxTr('settings.library_path_selected'));
         } else if (r && r.msg) {
             toast(r.msg);
         }
     } catch (e) {
         console.error('Browse local library folder failed', e);
-        toast(nxTr('Could not open folder picker: ') + (e && e.message ? e.message : e));
+        toast(nxTr('settings.folder_picker_failed_prefix') + (e && e.message ? e.message : e));
     }
 }
 
@@ -1318,7 +1318,7 @@ async function clearPbipPathInline() {
     document.getElementById('cfg-pbip-path-inline').value = '';
     await appBridge.api.save_config('pbip_path', '');
     try { await appBridge.api.reset_chat_clients(); } catch (e) {}
-    toast(nxTr('PBIP path cleared'));
+    toast(nxTr('settings.pbip_path_cleared'));
 }
 
 // ====== 工具函数 ======

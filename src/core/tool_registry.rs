@@ -171,6 +171,11 @@ pub fn optional_groups() -> Vec<Value> {
     })]
 }
 
+/// 该工具是否属于「默认放行但不在权限面板展示」的隐藏工具。
+pub fn is_hidden(name: &str) -> bool {
+    HIDDEN.contains(&name)
+}
+
 /// `pbip_enabled` 为 false 时不展示 PBIP 离线项目工具组（实验性功能默认关闭）。
 pub fn get_tool_registry(allowed: &[String], pbip_enabled: bool) -> Value {
     let hidden = |n: &str| HIDDEN.contains(&n);

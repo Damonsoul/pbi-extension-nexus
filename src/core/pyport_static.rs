@@ -393,16 +393,12 @@ fn is_asc(order: &str) -> bool {
     matches!(o.as_str(), "asc" | "ascending" | "升序")
 }
 
-/// Python `_text_html`：HTML 文本节点转义（单引号属性场景另见 `attr`）。
+/// Python `_text_html`：HTML 文本节点转义。
 fn text_html(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
-}
-
-fn attr(text: &str) -> String {
-    text_html(text).replace('\'', "&#39;")
 }
 
 /// Python `_esc_dax`：维度/度量值运行时文本的 HTML 转义。
@@ -412,23 +408,6 @@ fn esc_dax(expr: &str) -> E {
         "SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( SUBSTITUTE ( {}, \"&\", \"&amp;\" ), \"<\", \"&lt;\" ), \">\", \"&gt;\" ), \"\"\"\", \"&quot;\" )",
         expr
     ))
-}
-
-/// Python `_jquote`（本模块静态图表暂不使用，保留给后续脚本类移植）。
-fn jquote(expr: &str) -> E {
-    let bs = "\"\\\"";
-    let bs2 = "\"\\\\\"";
-    let dq = "\"\"\"\"";
-    let q = "\"\\\"\"\"";
-    e(format!(
-        "\"\"\"\" & SUBSTITUTE ( SUBSTITUTE ( {}, {}, {} ), {}, {} ) & \"\"\"\"",
-        expr, bs, bs2, dq, q
-    ))
-}
-
-/// Python `_jnum`：BLANK → `null`，数值裸写。
-fn jnum(expr: &str) -> E {
-    e(format!("IF ( ISBLANK ( {} ), \"null\", {} )", expr, expr))
 }
 
 /// Python `_measure_ref`：`销售额` / `[销售额]` / `'表'[销售额]` 均可。

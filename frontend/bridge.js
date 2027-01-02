@@ -37,7 +37,22 @@
         for (const [k, v] of Object.entries(args || {})) {
             converted[k.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase())] = v;
         }
-        return await internals.invoke(cmd, converted);
+        try {
+            return await internals.invoke(cmd, converted);
+        } catch (e) {
+            // Rust 命令错误统一在此按错误码本地化（英文界面输出英文，中文界面剥掉标记）。
+            const loc = (text) => {
+                try {
+                    if (typeof window.nexusLocalizeError === "function") return window.nexusLocalizeError(text);
+                } catch (_) {}
+                return text;
+            };
+            if (typeof e === "string") throw loc(e);
+            if (e && typeof e === "object" && typeof e.message === "string") {
+                try { e.message = loc(e.message); } catch (_) {}
+            }
+            throw e;
+        }
     }
 
     /** 把任意异常折叠成 Python 风格 dict（api.py 的 try/except 语义）。 */
@@ -47,6 +62,9 @@
         else if (e && e.message) msg = e.message;
         else if (e) { try { msg = JSON.stringify(e); } catch (_) { msg = String(e); } }
         if (!msg) msg = fallbackMsg || "Unknown error";
+        try {
+            if (typeof window.nexusLocalizeError === "function") msg = window.nexusLocalizeError(msg);
+        } catch (_) {}
         return { success: false, msg };
     }
 
@@ -110,7 +128,10 @@
     // 全局替换成应用内弹窗：正文放在 readonly textarea 里，可直接框选，也提供
     // 一键复制按钮；复制失败时保留全选状态，用户仍可 Ctrl+C。
     function copyableAlert(message, title) {
-        const text = message === null || message === undefined ? "" : String(message);
+        let text = message === null || message === undefined ? "" : String(message);
+        try {
+            if (typeof window.nexusLocalizeError === "function") text = window.nexusLocalizeError(text);
+        } catch (_) {}
         if (typeof document === "undefined" || !document.createElement || !document.body) {
             if (typeof window.__nexusNativeAlert === "function") window.__nexusNativeAlert(message);
             return;

@@ -8,6 +8,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
+use super::i18n_err::{nx_err, nx_errp};
 use super::paths;
 
 pub const CLOUD_GLOBAL: &str = "global";
@@ -177,7 +178,13 @@ pub fn remembered_list_response(list: &[RememberedLogin]) -> Value {
 
 /// 序列化并加密为 base64 文本（便于以纯文本文件原子写入）。
 fn encode_remembered(list: &[RememberedLogin]) -> Result<String, String> {
-    let plain = serde_json::to_vec(list).map_err(|e| format!("序列化记住的登录信息失败: {e}"))?;
+    let plain = serde_json::to_vec(list).map_err(|e| {
+        nx_errp(
+            "CLOUD_REMEMBER_SERIALIZE_FAILED",
+            &[("e", e.to_string())],
+            format!("序列化记住的登录信息失败: {e}"),
+        )
+    })?;
     let cipher = dpapi::protect(&plain)?;
     Ok(B64.encode(cipher))
 }
@@ -187,16 +194,16 @@ fn encode_remembered(list: &[RememberedLogin]) -> Result<String, String> {
 fn decode_remembered(text: &str) -> Result<Vec<RememberedLogin>, String> {
     let cipher = B64
         .decode(text.trim())
-        .map_err(|_| "记住的登录信息已损坏".to_string())?;
+        .map_err(|_| nx_err("CLOUD_REMEMBER_CORRUPT", "记住的登录信息已损坏"))?;
     let plain = dpapi::unprotect(&cipher)?;
-    let v: Value =
-        serde_json::from_slice(&plain).map_err(|_| "记住的登录信息格式无效".to_string())?;
+    let v: Value = serde_json::from_slice(&plain)
+        .map_err(|_| nx_err("CLOUD_REMEMBER_INVALID", "记住的登录信息格式无效"))?;
     if v.is_array() {
         serde_json::from_value::<Vec<RememberedLogin>>(v)
-            .map_err(|_| "记住的登录信息格式无效".to_string())
+            .map_err(|_| nx_err("CLOUD_REMEMBER_INVALID", "记住的登录信息格式无效"))
     } else {
-        let one: RememberedLogin =
-            serde_json::from_value(v).map_err(|_| "记住的登录信息格式无效".to_string())?;
+        let one: RememberedLogin = serde_json::from_value(v)
+            .map_err(|_| nx_err("CLOUD_REMEMBER_INVALID", "记住的登录信息格式无效"))?;
         Ok(vec![one])
     }
 }
@@ -205,17 +212,33 @@ fn decode_remembered(text: &str) -> Result<Vec<RememberedLogin>, String> {
 fn write_remembered_at(path: &Path, list: &[RememberedLogin]) -> Result<(), String> {
     let encoded = encode_remembered(list)?;
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("创建配置目录失败: {e}"))?;
+        std::fs::create_dir_all(parent).map_err(|e| {
+            nx_errp(
+                "CLOUD_CONFIG_DIR_FAILED",
+                &[("e", e.to_string())],
+                format!("创建配置目录失败: {e}"),
+            )
+        })?;
     }
     let tmp = path.with_extension(format!(
         "tmp.{}.{}",
         std::process::id(),
         uuid::Uuid::new_v4().simple()
     ));
-    std::fs::write(&tmp, encoded.as_bytes()).map_err(|e| format!("写入记住的登录信息失败: {e}"))?;
+    std::fs::write(&tmp, encoded.as_bytes()).map_err(|e| {
+        nx_errp(
+            "CLOUD_REMEMBER_WRITE_FAILED",
+            &[("e", e.to_string())],
+            format!("写入记住的登录信息失败: {e}"),
+        )
+    })?;
     std::fs::rename(&tmp, path).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("保存记住的登录信息失败: {e}")
+        nx_errp(
+            "CLOUD_REMEMBER_SAVE_FAILED",
+            &[("e", e.to_string())],
+            format!("保存记住的登录信息失败: {e}"),
+        )
     })
 }
 
@@ -312,7 +335,11 @@ pub fn clear_remembered_at(path: &Path) -> Result<(), String> {
     match std::fs::remove_file(path) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(format!("清除记住的登录信息失败: {e}")),
+        Err(e) => Err(nx_errp(
+            "CLOUD_REMEMBER_CLEAR_FAILED",
+            &[("e", e.to_string())],
+            format!("清除记住的登录信息失败: {e}"),
+        )),
     }
 }
 
@@ -366,9 +393,11 @@ mod dpapi {
             )
         };
         if ok == 0 {
-            return Err(format!(
-                "加密记住的登录信息失败: {}",
-                std::io::Error::last_os_error()
+            let detail = std::io::Error::last_os_error().to_string();
+            return Err(crate::core::i18n_err::nx_errp(
+                "CLOUD_REMEMBER_ENCRYPT_FAILED",
+                &[("e", detail.clone())],
+                format!("加密记住的登录信息失败: {detail}"),
             ));
         }
         Ok(take_output(out))
@@ -390,9 +419,11 @@ mod dpapi {
             )
         };
         if ok == 0 {
-            return Err(format!(
-                "解密记住的登录信息失败: {}",
-                std::io::Error::last_os_error()
+            let detail = std::io::Error::last_os_error().to_string();
+            return Err(crate::core::i18n_err::nx_errp(
+                "CLOUD_REMEMBER_DECRYPT_FAILED",
+                &[("e", detail.clone())],
+                format!("解密记住的登录信息失败: {detail}"),
             ));
         }
         Ok(take_output(out))
@@ -403,11 +434,17 @@ mod dpapi {
 #[cfg(not(windows))]
 mod dpapi {
     pub fn protect(_plain: &[u8]) -> Result<Vec<u8>, String> {
-        Err("记住登录信息仅支持 Windows（DPAPI 加密）".to_string())
+        Err(crate::core::i18n_err::nx_err(
+            "CLOUD_REMEMBER_WINDOWS_ONLY",
+            "记住登录信息仅支持 Windows（DPAPI 加密）",
+        ))
     }
 
     pub fn unprotect(_cipher: &[u8]) -> Result<Vec<u8>, String> {
-        Err("记住登录信息仅支持 Windows（DPAPI 加密）".to_string())
+        Err(crate::core::i18n_err::nx_err(
+            "CLOUD_REMEMBER_WINDOWS_ONLY",
+            "记住登录信息仅支持 Windows（DPAPI 加密）",
+        ))
     }
 }
 
@@ -419,16 +456,25 @@ pub fn validate_login_input(
     client_id: &str,
 ) -> Result<(), String> {
     if username.trim().is_empty() {
-        return Err("请输入账号（邮箱）".to_string());
+        return Err(nx_err(
+            "CLOUD_LOGIN_USERNAME_REQUIRED",
+            "请输入账号（邮箱）",
+        ));
     }
     if password.is_empty() {
-        return Err("请输入密码".to_string());
+        return Err(nx_err("CLOUD_LOGIN_PASSWORD_REQUIRED", "请输入密码"));
     }
     if tenant.trim().is_empty() {
-        return Err("请输入租户 ID（Tenant ID）或域名".to_string());
+        return Err(nx_err(
+            "CLOUD_LOGIN_TENANT_REQUIRED",
+            "请输入租户 ID（Tenant ID）或域名",
+        ));
     }
     if client_id.trim().is_empty() {
-        return Err("请输入应用 ID（Client ID）".to_string());
+        return Err(nx_err(
+            "CLOUD_LOGIN_CLIENT_ID_REQUIRED",
+            "请输入应用 ID（Client ID）",
+        ));
     }
     Ok(())
 }
@@ -522,49 +568,77 @@ pub fn map_aad_error(raw: &str) -> String {
         .unwrap_or(raw);
     let code = extract_aadsts_num(desc).or_else(|| extract_aadsts_num(raw));
 
-    let guidance = if let Some(num) = code {
+    let (err_code, guidance) = if let Some(num) = code {
         match num {
-            "50126" | "50034" => "账号或密码错误，请检查后重试".to_string(),
-            "50076" | "50079" | "50074" | "50072" | "53003" | "53000" => {
-                "该账号要求多重身份验证（MFA）或受条件访问策略限制，ROPC 账号密码登录不支持，请联系管理员为该账号/应用调整策略".to_string()
-            }
-            "7000218" | "7000222" => {
-                "应用需要 client_secret 或未开启「允许公共客户端流」，请在高级选项填写应用密钥".to_string()
-            }
-            "700016" | "7000215" => {
-                "client_id 在该租户下不存在，或 client_secret 不正确".to_string()
-            }
-            "90002" | "900023" | "32059" | "90019" | "50059" => {
-                "租户 ID 无效或不存在，请检查租户 ID 是否属于所选云端环境".to_string()
-            }
-            "65001" | "65005" | "70011" | "500011" => {
-                "应用未获得 Power BI 权限或管理员未授权，请联系管理员授予 Power BI 读取权限".to_string()
-            }
-            "70000" | "900144" | "90014" | "90008" => {
-                "登录请求参数不完整或被拒绝，请检查租户、应用 ID 与云端环境是否匹配".to_string()
-            }
-            "700003" | "50173" | "69999" => "登录会话已失效，请重新登录".to_string(),
-            "50057" | "50053" | "50055" => {
-                "账号已被禁用、锁定或密码已过期，请联系管理员".to_string()
-            }
-            "900561" => {
-                "该账号为个人 Microsoft 账号或不在该租户中，请确认租户 ID 与账号所属组织一致".to_string()
-            }
-            _ => format!("登录失败：{}", aad_code(num)),
+            "50126" | "50034" => (
+                "CLOUD_AAD_BAD_CREDENTIALS",
+                "账号或密码错误，请检查后重试".to_string(),
+            ),
+            "50076" | "50079" | "50074" | "50072" | "53003" | "53000" => (
+                "CLOUD_AAD_MFA_REQUIRED",
+                "该账号要求多重身份验证（MFA）或受条件访问策略限制，ROPC 账号密码登录不支持，请联系管理员为该账号/应用调整策略".to_string(),
+            ),
+            "7000218" | "7000222" => (
+                "CLOUD_AAD_CLIENT_SECRET_REQUIRED",
+                "应用需要 client_secret 或未开启「允许公共客户端流」，请在高级选项填写应用密钥".to_string(),
+            ),
+            "700016" | "7000215" => (
+                "CLOUD_AAD_INVALID_CLIENT",
+                "client_id 在该租户下不存在，或 client_secret 不正确".to_string(),
+            ),
+            "90002" | "900023" | "32059" | "90019" | "50059" => (
+                "CLOUD_AAD_INVALID_TENANT",
+                "租户 ID 无效或不存在，请检查租户 ID 是否属于所选云端环境".to_string(),
+            ),
+            "65001" | "65005" | "70011" | "500011" => (
+                "CLOUD_AAD_NO_POWERBI_PERMISSION",
+                "应用未获得 Power BI 权限或管理员未授权，请联系管理员授予 Power BI 读取权限".to_string(),
+            ),
+            "70000" | "900144" | "90014" | "90008" => (
+                "CLOUD_AAD_BAD_REQUEST",
+                "登录请求参数不完整或被拒绝，请检查租户、应用 ID 与云端环境是否匹配".to_string(),
+            ),
+            "700003" | "50173" | "69999" => (
+                "CLOUD_AAD_SESSION_EXPIRED",
+                "登录会话已失效，请重新登录".to_string(),
+            ),
+            "50057" | "50053" | "50055" => (
+                "CLOUD_AAD_ACCOUNT_LOCKED",
+                "账号已被禁用、锁定或密码已过期，请联系管理员".to_string(),
+            ),
+            "900561" => (
+                "CLOUD_AAD_WRONG_TENANT_ACCOUNT",
+                "该账号为个人 Microsoft 账号或不在该租户中，请确认租户 ID 与账号所属组织一致".to_string(),
+            ),
+            _ => ("CLOUD_AAD_FAILED", format!("登录失败：{}", aad_code(num))),
         }
     } else if error == "invalid_grant" {
-        "账号或密码错误，或登录会话已失效".to_string()
+        (
+            "CLOUD_AAD_INVALID_GRANT",
+            "账号或密码错误，或登录会话已失效".to_string(),
+        )
     } else if error == "invalid_client" || error == "unauthorized_client" {
-        "应用 ID / 密钥无效，或该租户未允许账号密码（ROPC）登录".to_string()
+        (
+            "CLOUD_AAD_INVALID_CLIENT_APP",
+            "应用 ID / 密钥无效，或该租户未允许账号密码（ROPC）登录".to_string(),
+        )
     } else if error == "invalid_request" {
-        "登录请求参数无效，请检查租户 ID、应用 ID 与云端环境".to_string()
+        (
+            "CLOUD_AAD_INVALID_REQUEST",
+            "登录请求参数无效，请检查租户 ID、应用 ID 与云端环境".to_string(),
+        )
     } else {
-        format!("登录失败：{desc}")
+        ("CLOUD_AAD_FAILED_DESC", format!("登录失败：{desc}"))
     };
 
     match code {
-        Some(num) if !guidance.contains(num) => format!("{guidance}（{}）", aad_code(num)),
-        _ => guidance,
+        Some(num) if !guidance.contains(num) => nx_errp(
+            err_code,
+            &[("code", aad_code(num))],
+            format!("{guidance}（{}）", aad_code(num)),
+        ),
+        Some(num) => nx_errp(err_code, &[("code", aad_code(num))], guidance),
+        None => nx_err(err_code, guidance),
     }
 }
 
@@ -591,16 +665,27 @@ pub fn map_http_error(status: u16, body: &str) -> String {
         return map_aad_error(body);
     }
     match status {
-        401 => "登录已过期或凭据无效，请重新登录".to_string(),
-        403 => "当前账号没有访问该工作区或报表的权限".to_string(),
-        404 => "未找到该工作区或报表（可能已被删除或无权访问）".to_string(),
-        429 => "Power BI 接口请求过于频繁，请稍后重试".to_string(),
+        401 => nx_err("CLOUD_HTTP_401", "登录已过期或凭据无效，请重新登录"),
+        403 => nx_err("CLOUD_HTTP_403", "当前账号没有访问该工作区或报表的权限"),
+        404 => nx_err(
+            "CLOUD_HTTP_404",
+            "未找到该工作区或报表（可能已被删除或无权访问）",
+        ),
+        429 => nx_err("CLOUD_HTTP_429", "Power BI 接口请求过于频繁，请稍后重试"),
         _ => {
             let detail: String = body.chars().take(200).collect();
             if detail.trim().is_empty() {
-                format!("Power BI 接口返回 {status}")
+                nx_errp(
+                    "CLOUD_HTTP_STATUS",
+                    &[("status", status.to_string())],
+                    format!("Power BI 接口返回 {status}"),
+                )
             } else {
-                format!("Power BI 接口返回 {status}: {detail}")
+                nx_errp(
+                    "CLOUD_HTTP_STATUS_DETAIL",
+                    &[("status", status.to_string()), ("detail", detail.clone())],
+                    format!("Power BI 接口返回 {status}: {detail}"),
+                )
             }
         }
     }
@@ -725,7 +810,12 @@ pub fn parse_embed_token(body: &Value, now: i64) -> Result<(String, i64), String
         .get("token")
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| "Power BI 未返回嵌入令牌（token 为空）".to_string())?;
+        .ok_or_else(|| {
+            nx_err(
+                "CLOUD_NO_EMBED_TOKEN",
+                "Power BI 未返回嵌入令牌（token 为空）",
+            )
+        })?;
     let exp = body
         .get("expiration")
         .and_then(Value::as_str)
