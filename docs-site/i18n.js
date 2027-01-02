@@ -22,7 +22,7 @@
   pair('meta.release.title', 'Release Notes — Nexus', '发布说明 — Nexus');
 
   // Hero
-  pair('hero.badge', 'v2.2.23', 'v2.2.23');
+  pair('hero.badge', 'v2.2.24', 'v2.2.24');
   pair('hero.badge.os', 'Windows 10/11 x64', 'Windows 10/11 x64');
   pair('hero.title1', 'The complete workbench', 'Power BI 语义模型的');
   pair('hero.title2', 'for Power BI semantic models', '全能工作台');
@@ -245,8 +245,20 @@
 
   // ---- Rich release notes (bilingual, rendered by release.html) ----
   const RICH = {
+    "2224": {
+      en: { tag: "v2.2.24", title: "Full English UI coverage and localized get_model_schema card", date: "2027-01-02", lead: "Current main line. This release completes English localization of the Model health check and the Nexus Insight DAX card, separates the get_model_schema card from the model-facing text, and keeps the bilingual translation gate at zero missing translations.", bullets: [
+        "Full English coverage for the Model health check (Best Practice Analyzer) and Nexus Insight DAX query cards: rules, severities, fix prompts, table headers, truncation notes and tool messages all follow the interface language from the shared dictionary.",
+        "get_model_schema now returns two outputs: a compact model_facing text for the LLM (byte-for-byte identical to the previous model input) and a language-neutral structured human payload for the card. Headers, column/measure labels, hidden and truncation notes are rendered in English or Chinese from the dictionary, while the card stays compact with a scroll-capped body.",
+        "Translation gate: 313 bilingual dictionary entries with zero missing translations, zero placeholder mismatches and no increase to the raw-string baseline."
+      ], link: { href: "docs.html#cloud", label: "Cloud reports & Nexus Insight" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.2.24", title: "英文界面完整覆盖与 get_model_schema 卡片本地化", date: "2027-01-02", lead: "当前 main 主线版本。本次完成模型体检与灵枢 DAX 卡片文案的英文覆盖，将 get_model_schema 的卡片渲染与模型侧输入拆开，并保持双语门禁零缺翻译。", bullets: [
+        "模型体检（Best Practice Analyzer）与灵枢 DAX 查询卡片文案完整覆盖英文：规则与严重级别、修复确认、表头、截断提示及工具提示均按界面语言取自统一中英词典。",
+        "get_model_schema 拆分为两份输出：给模型的 model_facing 紧凑文本（与改动前逐字节一致，口径不变）与语言无关的人读结构化数据；卡片的表头、列头、度量值、隐藏与截断标签按界面语言从词典渲染，并保留限高滚动的紧凑布局。",
+        "双语门禁：中英词典共 313 条，零缺翻译、零占位符不一致，raw-string baseline 未上调。"
+      ], link: { href: "docs.html#cloud", label: "云端报表与灵枢 AI" }, download: { label: "下载最新安装包" } }
+    },
     "2223": {
-      en: { tag: "v2.2.23", title: "Model health check, DAX queries for Nexus Insight and localized errors", date: "2027-01-02", lead: "Current main line. This release adds a Model health check (Best Practice Analyzer), a read-only DAX query channel for Nexus Insight, error messages that follow the interface language, and multi-version release notes in the update dialog.", bullets: [
+      en: { tag: "v2.2.23", title: "Model health check, DAX queries for Nexus Insight and localized errors", date: "2027-01-02", lead: "Previous main line. This release adds a Model health check (Best Practice Analyzer), a read-only DAX query channel for Nexus Insight, error messages that follow the interface language, and multi-version release notes in the update dialog.", bullets: [
         "Model health tab: scans the connected model or a PBIP project against 13 best-practice rules (bidirectional and many-to-many relationships, relationship column type mismatch, missing format string or description, date table and date key column not marked, orphan tables, inconsistent measure naming, division with / instead of DIVIDE(), duplicate measures, calculated columns referencing other tables without RELATED); filter by severity and fix single or all fixable items after confirmation, with an automatic rescan.",
         "Nexus Insight can run read-only DAX queries (query_model_dax) against the report's semantic model via Power BI REST executeQueries and read a compact model schema (get_model_schema); results appear as a table card with up to 200 rows and truncation markers.",
         "Error messages follow the interface language: backend errors carry stable error codes rendered from a bilingual dictionary (181 entries), so the English UI shows English error text while the Chinese UI keeps the original.",
@@ -254,7 +266,7 @@
         "Fixed: hidden tools are kept when allowed_tools is non-empty; field parameter table names are sanitized against path traversal, reserved names and invalid characters; 5 compiler warnings cleaned up and the unused thiserror dependency removed.",
         "The Release workflow now builds the release body from docs/RELEASE_NOTES_<version>.md and fails early when it is missing; CI checks the bilingual dictionary on every push."
       ], link: { href: "docs.html#cloud", label: "Cloud reports & Nexus Insight" }, download: { label: "Download the latest build" } },
-      zh: { tag: "v2.2.23", title: "模型体检、灵枢 DAX 查询通道与错误提示本地化", date: "2027-01-02", lead: "当前 main 主线版本。本次新增模型体检（Best Practice Analyzer）、灵枢只读 DAX 查询通道、跟随界面语言的错误提示，以及更新弹窗的跨版本更新内容。", bullets: [
+      zh: { tag: "v2.2.23", title: "模型体检、灵枢 DAX 查询通道与错误提示本地化", date: "2027-01-02", lead: "上一版 main 主线版本。本次新增模型体检（Best Practice Analyzer）、灵枢只读 DAX 查询通道、跟随界面语言的错误提示，以及更新弹窗的跨版本更新内容。", bullets: [
         "模型页新增 Model health 标签页：对当前连接的模型或 PBIP 项目按 13 条最佳实践规则体检（双向/多对多关系、关系两端列类型不一致、度量值缺格式字符串或描述、列缺描述、日期表与日期键列未标记、孤立表、度量值命名风格不一致、用 / 直接相除、重复度量值、计算列跨表引用缺少 RELATED），可按严重级别筛选，确认后单条或一键修复并自动重新扫描。",
         "灵枢新增只读 DAX 查询通道：query_model_dax 通过 Power BI REST executeQueries 对语义模型执行只读 DAX 查询，get_model_schema 读取表、列、数据类型与度量值结构；结果以表格卡片展示（最多 200 行，超出标注 rowCount / truncated）。",
         "错误提示跟随界面语言：后端错误携带稳定错误码，按 181 条中英词典渲染，英文界面显示英文错误文案，中文界面保持中文原文。",
