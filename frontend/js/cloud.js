@@ -2716,7 +2716,7 @@
             throw new Error(cloudT("cloud.err_schema_unavailable"));
         }
         const ds = cloudRequireDataset();
-        const res = await br.cloudModelSchema({ workspaceId: ds.workspaceId, datasetId: ds.datasetId, table: table });
+        const res = await br.cloudModelSchema({ workspaceId: ds.workspaceId, datasetId: ds.datasetId, table: table, lang: cloudLang() });
         const out = res && typeof res === "object" ? res : {};
         const counts = out.counts && typeof out.counts === "object" ? out.counts : {};
         return {

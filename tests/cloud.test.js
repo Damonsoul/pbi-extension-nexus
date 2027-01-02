@@ -2320,8 +2320,16 @@ test('bridge cloudQueryDax / cloudModelSchema 映射到 Rust snake_case 参数',
     assert.equal(calls[2][0], 'cloud_model_schema');
     assert.equal(calls[2][1].datasetId, 'ds1');
     assert.equal(calls[2][1].table, '销售');
+    assert.equal(calls[2][1].lang, 'zh');
     await api.cloudModelSchema({ workspaceId: 'me', datasetId: 'ds2' });
     assert.equal(calls[3][1].table, '');
+    assert.equal(calls[3][1].lang, 'zh');
+    // 英文界面：cloudModelSchema 把 lang=en 传给 Rust，供骨架标签输出英文
+    window.I18n = { getLang: () => 'en' };
+    await api.cloudModelSchema({ workspaceId: 'g1', datasetId: 'ds1', table: '销售' });
+    assert.equal(calls[4][1].lang, 'en');
+    await api.cloudModelSchema({ workspaceId: 'g1', datasetId: 'ds1', table: '销售', lang: 'zh' });
+    assert.equal(calls[5][1].lang, 'zh');
 });
 
 test('工具 query_model_dax：传 workspaceId/datasetId/dax 给后端并归一化结果', async () => {
@@ -2373,7 +2381,7 @@ test('工具 get_model_schema：读取紧凑结构、可选 table 过滤，未�
     st.currentReport.datasetId = 'ds-1';
     st.currentReport.workspaceId = 'g-1';
     const r = await exec('get_model_schema', { table: ' 销售 ' });
-    assert.deepEqual(plain(calls[0]), { workspaceId: 'g-1', datasetId: 'ds-1', table: '销售' });
+    assert.deepEqual(plain(calls[0]), { workspaceId: 'g-1', datasetId: 'ds-1', table: '销售', lang: 'zh' });
     assert.match(r.schema, /表 \(1\): 销售/);
     assert.deepEqual(plain(r.counts), { tables: 1, columns: 1, measures: 2 });
     assert.equal(r.truncated, false);
@@ -2459,6 +2467,33 @@ test('灵枢 DAX 卡片与模型结构卡片：英文界面文案取自字典', 
     assert.match(out, /No data \(empty result\)\./);
     assert.match(out, /The model schema is empty\./);
     assert.ok(!/共 250 行|结构较长已截断|无数据（空结果）|模型结构为空/.test(out), '英文界面不应出现中文卡片文案');
+    const enSchemaCalls = [];
+    const enEnv = envWithTools({
+        cloudModelSchema: async (a) => {
+            enSchemaCalls.push(a);
+            return { schema: 'Tables (1): 销售\nColumns (1):\n- 销售[地区] (string)', counts: { tables: 1, columns: 1, measures: 0 }, truncated: false };
+        },
+    }, { lang: 'en' });
+    enEnv.st.currentReport.datasetId = 'ds-1';
+    enEnv.st.currentReport.workspaceId = 'g-1';
+    await enEnv.exec('get_model_schema', { table: '销售' });
+    assert.equal(enSchemaCalls[0].lang, 'en', '英文界面应把 lang=en 传给 Rust');
+    enEnv.st.chat.push({
+        role: 'assistant', content: '', streaming: false,
+        toolCalls: [{
+            name: 'get_model_schema', argsText: '{}', status: 'done',
+            result: enSchemaCalls[0] && {
+                schema: 'Tables (1): 销售\nColumns (1):\n- 销售[地区] (string, hidden)\nMeasures (0):',
+                counts: { tables: 1, columns: 1, measures: 0 }, truncated: false,
+            },
+        }],
+    });
+    enEnv.env.window.NexusCloud.cloudRenderChat();
+    const enOut = enEnv.env.els['cloud-ai-messages'].innerHTML;
+    assert.match(enOut, /Tables \(1\): 销售/);
+    assert.match(enOut, /Columns \(1\):/);
+    assert.match(enOut, /Measures \(0\):/);
+    assert.ok(!/表 \(1\)|列 \(1\)|度量值 \(0\)/.test(enOut), '英文界面不应出现中文结构骨架');
     // 工具错误信息：英文取字典模板
     await assert.rejects(() => exec('query_model_dax', {}), /Missing dax argument\./);
     await assert.rejects(() => exec('query_model_dax', { dax: 'EVALUATE 1' }), /DAX query is not available in this environment\./);

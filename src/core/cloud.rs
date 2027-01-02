@@ -1255,6 +1255,8 @@ pub fn parse_model_measures(resp: &Value, tables: &[ModelTable]) -> Vec<ModelMea
 }
 
 /// 把表 / 列 / 度量值裁剪成紧凑文本（可按表过滤），超出 max_chars 按行截断并标注。
+/// `lang` 为 `en` 时输出纯英文骨架标签，中文（默认）保持原有中文骨架。
+/// 表 / 列 / 度量值名称与描述是模型数据，按原样输出，不翻译。
 // i18n-exempt-begin: 模型结构工具输出（面向 LLM 的结构化文本，界面按数据原样展示，不属于界面文案）
 pub fn format_model_schema(
     tables: &[ModelTable],
@@ -1262,7 +1264,22 @@ pub fn format_model_schema(
     measures: &[ModelMeasure],
     table_filter: &str,
     max_chars: usize,
+    lang: &str,
 ) -> ModelSchemaOutput {
+    let en = lang.eq_ignore_ascii_case("en");
+    let (label_hidden, label_unknown, notice) = if en {
+        (
+            "[hidden]",
+            "unknown type",
+            "... (truncated: the model schema is long; use the table argument to view one table)",
+        )
+    } else {
+        (
+            "[隐藏]",
+            "未知类型",
+            "…（已截断：模型结构较长，可用 table 参数按表查看）",
+        )
+    };
     let want = table_filter.trim().to_lowercase();
     let keep_table = |name: &str| want.is_empty() || name.trim().to_lowercase() == want;
     let sel_tables: Vec<&ModelTable> = tables.iter().filter(|t| keep_table(&t.name)).collect();
@@ -1275,38 +1292,47 @@ pub fn format_model_schema(
         .iter()
         .map(|t| {
             if t.hidden {
-                format!("{} [隐藏]", t.name)
+                format!("{} {}", t.name, label_hidden)
             } else {
                 t.name.clone()
             }
         })
         .collect();
     lines.push(format!(
-        "表 ({}): {}",
+        "{} ({}): {}",
+        if en { "Tables" } else { "表" },
         table_names.len(),
-        table_names.join("、")
+        table_names.join(if en { ", " } else { "、" })
     ));
-    lines.push(format!("列 ({}):", sel_cols.len()));
+    lines.push(format!(
+        "{} ({}):",
+        if en { "Columns" } else { "列" },
+        sel_cols.len()
+    ));
     for c in &sel_cols {
         let mut meta: Vec<String> = vec![if c.data_type.is_empty() {
-            "未知类型".to_string()
+            label_unknown.to_owned()
         } else {
             c.data_type.clone()
         }];
         if c.hidden {
-            meta.push("隐藏".to_string());
+            meta.push(if en { "hidden" } else { "隐藏" }.to_owned());
         }
         lines.push(format!("- {}[{}] ({})", c.table, c.name, meta.join(", ")));
     }
-    lines.push(format!("度量值 ({}):", sel_measures.len()));
+    lines.push(format!(
+        "{} ({}):",
+        if en { "Measures" } else { "度量值" },
+        sel_measures.len()
+    ));
     for m in &sel_measures {
         let mut meta: Vec<String> = vec![if m.data_type.is_empty() {
-            "未知类型".to_string()
+            label_unknown.to_owned()
         } else {
             m.data_type.clone()
         }];
         if m.hidden {
-            meta.push("隐藏".to_string());
+            meta.push(if en { "hidden" } else { "隐藏" }.to_owned());
         }
         let mut line = format!("- {}[{}] ({})", m.table, m.name, meta.join(", "));
         let desc = m.description.trim();
@@ -1321,7 +1347,6 @@ pub fn format_model_schema(
     let (text, truncated) = if total_chars <= max_chars {
         (lines.join("\n"), false)
     } else {
-        let notice = "…（已截断：模型结构较长，可用 table 参数按表查看）";
         let budget = max_chars.saturating_sub(notice.chars().count() + 1);
         let mut out = String::new();
         let mut used = 0usize;
@@ -3146,7 +3171,7 @@ mod tests {
         assert_eq!(info_measures[0].data_type, "Double");
 
         // 紧凑文本：按表分组统计，含类型 / 隐藏 / 描述
-        let out = format_model_schema(&tables, &cols, &measures, "", MODEL_SCHEMA_MAX_CHARS);
+        let out = format_model_schema(&tables, &cols, &measures, "", MODEL_SCHEMA_MAX_CHARS, "zh");
         assert!(!out.truncated);
         assert_eq!((out.tables, out.columns, out.measures), (3, 3, 2));
         assert!(
@@ -3164,12 +3189,46 @@ mod tests {
         assert!(out.text.contains("- 销售[同比] (double)"));
 
         // 按表过滤（大小写不敏感、去空白）
-        let one = format_model_schema(&tables, &cols, &measures, " 销售 ", MODEL_SCHEMA_MAX_CHARS);
+        let one = format_model_schema(
+            &tables,
+            &cols,
+            &measures,
+            " 销售 ",
+            MODEL_SCHEMA_MAX_CHARS,
+            "zh",
+        );
         assert_eq!((one.tables, one.columns, one.measures), (1, 3, 2));
         assert!(one.text.starts_with("表 (1): 销售"), "got: {}", one.text);
         assert!(!one.text.contains("日期"));
-        let none = format_model_schema(&tables, &cols, &measures, "不存在", MODEL_SCHEMA_MAX_CHARS);
+        let none = format_model_schema(
+            &tables,
+            &cols,
+            &measures,
+            "不存在",
+            MODEL_SCHEMA_MAX_CHARS,
+            "zh",
+        );
         assert_eq!((none.tables, none.columns, none.measures), (0, 0, 0));
+
+        // 英文界面：骨架标签纯英文，模型数据（表名/列名/描述）原样保留
+        let en = format_model_schema(&tables, &cols, &measures, "", MODEL_SCHEMA_MAX_CHARS, "en");
+        assert_eq!((en.tables, en.columns, en.measures), (3, 3, 2));
+        assert!(
+            en.text.starts_with("Tables (3): 日期, 销售, 辅助 [hidden]"),
+            "got: {}",
+            en.text
+        );
+        assert!(en.text.contains("Columns (3):"));
+        assert!(en.text.contains("- 销售[地区] (string)"));
+        assert!(en.text.contains("- 销售[隐藏列] (int64, hidden)"));
+        assert!(en.text.contains("Measures (2):"));
+        assert!(en
+            .text
+            .contains("- 销售[销售额] (double) — 总销售额（含税）"));
+        assert!(en.text.contains("- 销售[同比] (double)"));
+        assert!(
+            !en.text.contains("表 (") && !en.text.contains("列 (") && !en.text.contains("度量值 (")
+        );
     }
 
     #[test]
@@ -3187,7 +3246,7 @@ mod tests {
                 hidden: false,
             })
             .collect();
-        let out = format_model_schema(&tables, &cols, &[], "", 600);
+        let out = format_model_schema(&tables, &cols, &[], "", 600, "zh");
         assert!(out.truncated);
         assert!(
             out.text.chars().count() <= 600 + 40,
@@ -3197,5 +3256,10 @@ mod tests {
         assert!(out.text.contains("已截断"));
         // 统计仍是完整数量，便于告知模型
         assert_eq!(out.columns, 200);
+        let en = format_model_schema(&tables, &cols, &[], "", 600, "en");
+        assert!(en.truncated);
+        assert!(en.text.contains(
+            "(truncated: the model schema is long; use the table argument to view one table)"
+        ));
     }
 }

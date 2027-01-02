@@ -1758,6 +1758,7 @@ pub async fn cloud_model_schema(
     workspace_id: String,
     dataset_id: String,
     table: Option<String>,
+    lang: Option<String>,
 ) -> Result<Value, String> {
     let ds = dataset_id.trim();
     if ds.is_empty() {
@@ -1834,6 +1835,7 @@ pub async fn cloud_model_schema(
         &measures,
         filter,
         cloudmod::MODEL_SCHEMA_MAX_CHARS,
+        lang.as_deref().unwrap_or(""),
     );
     Ok(json!({
         "schema": out.text,
