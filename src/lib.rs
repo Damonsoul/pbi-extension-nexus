@@ -250,6 +250,8 @@ pub fn run() {
             commands::cloud_list_workspaces,
             commands::cloud_list_reports,
             commands::cloud_open_report,
+            commands::cloud_query_dax,
+            commands::cloud_model_schema,
             commands::cloud_ai_chat,
             // 对话增强（纯逻辑包装：编辑/分支导航/压缩/路径识别/版本徽章）
             commands_chat::chat_edit_message,

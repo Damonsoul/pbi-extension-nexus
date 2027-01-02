@@ -1418,6 +1418,47 @@
             return h + '</li>';
         }).join("") + '</ul>';
     }
+    // query_model_dax：列名 + 行表格（最多显示 20 行，超出标注「共 N 行，已截断」）
+    function cloudDaxResultHtml(r) {
+        r = r && typeof r === "object" ? r : {};
+        const cols = Array.isArray(r.columns) ? r.columns : [];
+        const rows = Array.isArray(r.rows) ? r.rows : [];
+        if (!rows.length) {
+            return '<div class="cloud-ai-tool-empty">' + esc(cloudTr("无数据（空结果）。", "No data (empty result).")) + '</div>';
+        }
+        const shown = rows.slice(0, CLOUD_TOOL_PREVIEW_ROWS);
+        const total = Math.max(typeof r.rowCount === "number" ? r.rowCount : 0, rows.length);
+        let h = '<div class="cloud-ai-tool-table-wrap"><table class="cloud-ai-tool-table"><thead><tr>';
+        cols.forEach(function (c) { h += '<th>' + esc(cloudToolValText(c)) + '</th>'; });
+        h += '</tr></thead><tbody>';
+        shown.forEach(function (row) {
+            const arr = Array.isArray(row) ? row : cols.map(function (c) { return row ? row[c] : ""; });
+            const n = Math.max(cols.length, arr.length);
+            h += '<tr>';
+            for (let i = 0; i < n; i++) h += '<td>' + esc(cloudToolValText(arr[i])) + '</td>';
+            h += '</tr>';
+        });
+        h += '</tbody></table></div>';
+        if (total > shown.length) {
+            h += '<div class="cloud-ai-tool-note">' + esc(cloudToolFmt(
+                cloudTr("共 {n} 行，已截断（显示前 {shown} 行）", "{n} rows in total, truncated (showing first {shown})"),
+                { n: total, shown: shown.length })) + '</div>';
+        }
+        return h;
+    }
+    // get_model_schema：紧凑文本（等宽展示）+ 截断提示
+    function cloudSchemaResultHtml(r) {
+        r = r && typeof r === "object" ? r : {};
+        const schema = String(r.schema || "");
+        if (!schema.trim()) {
+            return '<div class="cloud-ai-tool-empty">' + esc(cloudTr("模型结构为空。", "The model schema is empty.")) + '</div>';
+        }
+        let h = '<pre class="cloud-ai-tool-pre">' + esc(schema) + '</pre>';
+        if (r.truncated) {
+            h += '<div class="cloud-ai-tool-note">' + esc(cloudTr("结构较长已截断，可用 table 参数按表查看。", "Schema truncated; use the table argument to view one table.")) + '</div>';
+        }
+        return h;
+    }
     // 其它工具：把成功结果概括成一句可读摘要
     function cloudToolSummaryText(name, r) {
         r = r && typeof r === "object" ? r : {};
@@ -1486,6 +1527,8 @@
         if (c.name === "get_visuals_data") return cloudVisualsResultHtml(r);
         if (c.name === "get_filter_state") return cloudFilterStateHtml(r);
         if (c.name === "get_report_pages") return cloudPagesResultHtml(r);
+        if (c.name === "query_model_dax") return cloudDaxResultHtml(r);
+        if (c.name === "get_model_schema") return cloudSchemaResultHtml(r);
         if (c.name === "send_message") return cloudSendMessageResultHtml(r);
         if (r && typeof r === "object" && typeof r.error === "string" && !r.success) {
             return '<pre class="cloud-ai-tool-pre error">' + esc(r.error) + '</pre>';
@@ -1543,7 +1586,7 @@
     //     （寒暄、概念解释、操作指引等无需事实依据的简短回答）。
     //   生成中（streaming）或消息本身出错（error）不打标：还没有可核实的最终回答。
     // ============================================================
-    const CLOUD_PROV_READ_TOOLS = ["get_current_pbi_context", "get_report_pages", "get_visuals_data", "get_filter_state", "get_bookmarks"];
+    const CLOUD_PROV_READ_TOOLS = ["get_current_pbi_context", "get_report_pages", "get_visuals_data", "get_filter_state", "get_bookmarks", "query_model_dax", "get_model_schema"];
     const CLOUD_PROV_ACTION_TOOLS = ["navigate_to_page", "set_pbi_filter", "set_pbi_slicer", "apply_bookmark", "sort_visual"];
     const CLOUD_PROV_SEND_TOOLS = ["send_message"];
     const CLOUD_PROV_LINK_RE = /https?:\/\/[^\s<>"'`)\]]+/gi;
@@ -2623,6 +2666,56 @@
         };
     }
 
+    // 第二条取数通道（Power BI REST executeQueries）：当前报表未关联数据集时给出明确错误
+    function cloudRequireDataset() {
+        const info = state.currentReport || {};
+        const datasetId = String(info.datasetId || "").trim();
+        if (!datasetId) {
+            throw new Error(cloudTr("当前报表未关联数据集", "The current report is not linked to a dataset"));
+        }
+        return { workspaceId: String(info.workspaceId || ""), datasetId: datasetId };
+    }
+
+    // query_model_dax：对语义模型执行只读 DAX，最多返回 200 行（rowCount 为总行数）
+    async function cloudToolQueryModelDax(args) {
+        const a = args || {};
+        const dax = String(a.dax == null ? "" : a.dax).trim();
+        if (!dax) throw new Error(cloudTr("缺少 dax 参数。", "Missing dax argument."));
+        const br = api();
+        if (!br || typeof br.cloudQueryDax !== "function") {
+            throw new Error(cloudTr("当前环境不支持 DAX 查询。", "DAX query is not available in this environment."));
+        }
+        const ds = cloudRequireDataset();
+        const res = await br.cloudQueryDax({ workspaceId: ds.workspaceId, datasetId: ds.datasetId, dax: dax });
+        const out = res && typeof res === "object" ? res : {};
+        const rows = Array.isArray(out.rows) ? out.rows : [];
+        return {
+            columns: Array.isArray(out.columns) ? out.columns : [],
+            rows: rows,
+            rowCount: typeof out.rowCount === "number" ? out.rowCount : rows.length,
+            truncated: !!out.truncated,
+        };
+    }
+
+    // get_model_schema：读取模型紧凑结构（表 / 列 / 度量值），可选按表过滤
+    async function cloudToolGetModelSchema(args) {
+        const a = args || {};
+        const table = String(a.table == null ? "" : a.table).trim();
+        const br = api();
+        if (!br || typeof br.cloudModelSchema !== "function") {
+            throw new Error(cloudTr("当前环境不支持读取模型结构。", "Model schema is not available in this environment."));
+        }
+        const ds = cloudRequireDataset();
+        const res = await br.cloudModelSchema({ workspaceId: ds.workspaceId, datasetId: ds.datasetId, table: table });
+        const out = res && typeof res === "object" ? res : {};
+        const counts = out.counts && typeof out.counts === "object" ? out.counts : {};
+        return {
+            schema: String(out.schema || ""),
+            counts: { tables: counts.tables || 0, columns: counts.columns || 0, measures: counts.measures || 0 },
+            truncated: !!out.truncated,
+        };
+    }
+
     const CLOUD_TOOL_HANDLERS = {
         get_current_pbi_context: cloudToolGetCurrentPbiContext,
         get_report_pages: cloudToolGetReportPages,
@@ -2635,6 +2728,8 @@
         apply_bookmark: cloudToolApplyBookmark,
         sort_visual: cloudToolSortVisual,
         send_message: cloudToolSendMessage,
+        query_model_dax: cloudToolQueryModelDax,
+        get_model_schema: cloudToolGetModelSchema,
     };
 
     // 执行单个工具调用；args 可为对象或 JSON 字符串。返回纯 JSON 可序列化的结果。
@@ -2655,6 +2750,20 @@
         let s = "";
         try { s = JSON.stringify(out); } catch (_) { s = JSON.stringify({ error: String(out) }); }
         if (s.length <= limit) return s;
+        // DAX 查询结果（columns + rows）：超长时减半行数并标注截断，保持 JSON 合法
+        if (out && Array.isArray(out.rows) && Array.isArray(out.columns)) {
+            try {
+                const copy = { columns: out.columns, rows: out.rows.slice(), rowCount: out.rowCount, truncated: true };
+                let guard = 0;
+                while (JSON.stringify(copy).length > limit && copy.rows.length > 1 && guard < 32) {
+                    guard++;
+                    copy.rows = copy.rows.slice(0, Math.max(1, Math.floor(copy.rows.length / 2)));
+                }
+                copy.rowsShown = copy.rows.length;
+                s = JSON.stringify(copy);
+                if (s.length <= limit) return s;
+            } catch (_) { /* 回退摘要 */ }
+        }
         if (out && Array.isArray(out.visuals)) {
             try {
                 const copy = JSON.parse(JSON.stringify({ visuals: out.visuals }));

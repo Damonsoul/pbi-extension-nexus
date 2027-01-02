@@ -1563,6 +1563,188 @@ async fn cloud_api_post(
     Err("云端认证失败，请重新登录".to_string())
 }
 
+/// Power BI REST POST JSON（带响应大小上限）：401 时尝试续期并重放一次；返回 (状态码, 响应文本)。
+/// Content-Length 或读取后的文本超过 max_bytes 时直接报错，防止超大查询结果占满内存。
+async fn cloud_api_post_capped(
+    state: &State<'_, Arc<AppState>>,
+    url: &str,
+    body: &Value,
+    max_bytes: usize,
+) -> Result<(u16, String), String> {
+    const TOO_LARGE: &str = "DAX 查询结果过大，请缩小查询范围（如加 TOPN 或筛选条件）";
+    for attempt in 0..2 {
+        let sess = cloud_ensure_token(state).await?;
+        let resp = state
+            .http
+            .post(url)
+            .bearer_auth(&sess.access_token)
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| format!("请求 Power BI 接口失败: {e}"))?;
+        let status = resp.status().as_u16();
+        if let Some(len) = resp.content_length() {
+            if len > max_bytes as u64 {
+                return Err(TOO_LARGE.into());
+            }
+        }
+        let text = resp.text().await.unwrap_or_default();
+        if status == 401 && attempt == 0 {
+            {
+                let mut guard = state.cloud.lock().map_err(|e| format!("{e}"))?;
+                if let Some(s) = guard.as_mut() {
+                    s.expires_at = 0;
+                }
+            }
+            continue;
+        }
+        if text.len() > max_bytes {
+            return Err(TOO_LARGE.into());
+        }
+        return Ok((status, text));
+    }
+    Err("云端认证失败，请重新登录".into())
+}
+
+/// 执行一条 DAX 查询并归一化结果（query_model_dax 与模型结构读取共用）。
+async fn cloud_execute_dax_inner(
+    state: &State<'_, Arc<AppState>>,
+    workspace_id: &str,
+    dataset_id: &str,
+    dax: &str,
+    max_rows: usize,
+) -> Result<Value, String> {
+    let sess = cloud_session(state)?;
+    let ep = cloudmod::endpoints(&sess.cloud);
+    let url = cloudmod::build_execute_queries_url(ep.api_base, workspace_id, dataset_id);
+    let body = cloudmod::build_execute_queries_body(dax);
+    let (status, text) = cloud_api_post_capped(
+        state,
+        &url,
+        &body,
+        cloudmod::DAX_MAX_RESPONSE_BYTES,
+    )
+    .await?;
+    if status >= 400 {
+        return Err(cloudmod::map_execute_queries_error(status, &text));
+    }
+    let v: Value =
+        serde_json::from_str(&text).map_err(|e| format!("解析 DAX 查询响应失败: {e}"))?;
+    cloudmod::parse_execute_queries_response(&v, max_rows)
+}
+
+/// 灵枢第二条取数通道：对指定数据集执行只读 DAX 查询（Power BI REST executeQueries）。
+/// 401 由 cloud_api_post_capped 自动续期并重放一次；最多返回 200 行并标注 rowCount / truncated。
+#[tauri::command]
+pub async fn cloud_query_dax(
+    state: State<'_, Arc<AppState>>,
+    workspace_id: String,
+    dataset_id: String,
+    dax: String,
+) -> Result<Value, String> {
+    let ds = dataset_id.trim();
+    if ds.is_empty() {
+        return Err("当前报表未关联数据集".into());
+    }
+    let query = dax.trim();
+    if query.is_empty() {
+        return Err("DAX 查询不能为空".into());
+    }
+    cloud_execute_dax_inner(&state, &workspace_id, ds, query, cloudmod::DAX_MAX_ROWS).await
+}
+
+/// 读取语义模型的紧凑结构（表 / 列 / 度量值）：优先 INFO.VIEW.*（自带表名），
+/// 旧引擎不支持时回退 INFO.*（用 INFO.TABLES 的 ID 关联 TableID）。
+#[tauri::command]
+pub async fn cloud_model_schema(
+    state: State<'_, Arc<AppState>>,
+    workspace_id: String,
+    dataset_id: String,
+    table: Option<String>,
+) -> Result<Value, String> {
+    let ds = dataset_id.trim();
+    if ds.is_empty() {
+        return Err("当前报表未关联数据集".into());
+    }
+    let filter_owned = table.unwrap_or_default();
+    let filter = filter_owned.trim();
+    let max_rows = cloudmod::MODEL_SCHEMA_MAX_ROWS;
+    let (is_view, tables_resp) = match cloud_execute_dax_inner(
+        &state,
+        &workspace_id,
+        ds,
+        "EVALUATE INFO.VIEW.TABLES()",
+        max_rows,
+    )
+    .await
+    {
+        Ok(v) => (true, v),
+        Err(_) => (
+            false,
+            cloud_execute_dax_inner(
+                &state,
+                &workspace_id,
+                ds,
+                "EVALUATE INFO.TABLES()",
+                max_rows,
+            )
+            .await?,
+        ),
+    };
+    let columns_resp = cloud_execute_dax_inner(
+        &state,
+        &workspace_id,
+        ds,
+        if is_view {
+            "EVALUATE INFO.VIEW.COLUMNS()"
+        } else {
+            "EVALUATE INFO.COLUMNS()"
+        },
+        max_rows,
+    )
+    .await?;
+    let measures_resp = cloud_execute_dax_inner(
+        &state,
+        &workspace_id,
+        ds,
+        if is_view {
+            "EVALUATE INFO.VIEW.MEASURES()"
+        } else {
+            "EVALUATE INFO.MEASURES()"
+        },
+        max_rows,
+    )
+    .await?;
+    let tables = cloudmod::parse_model_tables(&tables_resp);
+    let columns = cloudmod::parse_model_columns(&columns_resp, &tables);
+    let measures = cloudmod::parse_model_measures(&measures_resp, &tables);
+    let want = filter.to_lowercase();
+    if !want.is_empty()
+        && !tables
+            .iter()
+            .any(|t| t.name.trim().to_lowercase() == want)
+    {
+        let names: Vec<&str> = tables.iter().map(|t| t.name.as_str()).collect();
+        return Err(format!(
+            "未找到表「{}」，可用表：{}",
+            filter,
+            cloudmod::truncate_chars(&names.join("、"), 300)
+        ));
+    }
+    let out = cloudmod::format_model_schema(
+        &tables,
+        &columns,
+        &measures,
+        filter,
+        cloudmod::MODEL_SCHEMA_MAX_CHARS,
+    );
+    Ok(json!({
+        "schema": out.text,
+        "counts": { "tables": out.tables, "columns": out.columns, "measures": out.measures },
+        "truncated": out.truncated,
+    }))
+}
+
 #[tauri::command]
 pub async fn cloud_login(
     state: State<'_, Arc<AppState>>,
@@ -1782,14 +1964,15 @@ pub async fn cloud_open_report(
     };
     // RLS：配置了角色时走 GenerateToken，按指定用户名 + 角色签发 Embed 令牌；
     // 个人工作区该接口 404 时回退到 Aad 令牌（RLS 按登录用户生效）。
+    // datasetId 同时返回给前端，供灵枢的 query_model_dax / get_model_schema 走 REST executeQueries。
+    let dataset_id = detail
+        .get("datasetId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let roles = cloudmod::parse_rls_roles(rls_roles.as_deref().unwrap_or(""));
     let mut embed_token: Option<(String, i64)> = None;
     if !roles.is_empty() {
-        let dataset_id = detail
-            .get("datasetId")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
         if dataset_id.is_empty() {
             return Err("该报表未绑定数据集，无法按 RLS 角色生成嵌入令牌".to_string());
         }
@@ -1821,6 +2004,7 @@ pub async fn cloud_open_report(
         "reportName": name,
         "workspaceId": wid,
         "workspaceName": workspace_name,
+        "datasetId": dataset_id,
         "accessToken": access_token,
         "tokenType": token_type,
         "expiresAt": expires_at,

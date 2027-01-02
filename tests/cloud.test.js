@@ -73,6 +73,7 @@ test('bridge.js 暴露全部 cloud 包装函数', async () => {
     for (const name of [
         'cloudLogin', 'cloudStatus', 'cloudLogout', 'cloudGetRemembered', 'cloudClearRemembered',
         'cloudListWorkspaces', 'cloudListReports', 'cloudOpenReport', 'cloudAiChat',
+        'cloudQueryDax', 'cloudModelSchema',
     ]) {
         assert.equal(typeof api[name], 'function', `缺少 ${name}`);
     }
@@ -2284,4 +2285,152 @@ test('cloudAiSend 解析 @[标题]：图表数据取不到时保留标题、不�
     const sent = rounds[0].messages[0].content;
     assert.match(sent, /^看看 @\[销售额\] 的数据/);
     assert.match(sent, /未能读取该图表的实时数据，仅保留标题/);
+});
+
+// ---- 第二条取数通道：REST executeQueries（query_model_dax / get_model_schema）----
+
+test('bridge cloudQueryDax / cloudModelSchema 映射到 Rust snake_case 参数', async () => {
+    const calls = [];
+    const window = {
+        dispatchEvent: () => {}, addEventListener: () => {},
+        __TAURI_INTERNALS__: {
+            invoke: async (cmd, args) => { calls.push([cmd, args]); return { columns: [], rows: [], rowCount: 0, truncated: false }; },
+        },
+        __TAURI__: { event: { listen: async () => () => {} } },
+    };
+    const document = { readyState: 'complete', addEventListener: () => {}, dispatchEvent: () => {} };
+    const fn = new Function('window', 'document', 'localStorage', 'fetch', 'Event',
+        bridgeCode + '\n;return window.appBridge;');
+    const api = fn(window, document, {}, async () => ({ ok: false }), class Event {}).api;
+    await api.cloudQueryDax({ workspaceId: 'g1', datasetId: 'ds1', dax: 'EVALUATE Sales' });
+    assert.equal(calls[0][0], 'cloud_query_dax');
+    assert.equal(calls[0][1].workspaceId, 'g1');
+    assert.equal(calls[0][1].datasetId, 'ds1');
+    assert.equal(calls[0][1].dax, 'EVALUATE Sales');
+    await api.cloudQueryDax({ workspace_id: 'me', dataset_id: 'ds2', dax: 'EVALUATE 1' });
+    assert.equal(calls[1][1].workspaceId, 'me');
+    assert.equal(calls[1][1].datasetId, 'ds2');
+    await api.cloudModelSchema({ workspaceId: 'g1', datasetId: 'ds1', table: '销售' });
+    assert.equal(calls[2][0], 'cloud_model_schema');
+    assert.equal(calls[2][1].datasetId, 'ds1');
+    assert.equal(calls[2][1].table, '销售');
+    await api.cloudModelSchema({ workspaceId: 'me', datasetId: 'ds2' });
+    assert.equal(calls[3][1].table, '');
+});
+
+test('工具 query_model_dax：传 workspaceId/datasetId/dax 给后端并归一化结果', async () => {
+    const calls = [];
+    const { st, exec } = envWithTools({
+        cloudQueryDax: async (a) => {
+            calls.push(a);
+            return { columns: ['Region', 'Amount'], rows: [['华东', 120.5], ['华南', null]], rowCount: 2, truncated: false };
+        },
+    });
+    st.currentReport.datasetId = 'ds-1';
+    st.currentReport.workspaceId = 'g-1';
+    const r = await exec('query_model_dax', { dax: '  EVALUATE TOPN(2, Sales)  ', description: '看前两名' });
+    assert.deepEqual(plain(r), {
+        columns: ['Region', 'Amount'],
+        rows: [['华东', 120.5], ['华南', null]],
+        rowCount: 2,
+        truncated: false,
+    });
+    assert.deepEqual(plain(calls[0]), { workspaceId: 'g-1', datasetId: 'ds-1', dax: 'EVALUATE TOPN(2, Sales)' });
+    // 后端截断标记原样透传（rowCount 为总行数）
+    st.currentReport.datasetId = 'ds-2';
+    const env2 = envWithTools({
+        cloudQueryDax: async () => ({ columns: ['n'], rows: [[1], [2]], rowCount: 250, truncated: true }),
+    });
+    env2.st.currentReport.datasetId = 'ds-2';
+    const cut = await env2.exec('query_model_dax', { dax: 'EVALUATE Big' });
+    assert.equal(cut.rows.length, 2);
+    assert.equal(cut.rowCount, 250);
+    assert.equal(cut.truncated, true);
+    // 缺少 dax / 未关联数据集
+    await assert.rejects(() => env2.exec('query_model_dax', {}), /缺少 dax 参数/);
+    env2.st.currentReport.datasetId = '';
+    await assert.rejects(() => env2.exec('query_model_dax', { dax: 'EVALUATE 1' }), /当前报表未关联数据集/);
+    // 后端报错（如 DAX 语法错误）原样抛出
+    const env3 = envWithTools({ cloudQueryDax: async () => { throw new Error('DAX 查询无效：The name \'Sales2\' does not exist'); } });
+    env3.st.currentReport.datasetId = 'ds-3';
+    await assert.rejects(() => env3.exec('query_model_dax', { dax: 'EVALUATE Sales2' }), /DAX 查询无效：The name 'Sales2' does not exist/);
+});
+
+test('工具 get_model_schema：读取紧凑结构、可选 table 过滤，未关联数据集时明确报错', async () => {
+    const calls = [];
+    const { st, exec } = envWithTools({
+        cloudModelSchema: async (a) => {
+            calls.push(a);
+            return { schema: '表 (1): 销售\n列 (1):\n- 销售[地区] (string)', counts: { tables: 1, columns: 1, measures: 2 }, truncated: false };
+        },
+    });
+    st.currentReport.datasetId = 'ds-1';
+    st.currentReport.workspaceId = 'g-1';
+    const r = await exec('get_model_schema', { table: ' 销售 ' });
+    assert.deepEqual(plain(calls[0]), { workspaceId: 'g-1', datasetId: 'ds-1', table: '销售' });
+    assert.match(r.schema, /表 \(1\): 销售/);
+    assert.deepEqual(plain(r.counts), { tables: 1, columns: 1, measures: 2 });
+    assert.equal(r.truncated, false);
+    await exec('get_model_schema', {});
+    assert.equal(calls[1].table, '');
+    st.currentReport.datasetId = '';
+    await assert.rejects(() => exec('get_model_schema', {}), /当前报表未关联数据集/);
+});
+
+test('工具卡片渲染 query_model_dax：表格最多显示 20 行并标注「共 N 行，已截断」', () => {
+    const { env, st } = envWithTools();
+    const rows = [];
+    for (let i = 1; i <= 25; i++) rows.push(['区域' + i, i]);
+    st.chat.push({
+        role: 'assistant', content: '', streaming: false,
+        toolCalls: [
+            {
+                name: 'query_model_dax', argsText: '{"dax":"EVALUATE Sales"}', status: 'done',
+                result: { columns: ['Region', 'Amount'], rows: rows, rowCount: 250, truncated: true },
+            },
+            {
+                name: 'get_model_schema', argsText: '{}', status: 'done',
+                result: { schema: '表 (1): 销售\n- 销售[地区] (string)', counts: { tables: 1, columns: 1, measures: 0 }, truncated: true },
+            },
+        ],
+    });
+    env.window.NexusCloud.cloudRenderChat();
+    const out = env.els['cloud-ai-messages'].innerHTML;
+    assert.match(out, /<th>Region<\/th><th>Amount<\/th>/);
+    assert.match(out, /<td>区域1<\/td><td>1<\/td>/);
+    assert.match(out, /<td>区域20<\/td><td>20<\/td>/);
+    assert.ok(!out.includes('<td>区域21</td>'), '超过 20 行的部分不应渲染');
+    assert.match(out, /共 250 行，已截断（显示前 20 行）/);
+    assert.match(out, /<pre class="cloud-ai-tool-pre">表 \(1\): 销售\n- 销售\[地区\] \(string\)<\/pre>/);
+    assert.match(out, /结构较长已截断/);
+    // 空结果
+    st.chat.push({
+        role: 'assistant', content: '', streaming: false,
+        toolCalls: [{ name: 'query_model_dax', argsText: '{}', status: 'done', result: { columns: [], rows: [], rowCount: 0, truncated: false } }],
+    });
+    env.window.NexusCloud.cloudRenderChat();
+    assert.match(env.els['cloud-ai-messages'].innerHTML, /无数据（空结果）/);
+    // 失败时展示错误文本
+    st.chat.push({
+        role: 'assistant', content: '', streaming: false,
+        toolCalls: [{ name: 'query_model_dax', argsText: '{}', status: 'error', error: 'DAX 查询无效：bad', result: { error: 'DAX 查询无效：bad' } }],
+    });
+    env.window.NexusCloud.cloudRenderChat();
+    const outErr = env.els['cloud-ai-messages'].innerHTML;
+    assert.match(outErr, /cloud-ai-tool-pre error">DAX 查询无效：bad/);
+});
+
+test('cloudToolResultText 超长时对 DAX 结果减半行数并保持 JSON 合法', () => {
+    const { env } = envWithTools();
+    const rows = [];
+    for (let i = 0; i < 200; i++) rows.push(['很长很长的区域名称' + i, '很长很长的值' + i]);
+    const out = { columns: ['Region', 'Value'], rows: rows, rowCount: 200, truncated: false };
+    const text = env.window.NexusCloud.cloudToolResultText(out, 2000);
+    assert.ok(text.length <= 2000, 'len=' + text.length);
+    const parsed = JSON.parse(text);
+    assert.equal(parsed.truncated, true);
+    assert.ok(parsed.rows.length < 200 && parsed.rows.length >= 1);
+    assert.equal(parsed.rowsShown, parsed.rows.length);
+    assert.deepEqual(parsed.columns, ['Region', 'Value']);
+    assert.equal(parsed.rowCount, 200);
 });
