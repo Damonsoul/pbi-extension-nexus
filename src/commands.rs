@@ -1654,7 +1654,12 @@ async fn cloud_api_post_capped(
     body: &Value,
     max_bytes: usize,
 ) -> Result<(u16, String), String> {
-    const TOO_LARGE: &str = "DAX 查询结果过大，请缩小查询范围（如加 TOPN 或筛选条件）";
+    let too_large = || {
+        nx_err(
+            "CMD_CLOUD_DAX_TOO_LARGE",
+            "DAX 查询结果过大，请缩小查询范围（如加 TOPN 或筛选条件）",
+        )
+    };
     for attempt in 0..2 {
         let sess = cloud_ensure_token(state).await?;
         let resp = state
@@ -1664,11 +1669,17 @@ async fn cloud_api_post_capped(
             .json(body)
             .send()
             .await
-            .map_err(|e| format!("请求 Power BI 接口失败: {e}"))?;
+            .map_err(|e| {
+                nx_errp(
+                    "CMD_CLOUD_REQUEST_FAILED",
+                    &[("e", e.to_string())],
+                    format!("请求 Power BI 接口失败: {e}"),
+                )
+            })?;
         let status = resp.status().as_u16();
         if let Some(len) = resp.content_length() {
             if len > max_bytes as u64 {
-                return Err(TOO_LARGE.into());
+                return Err(too_large());
             }
         }
         let text = resp.text().await.unwrap_or_default();
@@ -1682,11 +1693,11 @@ async fn cloud_api_post_capped(
             continue;
         }
         if text.len() > max_bytes {
-            return Err(TOO_LARGE.into());
+            return Err(too_large());
         }
         return Ok((status, text));
     }
-    Err("云端认证失败，请重新登录".into())
+    Err(nx_err("CMD_CLOUD_AUTH_FAILED", "云端认证失败，请重新登录"))
 }
 
 /// 执行一条 DAX 查询并归一化结果（query_model_dax 与模型结构读取共用）。
@@ -1706,8 +1717,13 @@ async fn cloud_execute_dax_inner(
     if status >= 400 {
         return Err(cloudmod::map_execute_queries_error(status, &text));
     }
-    let v: Value =
-        serde_json::from_str(&text).map_err(|e| format!("解析 DAX 查询响应失败: {e}"))?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| {
+        nx_errp(
+            "CMD_CLOUD_DAX_RESPONSE_INVALID",
+            &[("e", e.to_string())],
+            format!("解析 DAX 查询响应失败: {e}"),
+        )
+    })?;
     cloudmod::parse_execute_queries_response(&v, max_rows)
 }
 
@@ -1722,11 +1738,14 @@ pub async fn cloud_query_dax(
 ) -> Result<Value, String> {
     let ds = dataset_id.trim();
     if ds.is_empty() {
-        return Err("当前报表未关联数据集".into());
+        return Err(nx_err(
+            "CMD_CLOUD_REPORT_NO_DATASET",
+            "当前报表未关联数据集",
+        ));
     }
     let query = dax.trim();
     if query.is_empty() {
-        return Err("DAX 查询不能为空".into());
+        return Err(nx_err("CMD_CLOUD_DAX_EMPTY", "DAX 查询不能为空"));
     }
     cloud_execute_dax_inner(&state, &workspace_id, ds, query, cloudmod::DAX_MAX_ROWS).await
 }
@@ -1742,7 +1761,10 @@ pub async fn cloud_model_schema(
 ) -> Result<Value, String> {
     let ds = dataset_id.trim();
     if ds.is_empty() {
-        return Err("当前报表未关联数据集".into());
+        return Err(nx_err(
+            "CMD_CLOUD_REPORT_NO_DATASET",
+            "当前报表未关联数据集",
+        ));
     }
     let filter_owned = table.unwrap_or_default();
     let filter = filter_owned.trim();
@@ -1799,10 +1821,11 @@ pub async fn cloud_model_schema(
     let want = filter.to_lowercase();
     if !want.is_empty() && !tables.iter().any(|t| t.name.trim().to_lowercase() == want) {
         let names: Vec<&str> = tables.iter().map(|t| t.name.as_str()).collect();
-        return Err(format!(
-            "未找到表「{}」，可用表：{}",
-            filter,
-            cloudmod::truncate_chars(&names.join("、"), 300)
+        let available = cloudmod::truncate_chars(&names.join(", "), 300);
+        return Err(nx_errp(
+            "CMD_CLOUD_TABLE_NOT_FOUND",
+            &[("table", filter.to_string()), ("tables", available.clone())],
+            format!("未找到表「{filter}」，可用表：{available}"),
         ));
     }
     let out = cloudmod::format_model_schema(
@@ -5461,7 +5484,12 @@ pub async fn updater_check() -> Result<serde_json::Value, String> {
         .collect();
     let latest_release = match published.first() {
         Some(r) => *r,
-        None => return Err("GitHub API 返回的发布列表为空".to_string()),
+        None => {
+            return Err(nx_err(
+                "CMD_GITHUB_RELEASES_EMPTY",
+                "GitHub API 返回的发布列表为空",
+            ))
+        }
     };
     let all: Vec<ReleaseNote> = published
         .iter()

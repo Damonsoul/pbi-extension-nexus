@@ -9,9 +9,19 @@ const vm = require('node:vm');
 const ROOT = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 const mhJs = read('frontend/js/model_health.js');
+const i18nErrorsJs = read('frontend/js/i18n_errors.js');
+const langZh = JSON.parse(read('frontend/lang/zh.json'));
+const langEn = JSON.parse(read('frontend/lang/en.json'));
 const bridgeJs = read('frontend/bridge.js');
 const i18nJs = read('frontend/nexus-i18n.js');
 const html = read('frontend/index.html');
+
+// 构造 Rust 侧 nx_err / nx_errp 的带码标记：[[nx:CODE]]中文 或 [[nx:CODE|<base64url(JSON)>]]中文
+function mk(code, params, zh) {
+    if (!params) return '[[nx:' + code + ']]' + (zh || '');
+    const b64 = Buffer.from(JSON.stringify(params), 'utf8').toString('base64url');
+    return '[[nx:' + code + '|' + b64 + ']]' + (zh || '');
+}
 
 function makeEl(id) {
     return { id, innerHTML: '', textContent: '', className: '', disabled: false };
@@ -23,6 +33,7 @@ function makeEnv(opts) {
     const listeners = {};
     const window = {
         appBridge: { api: opts.api || {} },
+        __nexusLangData: { zh: langZh, en: langEn },
         addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
         dispatchEvent() {},
     };
@@ -32,8 +43,9 @@ function makeEnv(opts) {
     const document = {
         getElementById: (id) => els[id] || (els[id] = makeEl(id)),
     };
-    const sandbox = { window, document, console };
+    const sandbox = { window, document, console, atob, TextDecoder };
     vm.createContext(sandbox);
+    vm.runInContext(i18nErrorsJs, sandbox);
     vm.runInContext(mhJs, sandbox);
     return { window, document, els, listeners, mh: window.NexusModelHealth };
 }
@@ -48,25 +60,26 @@ function sampleResult(overrides) {
         findings: [
             {
                 rule_id: 'BPA-REL-BIDI', severity: 'warning', object_type: 'relationship',
-                table: 'Sales', object: 'Sales-Product', message: '关系启用了双向交叉筛选',
-                message_en: 'Relationship uses bidirectional cross-filtering',
+                table: 'Sales', object: 'Sales-Product',
+                message: mk('BPA_REL_BIDI', { disp: 'Sales-Product' }, '关系启用了双向交叉筛选'),
                 fixable: false, fix: null,
             },
             {
                 rule_id: 'BPA-MEASURE-FORMAT', severity: 'suggestion', object_type: 'measure',
-                table: 'Sales', object: 'Profit', message: '度量值「Profit」未设置格式字符串',
-                message_en: 'Measure "Profit" has no format string',
+                table: 'Sales', object: 'Profit',
+                message: mk('BPA_MEASURE_FORMAT', { name: 'Profit', suggested: '#,0.00' }, '度量值「Profit」未设置格式字符串'),
                 fixable: true,
                 fix: {
                     kind: 'set_format_string', table: 'Sales', object_type: 'measure', object: 'Profit',
-                    value: '#,0.00', summary: '将度量值「Profit」的格式字符串设为 #,0.00',
-                    summary_en: 'Set format string of measure "Profit" to #,0.00',
+                    value: '#,0.00',
+                    summary: mk('BPA_FIX_SET_FORMAT_STRING', { name: 'Profit', value: '#,0.00' }, '将度量值「Profit」的格式字符串设为 #,0.00'),
                 },
             },
             {
                 rule_id: 'BPA-MEASURE-DESC', severity: 'suggestion', object_type: 'measure',
-                table: 'Sales', object: 'Profit', message: '度量值「Profit」缺描述',
-                message_en: 'Measure "Profit" has no description', fixable: false, fix: null,
+                table: 'Sales', object: 'Profit',
+                message: mk('BPA_MEASURE_DESC', { name: 'Profit' }, '度量值「Profit」缺描述'),
+                fixable: false, fix: null,
             },
         ],
     }, overrides || {});
@@ -96,7 +109,7 @@ test('问题项渲染：严重级别徽章、规则 id、对象与可修复按�
     assert.ok(htmlZh.includes('data-mh-rule="BPA-REL-BIDI"'));
     assert.ok(htmlZh.includes('data-mh-sev="warning"'));
     assert.ok(htmlZh.includes('bg-warning'));
-    assert.ok(htmlZh.includes('关系启用了双向交叉筛选'));
+    assert.ok(htmlZh.includes('关系「Sales-Product」启用了双向交叉筛选'));
     assert.ok(htmlZh.includes('Sales · Profit'));
     // 仅可修复项有修复按钮，且索引指向原 findings 下标 1
     assert.equal((htmlZh.match(/data-mh-fix="/g) || []).length, 1);
@@ -105,16 +118,67 @@ test('问题项渲染：严重级别徽章、规则 id、对象与可修复按�
     assert.ok(htmlZh.includes('将度量值「Profit」的格式字符串设为 #,0.00'));
 });
 
-test('问题项渲染：英文界面选用 message_en / summary_en', () => {
+test('问题项渲染：英文界面按错误码字典渲染 message / summary', () => {
     const { mh } = makeEnv({ lang: 'en' });
     const res = sampleResult();
     const htmlEn = mh.renderFindingsHtml(res, { filter: 'all', lang: 'en' });
-    assert.ok(htmlEn.includes('Relationship uses bidirectional cross-filtering'));
-    assert.ok(htmlEn.includes('Set format string of measure &quot;Profit&quot; to #,0.00'));
-    assert.ok(!htmlEn.includes('关系启用了双向交叉筛选'));
+    assert.ok(htmlEn.includes('Relationship &quot;Sales-Product&quot; uses bidirectional cross-filtering'));
+    assert.ok(htmlEn.includes('Set the format string of measure &quot;Profit&quot; to #,0.00'));
+    assert.ok(htmlEn.includes('Measure &quot;Profit&quot; has no format string (formatString); consider setting one (e.g. #,0.00)'));
+    assert.ok(!htmlEn.includes('关系'));
+    assert.ok(!htmlEn.includes('度量值'));
     assert.ok(htmlEn.includes('>Fix<'));
-    assert.equal(mh.messageFor(res.findings[0], 'en'), res.findings[0].message_en);
-    assert.equal(mh.messageFor(res.findings[0], 'zh'), res.findings[0].message);
+    assert.equal(mh.messageFor(res.findings[0], 'en'), 'Relationship "Sales-Product" uses bidirectional cross-filtering (BothDirections), which can cause ambiguous filter propagation and degrade performance');
+    assert.equal(mh.messageFor(res.findings[0], 'zh'), '关系「Sales-Product」启用了双向交叉筛选（BothDirections），可能造成筛选传播歧义与性能下降');
+    assert.equal(mh.fixSummary(res.findings[1].fix, 'en'), 'Set the format string of measure "Profit" to #,0.00');
+    assert.equal(mh.fixSummary(res.findings[1].fix, 'zh'), '将度量值「Profit」的格式字符串设为 #,0.00');
+});
+
+test('模型体检面板静态文案：中英文均取自字典', () => {
+    const { mh } = makeEnv({ lang: 'en' });
+    const res = sampleResult();
+    assert.ok(mh.renderSummaryHtml(res, 'en').includes('Warning 1'));
+    assert.ok(mh.renderSummaryHtml(res, 'en').includes('Fixable 1'));
+    assert.ok(mh.renderFiltersHtml(res, 'all', 'en').includes('All (3)'));
+    assert.ok(mh.renderFiltersHtml(res, 'all', 'en').includes('Fixable (1)'));
+    const emptyEn = mh.renderFindingsHtml({ success: true, findings: [] }, { filter: 'all', lang: 'en' });
+    assert.ok(emptyEn.includes('No issues found — the model looks healthy'));
+    const emptyFilteredEn = mh.renderFindingsHtml(res, { filter: 'error', lang: 'en' });
+    assert.ok(emptyFilteredEn.includes('No findings match this filter'));
+    assert.ok(mh.renderFindingsHtml(res, { filter: 'all', lang: 'en' }).includes('>Fix<'));
+    assert.equal(mh.typeLabel('measure', 'en'), 'Measure');
+    assert.equal(mh.typeLabel('relationship', 'zh'), '关系');
+    assert.ok(mh.sourceText(res, 'en').includes('Source: connected model'));
+    assert.ok(mh.sourceText(res, 'en').includes('tables 3'));
+    assert.ok(mh.sourceText(res, 'zh').includes('来源：当前连接的模型'));
+    const st = mh.getState();
+    st.busy = true;
+    assert.ok(mh.renderStatusText('en').includes('Scanning model…'));
+    st.busy = false;
+    st.applying = true;
+    assert.ok(mh.renderStatusText('zh').includes('正在应用修复…'));
+});
+
+test('模型体检：嵌套命名原因按语言逐层本地化', () => {
+    const { mh } = makeEnv({ lang: 'en' });
+    const msg = mk('BPA_MEASURE_NAMING', {
+        name: 'Sales_Amt',
+        sep: mk('BPA_NAMING_SPACE_VS_UNDERSCORE', null, '使用空格分隔，但模型内同时存在下划线分隔的度量值'),
+        case: mk('BPA_NAMING_UPPER_IN_LOWER', null, '包含大写字母，但模型内多数度量值为全小写'),
+    }, '度量值「Sales_Amt」命名风格不一致：…');
+    const f = { message: msg, severity: 'suggestion', object_type: 'measure', table: 'Sales', object: 'Sales_Amt' };
+    assert.equal(
+        mh.messageFor(f, 'en'),
+        'Measure "Sales_Amt" has an inconsistent naming style: uses spaces for separation, but the model also contains measures separated by underscores; contains uppercase letters, but most measures in the model are all lowercase'
+    );
+    assert.equal(
+        mh.messageFor(f, 'zh'),
+        '度量值「Sales_Amt」命名风格不一致：使用空格分隔，但模型内同时存在下划线分隔的度量值；包含大写字母，但模型内多数度量值为全小写'
+    );
+    // 字典未收录的错误码：英文回退通用提示，中文回退 Rust 原文
+    const unknown = { message: mk('BPA_NOT_IN_DICT', null, '某个未知错误'), severity: 'info', object_type: 'table', table: 'T', object: 'T' };
+    assert.equal(mh.messageFor(unknown, 'zh'), '某个未知错误');
+    assert.ok(!/[\u4e00-\u9fff]/.test(mh.messageFor(unknown, 'en')), '英文界面不得出现中文');
 });
 
 test('筛选：按严重级别与可修复筛选，无命中显示空状态', () => {
@@ -234,11 +298,13 @@ test('一键修复：部分失败时汇总成功数与失败原因，不静默�
         summary: { total: 4, error: 0, warning: 1, suggestion: 3, info: 0, fixable: 2 },
         findings: sampleResult().findings.concat([{
             rule_id: 'BPA-DAX-DIVIDE', severity: 'suggestion', object_type: 'measure',
-            table: 'Sales', object: 'Ratio', message: '使用 / 除法', message_en: 'Uses / division',
+            table: 'Sales', object: 'Ratio',
+            message: mk('BPA_DAX_DIVIDE', { name: 'Ratio' }, '度量值「Ratio」使用 / 直接相除'),
             fixable: true,
             fix: {
                 kind: 'rewrite_divide', table: 'Sales', object_type: 'measure', object: 'Ratio',
-                value: 'DIVIDE(a, b)', summary: '改写度量值「Ratio」的除法', summary_en: 'Rewrite division in "Ratio"',
+                value: 'DIVIDE(a, b)',
+                summary: mk('BPA_FIX_REWRITE_DIVIDE', { name: 'Ratio' }, '将度量值「Ratio」中的 / 改写为 DIVIDE()'),
             },
         }]),
     });

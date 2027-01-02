@@ -6,13 +6,15 @@
 //   · scanHtml  ：HTML → 文本节点/属性里的裸中文 + 内联脚本
 //   · scanRust  ：Rust 源码 → 错误码 key（nx_err/nx_errp/classified）+ 裸中文字符串
 // 排除规则：注释、正则字面量、console.* 调用参数、测试代码（tests/、#[cfg(test)]）、
-//           Rust 里带错误码的 fallback 原文（nx_err/nx_errp/marked_error/classified）。
+//           Rust 里带错误码的 fallback 原文（nx_err/nx_errp/marked_error/classified）、
+//           显式豁免块（源码注释 `// i18n-exempt-begin: <理由>` 到 `// i18n-exempt-end`，
+//           仅用于不面向界面语言的内部数据/提示词，须在注释里写明理由）。
 // ============================================================
 import fs from 'node:fs';
 import path from 'node:path';
 
 export const CJK_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
-export const KEY_RE = /^(errors|chat|settings|updater)\.[a-z0-9_]+(\.[a-z0-9_]+)*$/;
+export const KEY_RE = /^(errors|chat|settings|updater|model_health|cloud)\.[a-z0-9_]+(\.[a-z0-9_]+)*$/;
 
 export function hasCJK(s) { return CJK_RE.test(String(s || '')); }
 
@@ -70,11 +72,12 @@ export function scanJs(src, opts = {}) {
   let lastWord = '';
   const parenStack = [];
   let pendingConsole = false;
+  let exempt = false;
   const inConsole = () => parenStack.some((p) => p.console);
 
   const addLiteral = (value, startLine) => {
     if (KEY_RE.test(value)) out.keys.push({ key: value, line: startLine, file });
-    if (hasCJK(value) && !inConsole()) out.chinese.push({ text: value, line: startLine, file });
+    if (hasCJK(value) && !inConsole() && !exempt) out.chinese.push({ text: value, line: startLine, file });
   };
 
   const skipTemplateExpr = () => {
@@ -97,9 +100,14 @@ export function scanJs(src, opts = {}) {
     const c = src[i];
     if (c === '\n') { line++; i++; continue; }
     if (c === ' ' || c === '\t' || c === '\r' || c === '\f' || c === '\v') { i++; continue; }
-    // 注释
+    // 注释（同时识别显式豁免块标记）
     if (c === '/' && src[i + 1] === '/') {
-      while (i < n && src[i] !== '\n') i++;
+      let j = i;
+      while (j < n && src[j] !== '\n') j++;
+      const comment = src.slice(i, j);
+      if (comment.includes('i18n-exempt-begin')) exempt = true;
+      else if (comment.includes('i18n-exempt-end')) exempt = false;
+      i = j;
       continue;
     }
     if (c === '/' && src[i + 1] === '*') {
@@ -143,7 +151,7 @@ export function scanJs(src, opts = {}) {
           continue;
         }
         if (src[i] === '$' && src[i + 1] === '{') {
-          if (hasCJK(decodeJsEscapes(chunk)) && !inConsole()) out.chinese.push({ text: decodeJsEscapes(chunk), line: startLine, file });
+          if (hasCJK(decodeJsEscapes(chunk)) && !inConsole() && !exempt) out.chinese.push({ text: decodeJsEscapes(chunk), line: startLine, file });
           chunk = '';
           i += 2;
           skipTemplateExpr();
@@ -156,7 +164,7 @@ export function scanJs(src, opts = {}) {
       i++; // closing backtick
       const val = decodeJsEscapes(chunk);
       if (KEY_RE.test(val)) out.keys.push({ key: val, line: startLine, file });
-      if (hasCJK(val) && !inConsole()) out.chinese.push({ text: val, line: startLine, file });
+      if (hasCJK(val) && !inConsole() && !exempt) out.chinese.push({ text: val, line: startLine, file });
       lastSig = 'w'; lastWord = '';
       continue;
     }
@@ -473,10 +481,19 @@ export function scanRust(src, opts = {}) {
   const n = src.length;
   let i = 0;
   let line = 1;
+  let exempt = false;
   while (i < n) {
     const c = src[i];
     if (c === '\n') { line++; i++; continue; }
-    if (c === '/' && src[i + 1] === '/') { while (i < n && src[i] !== '\n') i++; continue; }
+    if (c === '/' && src[i + 1] === '/') {
+      let j = i;
+      while (j < n && src[j] !== '\n') j++;
+      const comment = src.slice(i, j);
+      if (comment.includes('i18n-exempt-begin')) exempt = true;
+      else if (comment.includes('i18n-exempt-end')) exempt = false;
+      i = j;
+      continue;
+    }
     if (c === '/' && src[i + 1] === '*') {
       let d = 1; i += 2;
       while (i < n && d > 0) {
@@ -498,7 +515,7 @@ export function scanRust(src, opts = {}) {
         const end = src.indexOf(close, bodyStart);
         const body = src.slice(bodyStart, end < 0 ? n : end);
         for (const ch of body) if (ch === '\n') line++;
-        if (hasCJK(body) && !inRanges(tests, startPos) && !inRanges(keyed, startPos)) {
+        if (hasCJK(body) && !exempt && !inRanges(tests, startPos) && !inRanges(keyed, startPos)) {
           out.chinese.push({ text: body, line: startLine, file });
         }
         i = end < 0 ? n : end + close.length;
@@ -529,7 +546,7 @@ export function scanRust(src, opts = {}) {
         const key = val.startsWith('CHAT_') ? 'chat.' + val.slice(5).toLowerCase() : 'errors.' + val.toLowerCase();
         out.keys.push({ key, line: startLine, file });
       }
-      if (hasCJK(val) && !inRanges(tests, startPos) && !inRanges(keyed, startPos)) {
+      if (hasCJK(val) && !exempt && !inRanges(tests, startPos) && !inRanges(keyed, startPos)) {
         out.chinese.push({ text: val, line: startLine, file });
       }
       continue;

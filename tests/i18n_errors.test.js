@@ -155,7 +155,7 @@ test('Rust 侧所有错误码都在 frontend/lang 字典中有英文/中文模�
       if (entry.isDirectory()) walk(full);
       else if (entry.name.endsWith('.rs')) {
         const text = fs.readFileSync(full, 'utf8');
-        const re = /"(CMD_[A-Z0-9_]+|CLOUD_[A-Z0-9_]+|CHAT_[A-Z0-9_]+|AGENT_[A-Z0-9_]+|FP_[A-Z0-9_]+)"/g;
+        const re = /"(CMD_[A-Z0-9_]+|CLOUD_[A-Z0-9_]+|CHAT_[A-Z0-9_]+|AGENT_[A-Z0-9_]+|FP_[A-Z0-9_]+|BPA_[A-Z0-9_]+)"/g;
         let m;
         while ((m = re.exec(text))) codes.add(m[1]);
       }
@@ -177,6 +177,57 @@ test('Rust 侧所有错误码都在 frontend/lang 字典中有英文/中文模�
   for (const c of ['tool_reject', 'auth', 'quota', 'model_missing', 'context_overflow', 'upstream_reset', 'timeout', 'network', 'unknown']) {
     assert.ok(chatCodes.has(c), `缺少对话错误字典条目: chat.error.${c}`);
   }
+});
+
+test('英文界面：模型体检（BPA_*）与云端 DAX 查询错误码渲染英文，中文界面按字典模板渲染', () => {
+  const w = makeWindow();
+  const cases = [
+    [marker('BPA_NO_SOURCE', null, '未连接 Power BI 模型，也未配置 PBIP 项目路径：请先连接模型，或在设置中启用并选择 PBIP 项目'),
+      'Not connected to a Power BI model and no PBIP project path is configured. Connect to a model first, or enable and select a PBIP project in Settings'],
+    [marker('BPA_FIX_MEASURE_NOT_FOUND_LIVE', { object: 'Profit', table: 'Sales' }, '未找到度量值「Profit」（表「Sales」），模型可能已变更，请重新扫描'),
+      'Measure "Profit" not found (table "Sales"). The model may have changed; scan again'],
+    [marker('BPA_FIX_FORMAT_SET', { object: 'Profit', value: '#,0.00' }, '已把度量值「Profit」的格式字符串设为 #,0.00'),
+      'Set the format string of measure "Profit" to #,0.00'],
+    [marker('BPA_REL_TYPE_MISMATCH', { disp: 'Sales-Product', from_table: 'Sales', from_column: 'ProductKey', from_type: 'Int64', to_table: 'Product', to_column: 'ProductKey', to_type: 'String' },
+      '关系「Sales-Product」两端列数据类型不一致：Sales[ProductKey] 为 Int64，Product[ProductKey] 为 String'),
+      'Relationship "Sales-Product" has mismatched column data types: Sales[ProductKey] is Int64, Product[ProductKey] is String'],
+    [marker('BPA_RULE_REL_BIDI_TITLE', null, '双向关系'), 'Bidirectional relationships'],
+    [marker('BPA_RULE_DAX_DIVIDE_DESC', null, 'DAX 表达式用 / 相除而未使用 DIVIDE()；度量值可一键改写'),
+      'DAX expression divides with / instead of DIVIDE(); measures can be rewritten in one click'],
+    [marker('CMD_CLOUD_DAX_QUERY_FAILED', { detail: 'The name \'Sales2\' does not exist' }, 'DAX 查询失败：The name \'Sales2\' does not exist'),
+      'DAX query failed: The name \'Sales2\' does not exist'],
+    [marker('CMD_CLOUD_DAX_INVALID', null, 'DAX 查询无效，请检查语法与表名列名'),
+      'Invalid DAX query. Check the syntax and table/column names'],
+    [marker('CLOUD_DATASET_QUERY_FORBIDDEN', null, '当前账号没有查询该数据集的权限（需数据集生成权限，且租户已允许执行查询 REST API）'),
+      'This account is not allowed to query the dataset (Build permission on the dataset is required, and the tenant must allow the Execute Queries REST API)'],
+    [marker('CMD_CLOUD_TABLE_NOT_FOUND', { table: 'Sales2', tables: 'Sales, Product' }, '未找到表「Sales2」，可用表：Sales, Product'),
+      'Table "Sales2" not found. Available tables: Sales, Product'],
+    [marker('CMD_CLOUD_DAX_TOO_LARGE', null, 'DAX 查询结果过大，请缩小查询范围（如加 TOPN 或筛选条件）'),
+      'DAX query result is too large. Narrow the query (e.g. add TOPN or filters)'],
+  ];
+  for (const [input, expected] of cases) {
+    const out = loc(w, 'en', input);
+    assert.strictEqual(out, expected);
+    assert.doesNotMatch(out, /[\u4e00-\u9fff]/, `英文界面不应含中文: ${out}`);
+  }
+  // 中文界面：按字典中文模板渲染（带参数）
+  assert.strictEqual(
+    loc(w, 'zh', marker('BPA_FIX_FORMAT_SET', { object: 'Profit', value: '#,0.00' }, '已把度量值「Profit」的格式字符串设为 #,0.00')),
+    '已把度量值「Profit」的格式字符串设为 #,0.00'
+  );
+  // 嵌套标记：命名原因作为参数递归本地化
+  const nested = marker('BPA_MEASURE_NAMING_ONE', {
+    name: 'Sales_Amt',
+    reason: marker('BPA_NAMING_MIXED_SEP', null, '同一名称中混用空格与下划线'),
+  }, '度量值「Sales_Amt」命名风格不一致：同一名称中混用空格与下划线');
+  assert.strictEqual(
+    loc(w, 'en', nested),
+    'Measure "Sales_Amt" has an inconsistent naming style: mixes spaces and underscores in the same name'
+  );
+  assert.strictEqual(
+    loc(w, 'zh', nested),
+    '度量值「Sales_Amt」命名风格不一致：同一名称中混用空格与下划线'
+  );
 });
 
 test('keyed 字典：nexusT / data-i18n 按 key 取当前语言文案（settings.* / updater.*）', () => {

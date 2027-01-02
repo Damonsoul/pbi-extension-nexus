@@ -915,9 +915,11 @@ pub fn build_execute_queries_body(dax: &str) -> Value {
 /// 行数超过 max_rows 时只保留前 max_rows 行；`results[0].error` 视为查询失败。
 pub fn parse_execute_queries_response(body: &Value, max_rows: usize) -> Result<Value, String> {
     if let Some(err) = body.get("error").filter(|v| !v.is_null()) {
-        return Err(format!(
-            "DAX 查询失败：{}",
-            pbi_error_message_from_value(err)
+        let detail = pbi_error_message_from_value(err);
+        return Err(nx_errp(
+            "CMD_CLOUD_DAX_QUERY_FAILED",
+            &[("detail", detail.clone())],
+            format!("DAX 查询失败：{detail}"),
         ));
     }
     let first = body
@@ -926,9 +928,11 @@ pub fn parse_execute_queries_response(body: &Value, max_rows: usize) -> Result<V
         .and_then(|a| a.first());
     if let Some(first) = first {
         if let Some(err) = first.get("error").filter(|v| !v.is_null()) {
-            return Err(format!(
-                "DAX 查询失败：{}",
-                pbi_error_message_from_value(err)
+            let detail = pbi_error_message_from_value(err);
+            return Err(nx_errp(
+                "CMD_CLOUD_DAX_QUERY_FAILED",
+                &[("detail", detail.clone())],
+                format!("DAX 查询失败：{detail}"),
             ));
         }
     }
@@ -1024,16 +1028,28 @@ pub fn map_execute_queries_error(status: u16, body: &str) -> String {
     match status {
         400 => {
             if msg.is_empty() {
-                "DAX 查询无效，请检查语法与表名列名".to_string()
+                nx_err(
+                    "CMD_CLOUD_DAX_INVALID",
+                    "DAX 查询无效，请检查语法与表名列名",
+                )
             } else {
-                format!("DAX 查询无效：{msg}")
+                nx_errp(
+                    "CMD_CLOUD_DAX_INVALID_DETAIL",
+                    &[("detail", msg.clone())],
+                    format!("DAX 查询无效：{msg}"),
+                )
             }
         }
-        401 => "登录已过期或凭据无效，请重新登录".to_string(),
-        403 => "当前账号没有查询该数据集的权限（需数据集生成权限，且租户已允许执行查询 REST API）"
-            .to_string(),
-        404 => "未找到该数据集（可能已被删除或无权访问）".to_string(),
-        429 => "Power BI 接口请求过于频繁，请稍后重试".to_string(),
+        401 => nx_err("CLOUD_HTTP_401", "登录已过期或凭据无效，请重新登录"),
+        403 => nx_err(
+            "CLOUD_DATASET_QUERY_FORBIDDEN",
+            "当前账号没有查询该数据集的权限（需数据集生成权限，且租户已允许执行查询 REST API）",
+        ),
+        404 => nx_err(
+            "CLOUD_DATASET_NOT_FOUND",
+            "未找到该数据集（可能已被删除或无权访问）",
+        ),
+        429 => nx_err("CLOUD_HTTP_429", "Power BI 接口请求过于频繁，请稍后重试"),
         _ => map_http_error(status, body),
     }
 }
@@ -1239,6 +1255,7 @@ pub fn parse_model_measures(resp: &Value, tables: &[ModelTable]) -> Vec<ModelMea
 }
 
 /// 把表 / 列 / 度量值裁剪成紧凑文本（可按表过滤），超出 max_chars 按行截断并标注。
+// i18n-exempt-begin: 模型结构工具输出（面向 LLM 的结构化文本，界面按数据原样展示，不属于界面文案）
 pub fn format_model_schema(
     tables: &[ModelTable],
     columns: &[ModelColumn],
@@ -1333,6 +1350,7 @@ pub fn format_model_schema(
         truncated,
     }
 }
+// i18n-exempt-end
 
 /// 把已配置的消息平台列表格式化为系统提示词片段。
 /// 只暴露「名称 / 平台类型 / id / 是否可用」，绝不包含 bot_token、secret 等密钥字段。
@@ -1378,6 +1396,7 @@ pub fn report_copilot_system_prompt(context: &str) -> String {
 }
 
 /// 带消息平台列表的系统提示词：额外注入已配置平台（名称/类型/id）并说明 send_message 用法。
+// i18n-exempt-begin: 灵枢系统提示词（面向 LLM 的提示文本，不属于界面文案）
 pub fn report_copilot_system_prompt_with_platforms(
     context: &str,
     platforms: &[crate::core::messaging::MsgPlatform],
@@ -1427,6 +1446,7 @@ pub fn report_copilot_system_prompt_with_platforms(
 【当前报表上下文】\n{ctx_block}"
     )
 }
+// i18n-exempt-end
 
 /// 与 chat_stream 无工具路径一致的请求体：model / messages / stream / temperature，
 /// 并把 profile.extra_body 浅合并到顶层。
@@ -1454,6 +1474,7 @@ pub fn build_chat_request(
 
 /// 报表副驾驶可调用的前端工具（OpenAI function calling 格式）。
 /// 工具在嵌入的 Power BI 报表上由前端 cloud.js 执行，后端只负责透传工具定义与结果。
+// i18n-exempt-begin: 灵枢工具定义（面向 LLM 的 function calling 描述，不属于界面文案）
 pub fn cloud_copilot_tools() -> Value {
     json!([
         {
@@ -1636,6 +1657,7 @@ pub fn cloud_copilot_tools() -> Value {
         }
     ])
 }
+// i18n-exempt-end
 
 /// 组装云端副驾驶请求消息：system 提示词 + 历史消息 + 本轮工具结果。
 /// tool_results 的 tool_call_id 已出现在 messages 的 role:"tool" 消息中时跳过，避免重复。
@@ -2968,6 +2990,10 @@ mod tests {
         // results[0].error 视为查询失败并透出消息
         let failed = json!({"results": [{"error": {"code": "QueryExecutionError", "message": "Column 'X' cannot be found"}}]});
         let err = parse_execute_queries_response(&failed, 200).unwrap_err();
+        assert_eq!(
+            crate::core::i18n_err::parse(&err).0,
+            "CMD_CLOUD_DAX_QUERY_FAILED"
+        );
         assert!(err.contains("Column 'X' cannot be found"), "got: {err}");
         // 顶层 error 同样视为失败
         let top = json!({"error": {"code": "InvalidRequest", "message": "bad request"}});
@@ -2993,7 +3019,10 @@ mod tests {
         })
         .to_string();
         let e400 = map_execute_queries_error(400, &body400);
-        assert!(e400.starts_with("DAX 查询无效："), "got: {e400}");
+        let e400_code = crate::core::i18n_err::parse(&e400).0;
+        assert_eq!(e400_code, "CMD_CLOUD_DAX_INVALID_DETAIL");
+        let e400_text = crate::core::i18n_err::strip(&e400);
+        assert!(e400_text.starts_with("DAX 查询无效："), "got: {e400_text}");
         assert!(
             e400.contains("The name 'Sales2' does not exist"),
             "got: {e400}"
@@ -3003,15 +3032,28 @@ mod tests {
         // 非 JSON 的 400 回退原始文本
         let e400_plain = map_execute_queries_error(400, "bad dax syntax");
         assert!(e400_plain.contains("bad dax syntax"), "got: {e400_plain}");
-        assert!(map_execute_queries_error(400, "").contains("DAX 查询无效"));
+        let e400_empty = map_execute_queries_error(400, "");
+        assert_eq!(
+            crate::core::i18n_err::parse(&e400_empty).0,
+            "CMD_CLOUD_DAX_INVALID"
+        );
+        assert!(crate::core::i18n_err::strip(&e400_empty).contains("DAX 查询无效"));
 
         assert_eq!(
-            map_execute_queries_error(401, "{}"),
+            crate::core::i18n_err::strip(&map_execute_queries_error(401, "{}")),
             "登录已过期或凭据无效，请重新登录"
         );
         let e403 = map_execute_queries_error(403, r#"{"error":{"message":"forbidden"}}"#);
+        assert_eq!(
+            crate::core::i18n_err::parse(&e403).0,
+            "CLOUD_DATASET_QUERY_FORBIDDEN"
+        );
         assert!(e403.contains("没有查询该数据集的权限"), "got: {e403}");
         let e404 = map_execute_queries_error(404, "");
+        assert_eq!(
+            crate::core::i18n_err::parse(&e404).0,
+            "CLOUD_DATASET_NOT_FOUND"
+        );
         assert!(e404.contains("未找到该数据集"), "got: {e404}");
         assert!(map_execute_queries_error(429, "").contains("过于频繁"));
         // 其它状态码沿用通用映射

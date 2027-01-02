@@ -4,7 +4,8 @@
  *   - frontend/lang/zh.json 与 en.json 是扁平 key 字典，两侧 key 完全对称、无空值、
  *     {param} 占位符一致；
  *   - frontend/test/i18n-check.mjs 当前可通过，raw-string 实测 M <= baseline N；
- *   - 字典 key 使用模块前缀（errors.* / chat.* / settings.* / updater.*）。
+ *   - 字典 key 使用模块前缀（errors.* / chat.* / settings.* / updater.* /
+ *     model_health.* / cloud.*）。
  *
  * 运行：node --test tests/i18n_gate.test.js
  */
@@ -36,7 +37,7 @@ test('i18n 字典为扁平 key，zh/en key 完全对称、无空值、占位符�
 });
 
 test('i18n 字典 key 按模块前缀分段', () => {
-  const prefixes = new Set(['errors', 'chat', 'settings', 'updater']);
+  const prefixes = new Set(['errors', 'chat', 'settings', 'updater', 'model_health', 'cloud']);
   for (const k of Object.keys(zh)) {
     const head = k.split('.')[0];
     assert.ok(prefixes.has(head), `key 缺少模块前缀: ${k}`);

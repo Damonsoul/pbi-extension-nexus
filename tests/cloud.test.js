@@ -11,6 +11,9 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 const html = read('frontend/index.html');
 const bridgeCode = read('frontend/bridge.js');
 const cloudJs = read('frontend/js/cloud.js');
+const i18nErrorsJs = read('frontend/js/i18n_errors.js');
+const langZh = JSON.parse(read('frontend/lang/zh.json'));
+const langEn = JSON.parse(read('frontend/lang/en.json'));
 const i18n = read('frontend/nexus-i18n.js');
 const coreJs = read('frontend/js/core.js');
 
@@ -245,6 +248,7 @@ function makeCloudEnv(apiImpl, opts) {
     const winListeners = {};
     const window = {
         appBridge: { api: apiImpl },
+        __nexusLangData: { zh: langZh, en: langEn },
         innerWidth: 1280,
         addEventListener(type, fn) { (winListeners[type] = winListeners[type] || []).push(fn); },
         removeEventListener(type, fn) {
@@ -265,6 +269,7 @@ function makeCloudEnv(apiImpl, opts) {
         };
         window.__testEvents = handlers;
     }
+    if (opts && opts.lang) window.I18n = { getLang: () => opts.lang };
     if (opts && opts.marked) window.marked = opts.marked;
     if (opts && opts.sdk) {
         // 还原 powerbi-client UMD 的真实全局布局：embed 在 window.powerbi，models 在 window["powerbi-client"]
@@ -285,7 +290,7 @@ function makeCloudEnv(apiImpl, opts) {
     // 短延时定时器（<=1500ms：切页等渲染 / 空结果重试 / 加载步骤）按真实事件循环触发，长定时器只记录
     const realSetTimeout = setTimeout;
     const sandbox = {
-        window, document, console, URL,
+        window, document, console, URL, atob, TextDecoder,
         setTimeout: (fn, ms) => {
             timers.timeouts.push(ms);
             const id = timers.timeouts.length;
@@ -297,6 +302,7 @@ function makeCloudEnv(apiImpl, opts) {
         clearInterval() {},
     };
     vm.createContext(sandbox);
+    vm.runInContext(i18nErrorsJs, sandbox);
     vm.runInContext(cloudJs, sandbox);
     return { window, els, timers, document };
 }
@@ -2418,6 +2424,57 @@ test('工具卡片渲染 query_model_dax：表格最多显示 20 行并标注「
     env.window.NexusCloud.cloudRenderChat();
     const outErr = env.els['cloud-ai-messages'].innerHTML;
     assert.match(outErr, /cloud-ai-tool-pre error">DAX 查询无效：bad/);
+});
+
+test('灵枢 DAX 卡片与模型结构卡片：英文界面文案取自字典', async () => {
+    const { env, st, exec } = envWithTools({}, { lang: 'en' });
+    const rows = [];
+    for (let i = 1; i <= 25; i++) rows.push(['区域' + i, i]);
+    st.chat.push({
+        role: 'assistant', content: '', streaming: false,
+        toolCalls: [
+            {
+                name: 'query_model_dax', argsText: '{"dax":"EVALUATE Sales"}', status: 'done',
+                result: { columns: ['Region', 'Amount'], rows: rows, rowCount: 250, truncated: true },
+            },
+            {
+                name: 'get_model_schema', argsText: '{}', status: 'done',
+                result: { schema: '表 (1): 销售\n- 销售[地区] (string)', counts: { tables: 1, columns: 1, measures: 0 }, truncated: true },
+            },
+            {
+                name: 'query_model_dax', argsText: '{}', status: 'done',
+                result: { columns: [], rows: [], rowCount: 0, truncated: false },
+            },
+            {
+                name: 'get_model_schema', argsText: '{}', status: 'done',
+                result: { schema: '', counts: { tables: 0, columns: 0, measures: 0 }, truncated: false },
+            },
+        ],
+    });
+    env.window.NexusCloud.cloudRenderChat();
+    const out = env.els['cloud-ai-messages'].innerHTML;
+    assert.match(out, /<th>Region<\/th><th>Amount<\/th>/);
+    assert.match(out, /250 rows in total, truncated \(showing first 20\)/);
+    assert.match(out, /Schema truncated; use the table argument to view one table\./);
+    assert.match(out, /No data \(empty result\)\./);
+    assert.match(out, /The model schema is empty\./);
+    assert.ok(!/共 250 行|结构较长已截断|无数据（空结果）|模型结构为空/.test(out), '英文界面不应出现中文卡片文案');
+    // 工具错误信息：英文取字典模板
+    await assert.rejects(() => exec('query_model_dax', {}), /Missing dax argument\./);
+    await assert.rejects(() => exec('query_model_dax', { dax: 'EVALUATE 1' }), /DAX query is not available in this environment\./);
+    await assert.rejects(() => exec('get_model_schema', {}), /Model schema is not available in this environment\./);
+    const env2 = envWithTools({
+        cloudQueryDax: async () => ({ columns: [], rows: [], rowCount: 0, truncated: false }),
+        cloudModelSchema: async () => ({ schema: '', counts: {}, truncated: false }),
+    }, { lang: 'en' });
+    env2.st.currentReport.datasetId = '';
+    await assert.rejects(() => env2.exec('query_model_dax', { dax: 'EVALUATE 1' }), /The current report is not linked to a dataset/);
+    await assert.rejects(() => env2.exec('get_model_schema', {}), /The current report is not linked to a dataset/);
+    // 中文界面同一批 key 渲染中文
+    const zhEnv = envWithTools({ cloudQueryDax: async () => ({ columns: [], rows: [], rowCount: 0, truncated: false }) }, { lang: 'zh' });
+    zhEnv.st.currentReport.datasetId = '';
+    await assert.rejects(() => zhEnv.exec('query_model_dax', {}), /缺少 dax 参数。/);
+    await assert.rejects(() => zhEnv.exec('query_model_dax', { dax: 'EVALUATE 1' }), /当前报表未关联数据集/);
 });
 
 test('cloudToolResultText 超长时对 DAX 结果减半行数并保持 JSON 合法', () => {

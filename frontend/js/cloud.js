@@ -923,6 +923,16 @@
     function cloudTr(zh, en) {
         return cloudLang() === "en" ? en : zh;
     }
+    // 字典取词：cloud.* key → 当前界面语言文案（单一来源字典 frontend/lang/*.json）。
+    function cloudT(key) {
+        try {
+            if (window.nexusDict && typeof window.nexusDict.t === "function") {
+                var v = window.nexusDict.t(key, cloudLang());
+                if (typeof v === "string" && v) return v;
+            }
+        } catch (_) {}
+        return key;
+    }
 
     // 从 slicerState 中取当前选中值（分类筛选取 values，高级筛选取 conditions.value）
     function cloudSlicerValues(st) {
@@ -1309,7 +1319,7 @@
             if (v.error) {
                 h += '<pre class="cloud-ai-tool-pre error">' + esc(v.error) + '</pre>';
             } else if (v.empty || !rows.length) {
-                h += '<div class="cloud-ai-tool-empty">' + esc(v.note || cloudTr("无数据（空结果）。", "No data (empty result).")) + '</div>';
+                h += '<div class="cloud-ai-tool-empty">' + esc(v.note || cloudT("cloud.dax_no_data")) + '</div>';
                 if (v.rawPreview) {
                     h += '<div class="cloud-ai-tool-raw">' + esc(cloudTr("原始响应：", "Raw response: ")) + esc(v.rawPreview) + '</div>';
                 }
@@ -1329,7 +1339,7 @@
                 h += '</tbody></table></div>';
                 if (total > shown.length) {
                     h += '<div class="cloud-ai-tool-note">' + esc(cloudToolFmt(
-                        cloudTr("共 {n} 行，已截断（显示前 {shown} 行）", "{n} rows in total, truncated (showing first {shown})"),
+                        cloudT("cloud.dax_truncated_rows"),
                         { n: total, shown: shown.length })) + '</div>';
                 }
             }
@@ -1424,7 +1434,7 @@
         const cols = Array.isArray(r.columns) ? r.columns : [];
         const rows = Array.isArray(r.rows) ? r.rows : [];
         if (!rows.length) {
-            return '<div class="cloud-ai-tool-empty">' + esc(cloudTr("无数据（空结果）。", "No data (empty result).")) + '</div>';
+            return '<div class="cloud-ai-tool-empty">' + esc(cloudT("cloud.dax_no_data")) + '</div>';
         }
         const shown = rows.slice(0, CLOUD_TOOL_PREVIEW_ROWS);
         const total = Math.max(typeof r.rowCount === "number" ? r.rowCount : 0, rows.length);
@@ -1441,7 +1451,7 @@
         h += '</tbody></table></div>';
         if (total > shown.length) {
             h += '<div class="cloud-ai-tool-note">' + esc(cloudToolFmt(
-                cloudTr("共 {n} 行，已截断（显示前 {shown} 行）", "{n} rows in total, truncated (showing first {shown})"),
+                cloudT("cloud.dax_truncated_rows"),
                 { n: total, shown: shown.length })) + '</div>';
         }
         return h;
@@ -1451,11 +1461,11 @@
         r = r && typeof r === "object" ? r : {};
         const schema = String(r.schema || "");
         if (!schema.trim()) {
-            return '<div class="cloud-ai-tool-empty">' + esc(cloudTr("模型结构为空。", "The model schema is empty.")) + '</div>';
+            return '<div class="cloud-ai-tool-empty">' + esc(cloudT("cloud.schema_empty")) + '</div>';
         }
         let h = '<pre class="cloud-ai-tool-pre">' + esc(schema) + '</pre>';
         if (r.truncated) {
-            h += '<div class="cloud-ai-tool-note">' + esc(cloudTr("结构较长已截断，可用 table 参数按表查看。", "Schema truncated; use the table argument to view one table.")) + '</div>';
+            h += '<div class="cloud-ai-tool-note">' + esc(cloudT("cloud.schema_truncated")) + '</div>';
         }
         return h;
     }
@@ -2671,7 +2681,7 @@
         const info = state.currentReport || {};
         const datasetId = String(info.datasetId || "").trim();
         if (!datasetId) {
-            throw new Error(cloudTr("当前报表未关联数据集", "The current report is not linked to a dataset"));
+            throw new Error(cloudT("cloud.err_no_dataset"));
         }
         return { workspaceId: String(info.workspaceId || ""), datasetId: datasetId };
     }
@@ -2680,10 +2690,10 @@
     async function cloudToolQueryModelDax(args) {
         const a = args || {};
         const dax = String(a.dax == null ? "" : a.dax).trim();
-        if (!dax) throw new Error(cloudTr("缺少 dax 参数。", "Missing dax argument."));
+        if (!dax) throw new Error(cloudT("cloud.err_missing_dax"));
         const br = api();
         if (!br || typeof br.cloudQueryDax !== "function") {
-            throw new Error(cloudTr("当前环境不支持 DAX 查询。", "DAX query is not available in this environment."));
+            throw new Error(cloudT("cloud.err_dax_unavailable"));
         }
         const ds = cloudRequireDataset();
         const res = await br.cloudQueryDax({ workspaceId: ds.workspaceId, datasetId: ds.datasetId, dax: dax });
@@ -2703,7 +2713,7 @@
         const table = String(a.table == null ? "" : a.table).trim();
         const br = api();
         if (!br || typeof br.cloudModelSchema !== "function") {
-            throw new Error(cloudTr("当前环境不支持读取模型结构。", "Model schema is not available in this environment."));
+            throw new Error(cloudT("cloud.err_schema_unavailable"));
         }
         const ds = cloudRequireDataset();
         const res = await br.cloudModelSchema({ workspaceId: ds.workspaceId, datasetId: ds.datasetId, table: table });

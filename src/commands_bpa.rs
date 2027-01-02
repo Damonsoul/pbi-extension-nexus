@@ -6,9 +6,13 @@
 //!
 //! 每条修复都先重新读取模型当前状态再校验：若已是目标状态则直接返回
 //! `changed: false`（幂等），所有校验通过后才发起唯一一次写入（不半途改一半）。
+//!
+//! 返回给界面的错误/提示文案都带稳定错误码（`nx_err` / `nx_errp`），
+//! 由前端按错误码查 `frontend/lang/*.json` 字典渲染对应语言。
 
 use serde_json::{json, Value};
 
+use crate::core::i18n_err::{nx_err, nx_errp};
 use crate::core::{bpa, pbip, tom_write, xmla};
 
 enum ScanSource {
@@ -32,7 +36,10 @@ fn resolve_source(port: u16, catalog: &str, pbip_path: Option<&str>) -> Result<S
             path: path.to_owned(),
         });
     }
-    Err("未连接 Power BI 模型，也未配置 PBIP 项目路径：请先连接模型，或在设置中启用并选择 PBIP 项目".to_owned())
+    Err(nx_err(
+        "BPA_NO_SOURCE",
+        "未连接 Power BI 模型，也未配置 PBIP 项目路径：请先连接模型，或在设置中启用并选择 PBIP 项目",
+    ))
 }
 
 #[tauri::command]
@@ -85,15 +92,24 @@ pub async fn bpa_apply_fix(
         .trim()
         .to_owned();
     if !object_type.eq_ignore_ascii_case("measure") {
-        return Err(format!(
-            "体检修复目前只支持度量值（收到对象类型：{object_type}）"
+        return Err(nx_errp(
+            "BPA_FIX_MEASURE_ONLY",
+            &[("object_type", object_type.clone())],
+            format!("体检修复目前只支持度量值（收到对象类型：{object_type}）"),
         ));
     }
     if table.is_empty() || object.is_empty() {
-        return Err("修复目标不完整：缺少表名或对象名".to_owned());
+        return Err(nx_err(
+            "BPA_FIX_TARGET_INCOMPLETE",
+            "修复目标不完整：缺少表名或对象名",
+        ));
     }
     if kind != "set_format_string" && kind != "rewrite_divide" {
-        return Err(format!("不支持的修复类型：{kind}"));
+        return Err(nx_errp(
+            "BPA_FIX_UNSUPPORTED_KIND",
+            &[("kind", kind.clone())],
+            format!("不支持的修复类型：{kind}"),
+        ));
     }
     match resolve_source(port, &catalog, pbip_path.as_deref())? {
         ScanSource::Live { port, catalog } => {
@@ -108,8 +124,12 @@ fn already_done(message: &str) -> Value {
 }
 
 fn unrewritable(object: &str) -> String {
-    format!(
-        "无法安全地把度量值「{object}」中的除法改写为 DIVIDE（存在无法识别边界的操作数），请手工修改"
+    nx_errp(
+        "BPA_FIX_REWRITE_UNSAFE",
+        &[("object", object.to_owned())],
+        format!(
+            "无法安全地把度量值「{object}」中的除法改写为 DIVIDE（存在无法识别边界的操作数），请手工修改"
+        ),
     )
 }
 
@@ -123,7 +143,11 @@ async fn apply_live_fix(
 ) -> Result<Value, String> {
     let model = bpa::fetch_live_model(port, catalog).await?;
     let measure = bpa::find_measure(&model, table, object).ok_or_else(|| {
-        format!("未找到度量值「{object}」（表「{table}」），模型可能已变更，请重新扫描")
+        nx_errp(
+            "BPA_FIX_MEASURE_NOT_FOUND_LIVE",
+            &[("object", object.to_owned()), ("table", table.to_owned())],
+            format!("未找到度量值「{object}」（表「{table}」），模型可能已变更，请重新扫描"),
+        )
     })?;
     let cur_expr = measure.expression.clone();
     let cur_desc = measure.description.clone();
@@ -138,10 +162,16 @@ async fn apply_live_fix(
                 .unwrap_or("")
                 .trim();
             if value.is_empty() {
-                return Err("目标格式字符串为空，已拒绝写入".to_owned());
+                return Err(nx_err(
+                    "BPA_FIX_FORMAT_EMPTY",
+                    "目标格式字符串为空，已拒绝写入",
+                ));
             }
             if cur_format.trim() == value {
-                return Ok(already_done("度量值已是目标格式字符串，无需修改"));
+                return Ok(already_done(&nx_err(
+                    "BPA_FIX_FORMAT_ALREADY_SET",
+                    "度量值已是目标格式字符串，无需修改",
+                )));
             }
             let res = tom_write::update_measure(
                 port,
@@ -161,16 +191,28 @@ async fn apply_live_fix(
                 "success": true,
                 "changed": true,
                 "result": res,
-                "message": format!("已把度量值「{object}」的格式字符串设为 {value}"),
+                "message": nx_errp(
+                    "BPA_FIX_FORMAT_SET",
+                    &[("object", object.to_owned()), ("value", value.to_owned())],
+                    format!("已把度量值「{object}」的格式字符串设为 {value}"),
+                ),
             }))
         }
         "rewrite_divide" => {
             let rw = bpa::rewrite_division(&cur_expr);
             let new_expr = match rw.rewritten {
                 Some(e) if e.trim() != cur_expr.trim() => e,
-                Some(_) => return Ok(already_done("度量值表达式已是改写后的状态，无需修改")),
+                Some(_) => {
+                    return Ok(already_done(&nx_err(
+                        "BPA_FIX_DIVIDE_ALREADY_REWRITTEN",
+                        "度量值表达式已是改写后的状态，无需修改",
+                    )))
+                }
                 None if !rw.found => {
-                    return Ok(already_done("度量值表达式中已没有需要改写的除法，无需修改"))
+                    return Ok(already_done(&nx_err(
+                        "BPA_FIX_NO_DIVISION",
+                        "度量值表达式中已没有需要改写的除法，无需修改",
+                    )))
                 }
                 None => return Err(unrewritable(object)),
             };
@@ -192,10 +234,18 @@ async fn apply_live_fix(
                 "success": true,
                 "changed": true,
                 "result": res,
-                "message": format!("已把度量值「{object}」中的 / 改写为 DIVIDE()"),
+                "message": nx_errp(
+                    "BPA_FIX_DIVIDE_REWRITTEN",
+                    &[("object", object.to_owned())],
+                    format!("已把度量值「{object}」中的 / 改写为 DIVIDE()"),
+                ),
             }))
         }
-        other => Err(format!("不支持的修复类型：{other}")),
+        other => Err(nx_errp(
+            "BPA_FIX_UNSUPPORTED_KIND",
+            &[("kind", other.to_owned())],
+            format!("不支持的修复类型：{other}"),
+        )),
     }
 }
 
@@ -208,12 +258,21 @@ fn pbip_written(res: Value, done: String) -> Result<Value, String> {
             "message": done,
         }))
     } else {
-        let msg = res
+        let raw = res
             .get("msg")
             .or_else(|| res.get("error"))
             .and_then(Value::as_str)
-            .unwrap_or("未知错误");
-        Err(format!("写入 PBIP 失败：{msg}"))
+            .unwrap_or("");
+        let msg = if raw.trim().is_empty() {
+            nx_err("BPA_UNKNOWN_ERROR", "未知错误")
+        } else {
+            raw.to_owned()
+        };
+        Err(nx_errp(
+            "BPA_FIX_PBIP_WRITE_FAILED",
+            &[("msg", msg.clone())],
+            format!("写入 PBIP 失败：{msg}"),
+        ))
     }
 }
 
@@ -226,7 +285,11 @@ fn apply_pbip_fix(
 ) -> Result<Value, String> {
     let model = bpa::load_pbip_model(path)?;
     let measure = bpa::find_measure(&model, table, object).ok_or_else(|| {
-        format!("未找到度量值「{object}」（表「{table}」），项目可能已变更，请重新扫描")
+        nx_errp(
+            "BPA_FIX_MEASURE_NOT_FOUND_PBIP",
+            &[("object", object.to_owned()), ("table", table.to_owned())],
+            format!("未找到度量值「{object}」（表「{table}」），项目可能已变更，请重新扫描"),
+        )
     })?;
     let cur_expr = measure.expression.clone();
     let cur_format = measure.format_string.clone();
@@ -239,10 +302,16 @@ fn apply_pbip_fix(
                 .unwrap_or("")
                 .trim();
             if value.is_empty() {
-                return Err("目标格式字符串为空，已拒绝写入".to_owned());
+                return Err(nx_err(
+                    "BPA_FIX_FORMAT_EMPTY",
+                    "目标格式字符串为空，已拒绝写入",
+                ));
             }
             if cur_format.trim() == value {
-                return Ok(already_done("度量值已是目标格式字符串，无需修改"));
+                return Ok(already_done(&nx_err(
+                    "BPA_FIX_FORMAT_ALREADY_SET",
+                    "度量值已是目标格式字符串，无需修改",
+                )));
             }
             let res = pbip::update_measure(
                 path,
@@ -257,25 +326,48 @@ fn apply_pbip_fix(
             );
             pbip_written(
                 res,
-                format!("已把度量值「{object}」的格式字符串设为 {value}"),
+                nx_errp(
+                    "BPA_FIX_FORMAT_SET",
+                    &[("object", object.to_owned()), ("value", value.to_owned())],
+                    format!("已把度量值「{object}」的格式字符串设为 {value}"),
+                ),
             )
         }
         "rewrite_divide" => {
             let rw = bpa::rewrite_division(&cur_expr);
             let new_expr = match rw.rewritten {
                 Some(e) if e.trim() != cur_expr.trim() => e,
-                Some(_) => return Ok(already_done("度量值表达式已是改写后的状态，无需修改")),
+                Some(_) => {
+                    return Ok(already_done(&nx_err(
+                        "BPA_FIX_DIVIDE_ALREADY_REWRITTEN",
+                        "度量值表达式已是改写后的状态，无需修改",
+                    )))
+                }
                 None if !rw.found => {
-                    return Ok(already_done("度量值表达式中已没有需要改写的除法，无需修改"))
+                    return Ok(already_done(&nx_err(
+                        "BPA_FIX_NO_DIVISION",
+                        "度量值表达式中已没有需要改写的除法，无需修改",
+                    )))
                 }
                 None => return Err(unrewritable(object)),
             };
             let res = pbip::update_measure(
                 path, table, "measure", object, object, &new_expr, None, None, None,
             );
-            pbip_written(res, format!("已把度量值「{object}」中的 / 改写为 DIVIDE()"))
+            pbip_written(
+                res,
+                nx_errp(
+                    "BPA_FIX_DIVIDE_REWRITTEN",
+                    &[("object", object.to_owned())],
+                    format!("已把度量值「{object}」中的 / 改写为 DIVIDE()"),
+                ),
+            )
         }
-        other => Err(format!("不支持的修复类型：{other}")),
+        other => Err(nx_errp(
+            "BPA_FIX_UNSUPPORTED_KIND",
+            &[("kind", other.to_owned())],
+            format!("不支持的修复类型：{other}"),
+        )),
     }
 }
 
