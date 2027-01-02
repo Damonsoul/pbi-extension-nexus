@@ -335,6 +335,8 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
         "lineagetag",
         "displayfolder",
         "description",
+        "datacategory",
+        "iskey",
         "expression",
     ];
     let mut current_table: Option<String> = None;
@@ -359,6 +361,7 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                     .and_then(|v| v.as_str())
                     .map(truthy)
                     .unwrap_or(false);
+                let mut data_category = String::new();
                 // 表级属性与子对象（column/measure/...）同缩进一级，只读首个属性/子对象前的属性行。
                 let mut j = i + 1;
                 while j < lines.len() {
@@ -373,6 +376,8 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                     if let Some((k, v)) = prop(t2) {
                         if k == "ishidden" {
                             hidden = truthy(&v);
+                        } else if k == "datacategory" {
+                            data_category = v;
                         }
                     } else if let Some(k) = bare_ident(t2) {
                         if k == "ishidden" {
@@ -381,7 +386,12 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                     }
                     j += 1;
                 }
-                let mut tbl = json!({"name": n, "isHidden": hidden, "source": ""});
+                let mut tbl = json!({
+                    "name": n,
+                    "isHidden": hidden,
+                    "dataCategory": data_category,
+                    "source": "",
+                });
                 if let Some(expr) = inline {
                     tbl["source"] = Value::String(expr);
                 }
@@ -401,12 +411,33 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                 );
                 let (rel_name, _, _) = parse_header("relationship", &stripped);
                 if let Some(((ft, fc), (tt, tc))) = parse_relationship_endpoints(&txt) {
+                    // 交叉筛选方向 / 基数 / 是否激活：TMDL 省略时取 TOM 默认值
+                    // （单向、多对一、激活）。
+                    let mut cross = String::new();
+                    let mut from_card = String::new();
+                    let mut to_card = String::new();
+                    let mut active: Option<bool> = None;
+                    for line in txt.lines() {
+                        if let Some((k, v)) = prop(line) {
+                            match k.as_str() {
+                                "crossfilteringbehavior" => cross = v,
+                                "fromcardinality" => from_card = v,
+                                "tocardinality" => to_card = v,
+                                "isactive" => active = Some(truthy(&v)),
+                                _ => {}
+                            }
+                        }
+                    }
                     out["relationships"].as_array_mut().unwrap().push(json!({
                         "name": rel_name,
                         "fromTable": ft,
                         "fromColumn": fc,
                         "toTable": tt,
                         "toColumn": tc,
+                        "crossFilteringBehavior": if cross.is_empty() { "oneDirection".to_string() } else { cross },
+                        "fromCardinality": if from_card.is_empty() { "many".to_string() } else { from_card },
+                        "toCardinality": if to_card.is_empty() { "one".to_string() } else { to_card },
+                        "isActive": active.unwrap_or(true),
                     }));
                 }
                 i = end;
@@ -492,6 +523,9 @@ pub fn parse_tmdl_file(path: &Path) -> Value {
                         "formatString": get("formatstring"),
                         "summarizeBy": get("summarizeby"),
                         "sourceColumn": get("sourcecolumn"),
+                        "description": get("description"),
+                        "dataCategory": get("datacategory"),
+                        "isKey": truthy(&get("iskey")),
                         "expression": expr,
                         "displayFolder": get("displayfolder"), "file": "",
                     }));

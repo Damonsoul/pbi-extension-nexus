@@ -267,7 +267,7 @@ test('bridge 依赖的 Rust 命令都已注册（lib.rs）', () => {
     const needed = new Set();
     for (const m of code.matchAll(/ti\("([a-z_0-9]+)"/g)) needed.add(m[1]);
     const registered = new Set();
-    for (const m of lib.matchAll(/(?:commands|commands_chat|compat)::([a-z_0-9]+)/g)) registered.add(m[1]);
+    for (const m of lib.matchAll(/(?:commands|commands_chat|commands_bpa|compat)::([a-z_0-9]+)/g)) registered.add(m[1]);
     const missing = [...needed].filter(n => !registered.has(n));
     assert.deepEqual(missing, [], `bridge 调用但未注册的命令: ${missing.join(', ')}`);
 });

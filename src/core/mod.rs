@@ -3,6 +3,7 @@
 pub mod agent_tools;
 pub mod agnes;
 pub mod backup;
+pub mod bpa;
 pub mod chat_core;
 pub mod chat_mutations;
 pub mod cloud;

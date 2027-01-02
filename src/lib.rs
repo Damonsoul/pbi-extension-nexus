@@ -3,6 +3,7 @@
 //! 后端为 Tauri commands（commands.rs 全量 + compat.rs Python 形状补齐）。
 
 pub mod commands;
+pub mod commands_bpa;
 pub mod commands_chat;
 pub mod compat;
 pub mod core;
@@ -402,6 +403,9 @@ pub fn run() {
             commands::xmla_column_values,
             commands::xmla_available,
             commands::xmla_model_tree,
+            // 模型体检（BPA）
+            commands_bpa::bpa_scan,
+            commands_bpa::bpa_apply_fix,
             commands::xmla_add_measure,
             commands::xmla_update_measure,
             commands::xmla_delete_measure,
