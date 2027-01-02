@@ -224,8 +224,12 @@ pub fn model_from_live_rows(
             Some(t) => t.clone(),
             None => continue,
         };
-        let name = field(row, &["ExplicitName", "InferredName", "COLUMN_NAME", "Name"])
-            .trim().to_owned();
+        let name = field(
+            row,
+            &["ExplicitName", "InferredName", "COLUMN_NAME", "Name"],
+        )
+        .trim()
+        .to_owned();
         if name.is_empty() {
             continue;
         }
@@ -338,7 +342,12 @@ pub fn model_from_pbip_scan(scan: &Value) -> BpaModel {
     let mut table_index: HashMap<String, usize> = HashMap::new();
 
     for t in arr("tables_full") {
-        let name = t["name"].as_str().unwrap_or("").to_owned().trim().to_owned();
+        let name = t["name"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned()
+            .trim()
+            .to_owned();
         if name.is_empty() || table_index.contains_key(&name) {
             continue;
         }
@@ -346,7 +355,12 @@ pub fn model_from_pbip_scan(scan: &Value) -> BpaModel {
         tables.push(BpaTable {
             name,
             description: String::new(),
-            data_category: t["dataCategory"].as_str().unwrap_or("").to_owned().trim().to_owned(),
+            data_category: t["dataCategory"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned()
+                .trim()
+                .to_owned(),
             is_hidden: t["isHidden"].as_bool().unwrap_or(false),
             columns: Vec::new(),
             measures: Vec::new(),
@@ -355,7 +369,12 @@ pub fn model_from_pbip_scan(scan: &Value) -> BpaModel {
 
     for c in arr("columns") {
         let table = c["table"].as_str().unwrap_or("").to_owned();
-        let name = c["name"].as_str().unwrap_or("").to_owned().trim().to_owned();
+        let name = c["name"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned()
+            .trim()
+            .to_owned();
         if name.is_empty() {
             continue;
         }
@@ -368,7 +387,12 @@ pub fn model_from_pbip_scan(scan: &Value) -> BpaModel {
             name,
             data_type: normalize_data_type(c["type"].as_str().unwrap_or("")),
             description: c["description"].as_str().unwrap_or("").to_owned(),
-            data_category: c["dataCategory"].as_str().unwrap_or("").to_owned().trim().to_owned(),
+            data_category: c["dataCategory"]
+                .as_str()
+                .unwrap_or("")
+                .to_owned()
+                .trim()
+                .to_owned(),
             is_hidden: c["isHidden"].as_bool().unwrap_or(false),
             is_key: c["isKey"].as_bool().unwrap_or(false),
             is_calculated: !expr.trim().to_owned().is_empty(),
@@ -380,7 +404,12 @@ pub fn model_from_pbip_scan(scan: &Value) -> BpaModel {
 
     for m in arr("measures") {
         let table = m["table"].as_str().unwrap_or("").to_owned();
-        let name = m["name"].as_str().unwrap_or("").to_owned().trim().to_owned();
+        let name = m["name"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned()
+            .trim()
+            .to_owned();
         if name.is_empty() {
             continue;
         }
@@ -1195,7 +1224,14 @@ fn is_marked_date_table(t: &BpaTable) -> bool {
 fn name_looks_like_date_table(name: &str) -> bool {
     let l = name.trim().to_lowercase();
     let markers = [
-        "date", "calendar", "日期", "日历", "时间表", "dimdate", "dim_date", "dim date",
+        "date",
+        "calendar",
+        "日期",
+        "日历",
+        "时间表",
+        "dimdate",
+        "dim_date",
+        "dim date",
     ];
     markers.iter().any(|k| l.contains(k))
 }
@@ -1335,15 +1371,24 @@ pub fn suggest_format_string(m: &BpaMeasure) -> String {
         "share",
         "margin",
     ];
-    if name.contains('%')
-        || expr.contains('%')
-        || has_marker(&name, &pct_markers)
-    {
+    if name.contains('%') || expr.contains('%') || has_marker(&name, &pct_markers) {
         return "0.00%".to_string();
     }
     let money_markers = [
-        "金额", "销售额", "收入", "成本", "费用", "利润", "价格", "amount", "sales", "revenue",
-        "cost", "price", "profit", "income",
+        "金额",
+        "销售额",
+        "收入",
+        "成本",
+        "费用",
+        "利润",
+        "价格",
+        "amount",
+        "sales",
+        "revenue",
+        "cost",
+        "price",
+        "profit",
+        "income",
     ];
     if has_marker(&name, &money_markers) {
         return "#,0.00".to_string();
@@ -1439,7 +1484,10 @@ fn rule_orphan_tables(model: &BpaModel, out: &mut Vec<Finding>) {
             &t.name,
             &t.name,
             format!("表「{}」与其他表没有任何关系（孤立表）", t.name),
-            format!("Table \"{}\" has no relationships to any other table (orphan table)", t.name),
+            format!(
+                "Table \"{}\" has no relationships to any other table (orphan table)",
+                t.name
+            ),
         ));
     }
 }
@@ -1527,7 +1575,10 @@ fn rule_measure_hygiene(model: &BpaModel, out: &mut Vec<Finding>) {
                     object: m.name.clone(),
                     value: suggested.clone(),
                     summary: format!("将度量值「{}」的格式字符串设为 {}", m.name, suggested),
-                    summary_en: format!("Set format string of measure \"{}\" to {}", m.name, suggested),
+                    summary_en: format!(
+                        "Set format string of measure \"{}\" to {}",
+                        m.name, suggested
+                    ),
                 });
                 out.push(f);
             }
@@ -1609,7 +1660,9 @@ fn rule_measure_naming(model: &BpaModel, out: &mut Vec<Finding>) {
         if case_mixed && has_ascii_alpha(&m.name) {
             if lower_count > upper_count && has_upper(&m.name) {
                 zh.push("包含大写字母，但模型内多数度量值为全小写".to_string());
-                en.push("contains uppercase letters while most measures are all lowercase".to_string());
+                en.push(
+                    "contains uppercase letters while most measures are all lowercase".to_string(),
+                );
             } else if upper_count > lower_count && !has_upper(&m.name) {
                 zh.push("全小写，但模型内多数度量值包含大写字母".to_string());
                 en.push("is all lowercase while most measures use uppercase letters".to_string());
@@ -1774,7 +1827,8 @@ fn rule_calc_column_related(model: &BpaModel, out: &mut Vec<Finding>) {
             }
             let mut others: Vec<String> = Vec::new();
             for r in table_qualified_refs(&c.expression) {
-                if !r.eq_ignore_ascii_case(&t.name) && !others.iter().any(|o| o.eq_ignore_ascii_case(&r))
+                if !r.eq_ignore_ascii_case(&t.name)
+                    && !others.iter().any(|o| o.eq_ignore_ascii_case(&r))
                 {
                     others.push(r);
                 }
@@ -1968,48 +2022,78 @@ mod tests {
         ];
         let columns = vec![
             map(&[
-                ("ID", "10"), ("TableID", "1"), ("ExplicitName", "ProductKey"),
-                ("ExplicitDataType", "Int64"), ("IsHidden", "False"), ("Type", "1"),
+                ("ID", "10"),
+                ("TableID", "1"),
+                ("ExplicitName", "ProductKey"),
+                ("ExplicitDataType", "Int64"),
+                ("IsHidden", "False"),
+                ("Type", "1"),
             ]),
             map(&[
-                ("ID", "11"), ("TableID", "1"), ("ExplicitName", "Amount"),
-                ("ExplicitDataType", "Double"), ("Description", "金额"),
-                ("IsHidden", "False"), ("Type", "1"),
+                ("ID", "11"),
+                ("TableID", "1"),
+                ("ExplicitName", "Amount"),
+                ("ExplicitDataType", "Double"),
+                ("Description", "金额"),
+                ("IsHidden", "False"),
+                ("Type", "1"),
             ]),
             map(&[
-                ("ID", "20"), ("TableID", "2"), ("ExplicitName", "ProductKey"),
-                ("ExplicitDataType", "String"), ("Description", "产品键"),
-                ("IsHidden", "False"), ("Type", "1"),
+                ("ID", "20"),
+                ("TableID", "2"),
+                ("ExplicitName", "ProductKey"),
+                ("ExplicitDataType", "String"),
+                ("Description", "产品键"),
+                ("IsHidden", "False"),
+                ("Type", "1"),
             ]),
             map(&[
-                ("ID", "30"), ("TableID", "3"), ("ExplicitName", "Date"),
-                ("ExplicitDataType", "DateTime"), ("IsKey", "True"),
-                ("IsHidden", "False"), ("Type", "1"),
+                ("ID", "30"),
+                ("TableID", "3"),
+                ("ExplicitName", "Date"),
+                ("ExplicitDataType", "DateTime"),
+                ("IsKey", "True"),
+                ("IsHidden", "False"),
+                ("Type", "1"),
             ]),
             map(&[
-                ("ID", "40"), ("TableID", "4"), ("ExplicitName", "Id"),
-                ("ExplicitDataType", "Int64"), ("IsHidden", "False"), ("Type", "1"),
+                ("ID", "40"),
+                ("TableID", "4"),
+                ("ExplicitName", "Id"),
+                ("ExplicitDataType", "Int64"),
+                ("IsHidden", "False"),
+                ("Type", "1"),
             ]),
         ];
         let measures = vec![
             map(&[
-                ("TableID", "1"), ("Name", "Total Sales"), ("Expression", "SUM(Sales[Amount])"),
+                ("TableID", "1"),
+                ("Name", "Total Sales"),
+                ("Expression", "SUM(Sales[Amount])"),
                 ("IsHidden", "False"),
             ]),
             map(&[
-                ("TableID", "1"), ("Name", "Total_Sales"), ("Expression", "SUM(Sales[Amount])"),
+                ("TableID", "1"),
+                ("Name", "Total_Sales"),
+                ("Expression", "SUM(Sales[Amount])"),
                 ("IsHidden", "False"),
             ]),
             map(&[
-                ("TableID", "1"), ("Name", "Avg Price"), ("Expression", "SUM(Sales[Amount]) / COUNTROWS(Sales)"),
+                ("TableID", "1"),
+                ("Name", "Avg Price"),
+                ("Expression", "SUM(Sales[Amount]) / COUNTROWS(Sales)"),
                 ("IsHidden", "False"),
             ]),
         ];
         let rels = vec![map(&[
-            ("FromTableID", "1"), ("FromColumnID", "10"),
-            ("ToTableID", "2"), ("ToColumnID", "20"),
-            ("FromCardinality", "2"), ("ToCardinality", "1"),
-            ("CrossFilteringBehavior", "2"), ("IsActive", "True"),
+            ("FromTableID", "1"),
+            ("FromColumnID", "10"),
+            ("ToTableID", "2"),
+            ("ToColumnID", "20"),
+            ("FromCardinality", "2"),
+            ("ToCardinality", "1"),
+            ("CrossFilteringBehavior", "2"),
+            ("IsActive", "True"),
         ])];
         model_from_live_rows(&tables, &columns, &measures, &rels)
     }
@@ -2045,7 +2129,10 @@ mod tests {
     fn detects_bidi_and_type_mismatch() {
         let m = sample_live();
         let f = analyze(&m);
-        assert_eq!(rule_ids(&f, "BPA-REL-BIDI"), vec!["Sales[ProductKey] → Product[ProductKey]"]);
+        assert_eq!(
+            rule_ids(&f, "BPA-REL-BIDI"),
+            vec!["Sales[ProductKey] → Product[ProductKey]"]
+        );
         // Int64 vs String
         assert_eq!(rule_ids(&f, "BPA-REL-TYPE-MISMATCH").len(), 1);
         assert!(rule_ids(&f, "BPA-REL-MANY-TO-MANY").is_empty());
@@ -2104,10 +2191,22 @@ mod tests {
             expression: expr.to_string(),
             ..Default::default()
         };
-        assert_eq!(suggest_format_string(&m("Sales Share", "DIVIDE([A],[B])")), "0.00%");
-        assert_eq!(suggest_format_string(&m("毛利率", "DIVIDE([A],[B])")), "0.00%");
-        assert_eq!(suggest_format_string(&m("Total Sales", "SUM(Sales[Amount])")), "#,0.00");
-        assert_eq!(suggest_format_string(&m("Order Count", "COUNTROWS(Sales)")), "#,0");
+        assert_eq!(
+            suggest_format_string(&m("Sales Share", "DIVIDE([A],[B])")),
+            "0.00%"
+        );
+        assert_eq!(
+            suggest_format_string(&m("毛利率", "DIVIDE([A],[B])")),
+            "0.00%"
+        );
+        assert_eq!(
+            suggest_format_string(&m("Total Sales", "SUM(Sales[Amount])")),
+            "#,0.00"
+        );
+        assert_eq!(
+            suggest_format_string(&m("Order Count", "COUNTROWS(Sales)")),
+            "#,0"
+        );
         // "Generate" 不应被 rate 误判
         assert_eq!(suggest_format_string(&m("Generate Flag", "1")), "#,0");
     }
@@ -2116,12 +2215,32 @@ mod tests {
     fn detects_date_table_unmarked_and_column_unmarked() {
         let tables = vec![
             map(&[("ID", "1"), ("Name", "DimCalendar")]),
-            map(&[("ID", "2"), ("Name", "DateMarked"), ("DataCategory", "Time")]),
+            map(&[
+                ("ID", "2"),
+                ("Name", "DateMarked"),
+                ("DataCategory", "Time"),
+            ]),
         ];
         let columns = vec![
-            map(&[("ID", "10"), ("TableID", "1"), ("ExplicitName", "Date"), ("ExplicitDataType", "DateTime"), ("IsHidden", "False")]),
-            map(&[("ID", "11"), ("TableID", "1"), ("ExplicitName", "Year"), ("ExplicitDataType", "Int64")]),
-            map(&[("ID", "20"), ("TableID", "2"), ("ExplicitName", "Date"), ("ExplicitDataType", "DateTime")]),
+            map(&[
+                ("ID", "10"),
+                ("TableID", "1"),
+                ("ExplicitName", "Date"),
+                ("ExplicitDataType", "DateTime"),
+                ("IsHidden", "False"),
+            ]),
+            map(&[
+                ("ID", "11"),
+                ("TableID", "1"),
+                ("ExplicitName", "Year"),
+                ("ExplicitDataType", "Int64"),
+            ]),
+            map(&[
+                ("ID", "20"),
+                ("TableID", "2"),
+                ("ExplicitName", "Date"),
+                ("ExplicitDataType", "DateTime"),
+            ]),
         ];
         let m = model_from_live_rows(&tables, &columns, &[], &[]);
         let f = analyze(&m);
@@ -2137,10 +2256,34 @@ mod tests {
         model.tables.push(BpaTable {
             name: "T".to_string(),
             measures: vec![
-                BpaMeasure { table: "T".into(), name: "Total Sales".into(), format_string: "#,0".into(), description: "d".into(), ..Default::default() },
-                BpaMeasure { table: "T".into(), name: "Total Cost".into(), format_string: "#,0".into(), description: "d".into(), ..Default::default() },
-                BpaMeasure { table: "T".into(), name: "Net_Profit".into(), format_string: "#,0".into(), description: "d".into(), ..Default::default() },
-                BpaMeasure { table: "T".into(), name: "mixed_name here".into(), format_string: "#,0".into(), description: "d".into(), ..Default::default() },
+                BpaMeasure {
+                    table: "T".into(),
+                    name: "Total Sales".into(),
+                    format_string: "#,0".into(),
+                    description: "d".into(),
+                    ..Default::default()
+                },
+                BpaMeasure {
+                    table: "T".into(),
+                    name: "Total Cost".into(),
+                    format_string: "#,0".into(),
+                    description: "d".into(),
+                    ..Default::default()
+                },
+                BpaMeasure {
+                    table: "T".into(),
+                    name: "Net_Profit".into(),
+                    format_string: "#,0".into(),
+                    description: "d".into(),
+                    ..Default::default()
+                },
+                BpaMeasure {
+                    table: "T".into(),
+                    name: "mixed_name here".into(),
+                    format_string: "#,0".into(),
+                    description: "d".into(),
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         });
@@ -2158,9 +2301,27 @@ mod tests {
         model.tables.push(BpaTable {
             name: "T".to_string(),
             measures: vec![
-                BpaMeasure { table: "T".into(), name: "sales".into(), format_string: "#,0".into(), description: "d".into(), ..Default::default() },
-                BpaMeasure { table: "T".into(), name: "cost".into(), format_string: "#,0".into(), description: "d".into(), ..Default::default() },
-                BpaMeasure { table: "T".into(), name: "Profit".into(), format_string: "#,0".into(), description: "d".into(), ..Default::default() },
+                BpaMeasure {
+                    table: "T".into(),
+                    name: "sales".into(),
+                    format_string: "#,0".into(),
+                    description: "d".into(),
+                    ..Default::default()
+                },
+                BpaMeasure {
+                    table: "T".into(),
+                    name: "cost".into(),
+                    format_string: "#,0".into(),
+                    description: "d".into(),
+                    ..Default::default()
+                },
+                BpaMeasure {
+                    table: "T".into(),
+                    name: "Profit".into(),
+                    format_string: "#,0".into(),
+                    description: "d".into(),
+                    ..Default::default()
+                },
             ],
             ..Default::default()
         });
@@ -2210,7 +2371,9 @@ mod tests {
             "DIVIDE('Sales'[Amount], 1.5)"
         );
         assert_eq!(
-            rewrite_division("SUM ( 'Sales'[Amount] ) / -2").rewritten.unwrap(),
+            rewrite_division("SUM ( 'Sales'[Amount] ) / -2")
+                .rewritten
+                .unwrap(),
             "DIVIDE(SUM ( 'Sales'[Amount] ), -2)"
         );
     }
@@ -2258,7 +2421,10 @@ mod tests {
         assert_eq!(divide.len(), 2);
         let m = divide.iter().find(|x| x.object_type == "measure").unwrap();
         assert!(m.fixable);
-        assert_eq!(m.fix.as_ref().unwrap().value, "DIVIDE(SUM(T[A]), SUM(T[B]))");
+        assert_eq!(
+            m.fix.as_ref().unwrap().value,
+            "DIVIDE(SUM(T[A]), SUM(T[B]))"
+        );
         let c = divide.iter().find(|x| x.object_type == "column").unwrap();
         assert!(!c.fixable);
     }
@@ -2269,7 +2435,10 @@ mod tests {
             normalize_dax("SUM(Sales[Amount]) // comment"),
             normalize_dax("sum( sales[amount] )")
         );
-        assert_ne!(normalize_dax("IF(x=\"A\",1,2)"), normalize_dax("IF(x=\"a\",1,2)"));
+        assert_ne!(
+            normalize_dax("IF(x=\"A\",1,2)"),
+            normalize_dax("IF(x=\"a\",1,2)")
+        );
     }
 
     #[test]
@@ -2277,7 +2446,11 @@ mod tests {
         let m = sample_live();
         let f = analyze(&m);
         let dups = rule_ids(&f, "BPA-MEASURE-DUPLICATE");
-        assert_eq!(dups.len(), 2, "Total Sales 与 Total_Sales 表达式相同，各报一条");
+        assert_eq!(
+            dups.len(),
+            2,
+            "Total Sales 与 Total_Sales 表达式相同，各报一条"
+        );
         assert!(dups.contains(&"Total Sales".to_string()));
         assert!(dups.contains(&"Total_Sales".to_string()));
     }
@@ -2317,7 +2490,11 @@ mod tests {
         });
         model.tables.push(BpaTable {
             name: "Product".to_string(),
-            columns: vec![BpaColumn { name: "UnitPrice".into(), data_type: "double".into(), ..Default::default() }],
+            columns: vec![BpaColumn {
+                name: "UnitPrice".into(),
+                data_type: "double".into(),
+                ..Default::default()
+            }],
             ..Default::default()
         });
         let f = analyze(&model);
@@ -2353,7 +2530,10 @@ mod tests {
         let res = scan_result(&m, "pbip", "C:/proj");
         assert_eq!(res["summary"]["total"], analyze(&m).len());
         let findings = res["findings"].as_array().unwrap();
-        let ids: Vec<&str> = findings.iter().map(|x| x["rule_id"].as_str().unwrap()).collect();
+        let ids: Vec<&str> = findings
+            .iter()
+            .map(|x| x["rule_id"].as_str().unwrap())
+            .collect();
         assert!(ids.contains(&"BPA-REL-BIDI"));
         assert!(ids.contains(&"BPA-REL-MANY-TO-MANY"));
         assert!(ids.contains(&"BPA-REL-TYPE-MISMATCH")); // double vs dateTime

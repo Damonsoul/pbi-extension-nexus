@@ -1701,13 +1701,8 @@ async fn cloud_execute_dax_inner(
     let ep = cloudmod::endpoints(&sess.cloud);
     let url = cloudmod::build_execute_queries_url(ep.api_base, workspace_id, dataset_id);
     let body = cloudmod::build_execute_queries_body(dax);
-    let (status, text) = cloud_api_post_capped(
-        state,
-        &url,
-        &body,
-        cloudmod::DAX_MAX_RESPONSE_BYTES,
-    )
-    .await?;
+    let (status, text) =
+        cloud_api_post_capped(state, &url, &body, cloudmod::DAX_MAX_RESPONSE_BYTES).await?;
     if status >= 400 {
         return Err(cloudmod::map_execute_queries_error(status, &text));
     }
@@ -1802,11 +1797,7 @@ pub async fn cloud_model_schema(
     let columns = cloudmod::parse_model_columns(&columns_resp, &tables);
     let measures = cloudmod::parse_model_measures(&measures_resp, &tables);
     let want = filter.to_lowercase();
-    if !want.is_empty()
-        && !tables
-            .iter()
-            .any(|t| t.name.trim().to_lowercase() == want)
-    {
+    if !want.is_empty() && !tables.iter().any(|t| t.name.trim().to_lowercase() == want) {
         let names: Vec<&str> = tables.iter().map(|t| t.name.as_str()).collect();
         return Err(format!(
             "未找到表「{}」，可用表：{}",

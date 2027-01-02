@@ -915,7 +915,10 @@ pub fn build_execute_queries_body(dax: &str) -> Value {
 /// 行数超过 max_rows 时只保留前 max_rows 行；`results[0].error` 视为查询失败。
 pub fn parse_execute_queries_response(body: &Value, max_rows: usize) -> Result<Value, String> {
     if let Some(err) = body.get("error").filter(|v| !v.is_null()) {
-        return Err(format!("DAX 查询失败：{}", pbi_error_message_from_value(err)));
+        return Err(format!(
+            "DAX 查询失败：{}",
+            pbi_error_message_from_value(err)
+        ));
     }
     let first = body
         .get("results")
@@ -923,7 +926,10 @@ pub fn parse_execute_queries_response(body: &Value, max_rows: usize) -> Result<V
         .and_then(|a| a.first());
     if let Some(first) = first {
         if let Some(err) = first.get("error").filter(|v| !v.is_null()) {
-            return Err(format!("DAX 查询失败：{}", pbi_error_message_from_value(err)));
+            return Err(format!(
+                "DAX 查询失败：{}",
+                pbi_error_message_from_value(err)
+            ));
         }
     }
     let table = first
@@ -1024,7 +1030,8 @@ pub fn map_execute_queries_error(status: u16, body: &str) -> String {
             }
         }
         401 => "登录已过期或凭据无效，请重新登录".to_string(),
-        403 => "当前账号没有查询该数据集的权限（需数据集生成权限，且租户已允许执行查询 REST API）".to_string(),
+        403 => "当前账号没有查询该数据集的权限（需数据集生成权限，且租户已允许执行查询 REST API）"
+            .to_string(),
         404 => "未找到该数据集（可能已被删除或无权访问）".to_string(),
         429 => "Power BI 接口请求过于频繁，请稍后重试".to_string(),
         _ => map_http_error(status, body),
@@ -1241,18 +1248,10 @@ pub fn format_model_schema(
 ) -> ModelSchemaOutput {
     let want = table_filter.trim().to_lowercase();
     let keep_table = |name: &str| want.is_empty() || name.trim().to_lowercase() == want;
-    let sel_tables: Vec<&ModelTable> = tables
-        .iter()
-        .filter(|t| keep_table(&t.name))
-        .collect();
-    let sel_cols: Vec<&ModelColumn> = columns
-        .iter()
-        .filter(|c| keep_table(&c.table))
-        .collect();
-    let sel_measures: Vec<&ModelMeasure> = measures
-        .iter()
-        .filter(|m| keep_table(&m.table))
-        .collect();
+    let sel_tables: Vec<&ModelTable> = tables.iter().filter(|t| keep_table(&t.name)).collect();
+    let sel_cols: Vec<&ModelColumn> = columns.iter().filter(|c| keep_table(&c.table)).collect();
+    let sel_measures: Vec<&ModelMeasure> =
+        measures.iter().filter(|m| keep_table(&m.table)).collect();
 
     let mut lines: Vec<String> = Vec::new();
     let table_names: Vec<String> = sel_tables
@@ -1265,7 +1264,11 @@ pub fn format_model_schema(
             }
         })
         .collect();
-    lines.push(format!("表 ({}): {}", table_names.len(), table_names.join("、")));
+    lines.push(format!(
+        "表 ({}): {}",
+        table_names.len(),
+        table_names.join("、")
+    ));
     lines.push(format!("列 ({}):", sel_cols.len()));
     for c in &sel_cols {
         let mut meta: Vec<String> = vec![if c.data_type.is_empty() {
@@ -2955,7 +2958,8 @@ mod tests {
         assert_eq!(cut["rows"][199][0], 199);
 
         // 空结果
-        let empty = parse_execute_queries_response(&json!({"results": [{"tables": []}]}), 200).unwrap();
+        let empty =
+            parse_execute_queries_response(&json!({"results": [{"tables": []}]}), 200).unwrap();
         assert_eq!(empty["columns"], json!([]));
         assert_eq!(empty["rows"], json!([]));
         assert_eq!(empty["rowCount"], 0);
@@ -2990,7 +2994,10 @@ mod tests {
         .to_string();
         let e400 = map_execute_queries_error(400, &body400);
         assert!(e400.starts_with("DAX 查询无效："), "got: {e400}");
-        assert!(e400.contains("The name 'Sales2' does not exist"), "got: {e400}");
+        assert!(
+            e400.contains("The name 'Sales2' does not exist"),
+            "got: {e400}"
+        );
         // 外层与内层消息去重，不重复拼接同一句
         assert_eq!(e400.matches("DAX query error").count(), 1, "got: {e400}");
         // 非 JSON 的 400 回退原始文本
@@ -3034,7 +3041,14 @@ mod tests {
         );
         let tables = parse_model_tables(&tables_resp);
         assert_eq!(tables.len(), 3);
-        assert_eq!(tables[1], ModelTable { id: "2".into(), name: "销售".into(), hidden: false });
+        assert_eq!(
+            tables[1],
+            ModelTable {
+                id: "2".into(),
+                name: "销售".into(),
+                hidden: false
+            }
+        );
         assert!(tables[2].hidden);
 
         let cols_resp = view_fixture(
@@ -3065,7 +3079,13 @@ mod tests {
 
         // INFO.* 回退：列/度量值只有 TableID，需要用 INFO.TABLES 的 ID→Name 关联
         let info_cols = view_fixture(
-            &["TableID", "ExplicitName", "ExplicitDataType", "InferredDataType", "IsHidden"],
+            &[
+                "TableID",
+                "ExplicitName",
+                "ExplicitDataType",
+                "InferredDataType",
+                "IsHidden",
+            ],
             json!([
                 [2, "地区", "String", "String", false],
                 [1, "日期", "", "DateTime", false]
@@ -3087,12 +3107,18 @@ mod tests {
         let out = format_model_schema(&tables, &cols, &measures, "", MODEL_SCHEMA_MAX_CHARS);
         assert!(!out.truncated);
         assert_eq!((out.tables, out.columns, out.measures), (3, 3, 2));
-        assert!(out.text.starts_with("表 (3): 日期、销售、辅助 [隐藏]"), "got: {}", out.text);
+        assert!(
+            out.text.starts_with("表 (3): 日期、销售、辅助 [隐藏]"),
+            "got: {}",
+            out.text
+        );
         assert!(out.text.contains("列 (3):"));
         assert!(out.text.contains("- 销售[地区] (string)"));
         assert!(out.text.contains("- 销售[隐藏列] (int64, 隐藏)"));
         assert!(out.text.contains("度量值 (2):"));
-        assert!(out.text.contains("- 销售[销售额] (double) — 总销售额（含税）"));
+        assert!(out
+            .text
+            .contains("- 销售[销售额] (double) — 总销售额（含税）"));
         assert!(out.text.contains("- 销售[同比] (double)"));
 
         // 按表过滤（大小写不敏感、去空白）
@@ -3106,7 +3132,11 @@ mod tests {
 
     #[test]
     fn format_model_schema_truncates_by_line_budget() {
-        let tables = vec![ModelTable { id: "1".into(), name: "销售".into(), hidden: false }];
+        let tables = vec![ModelTable {
+            id: "1".into(),
+            name: "销售".into(),
+            hidden: false,
+        }];
         let cols: Vec<ModelColumn> = (0..200)
             .map(|i| ModelColumn {
                 table: "销售".into(),
@@ -3117,7 +3147,11 @@ mod tests {
             .collect();
         let out = format_model_schema(&tables, &cols, &[], "", 600);
         assert!(out.truncated);
-        assert!(out.text.chars().count() <= 600 + 40, "len={}", out.text.chars().count());
+        assert!(
+            out.text.chars().count() <= 600 + 40,
+            "len={}",
+            out.text.chars().count()
+        );
         assert!(out.text.contains("已截断"));
         // 统计仍是完整数量，便于告知模型
         assert_eq!(out.columns, 200);

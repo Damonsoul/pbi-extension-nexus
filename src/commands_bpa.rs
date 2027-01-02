@@ -17,11 +17,7 @@ enum ScanSource {
 }
 
 /// 数据源选择：已连接模型（port 非 0 且能拿到 catalog）优先，其次 PBIP 路径。
-fn resolve_source(
-    port: u16,
-    catalog: &str,
-    pbip_path: Option<&str>,
-) -> Result<ScanSource, String> {
+fn resolve_source(port: u16, catalog: &str, pbip_path: Option<&str>) -> Result<ScanSource, String> {
     let catalog = if catalog.trim().is_empty() {
         xmla::cached_catalog(port).unwrap_or_default()
     } else {
@@ -275,15 +271,7 @@ fn apply_pbip_fix(
                 None => return Err(unrewritable(object)),
             };
             let res = pbip::update_measure(
-                path,
-                table,
-                "measure",
-                object,
-                object,
-                &new_expr,
-                None,
-                None,
-                None,
+                path, table, "measure", object, object, &new_expr, None, None, None,
             );
             pbip_written(res, format!("已把度量值「{object}」中的 / 改写为 DIVIDE()"))
         }
@@ -360,8 +348,14 @@ mod tests {
     #[test]
     fn apply_fix_rejects_empty_format_value_on_pbip_missing() {
         // 空格式字符串在读取模型之前就会被拒绝（不依赖任何数据源）
-        let err = apply_pbip_fix("C:/nonexistent", "set_format_string", "T", "M", &json!({"value": "  "}))
-            .unwrap_err();
+        let err = apply_pbip_fix(
+            "C:/nonexistent",
+            "set_format_string",
+            "T",
+            "M",
+            &json!({"value": "  "}),
+        )
+        .unwrap_err();
         // 读取模型失败先于值校验时也必须是明确错误，而不是 panic
         assert!(!err.is_empty());
     }
