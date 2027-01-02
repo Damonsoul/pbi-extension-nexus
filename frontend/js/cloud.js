@@ -1456,17 +1456,60 @@
         }
         return h;
     }
-    // get_model_schema：紧凑文本（等宽展示）+ 截断提示
+    // get_model_schema：用人读结构化数据渲染紧凑卡片；model_facing 文本只用于回传模型
     function cloudSchemaResultHtml(r) {
         r = r && typeof r === "object" ? r : {};
-        const schema = String(r.schema || "");
-        if (!schema.trim()) {
+        const human = (r.human && typeof r.human === "object") ? r.human : null;
+        const tables = (human && Array.isArray(human.tables)) ? human.tables : [];
+        const counts = (r.counts && typeof r.counts === "object") ? r.counts : {};
+        const totalTables = Number(counts.tables) || tables.length;
+        const totalCols = human && typeof human.columns === "number"
+            ? human.columns : (Number(counts.columns) || 0);
+        const totalMeasures = human && typeof human.measures === "number"
+            ? human.measures : (Number(counts.measures) || 0);
+        const isTruncated = !!(r.truncated || (human && human.truncated));
+        if (!tables.length && !String(r.schema || "").trim()) {
             return '<div class="cloud-ai-tool-empty">' + esc(cloudT("cloud.schema_empty")) + '</div>';
         }
-        let h = '<pre class="cloud-ai-tool-pre">' + esc(schema) + '</pre>';
-        if (r.truncated) {
-            h += '<div class="cloud-ai-tool-note">' + esc(cloudT("cloud.schema_truncated")) + '</div>';
-        }
+        let h = '<div class="cloud-ai-tool-schema">';
+        h += '<div class="cloud-ai-tool-schema-head">' +
+            esc(cloudToolFmt(cloudT("cloud.schema_summary"), { n: totalTables, cols: totalCols, ms: totalMeasures })) +
+            (isTruncated ? ' <span class="cloud-ai-tool-schema-cut">' + esc(cloudT("cloud.schema_truncated")) + '</span>' : '') +
+            '</div>';
+        h += '<div class="cloud-ai-tool-schema-body">';
+        tables.forEach(function (t) {
+            if (!t || typeof t !== "object") return;
+            h += '<div class="cloud-ai-tool-schema-table">';
+            h += '<div class="cloud-ai-tool-schema-name">' + esc(t.name || "") +
+                (t.hidden ? ' <span class="cloud-ai-tool-schema-tag">' + esc(cloudT("cloud.schema_hidden")) + '</span>' : '') +
+                '</div>';
+            const cols = Array.isArray(t.columns) ? t.columns : [];
+            if (cols.length) {
+                h += '<div class="cloud-ai-tool-schema-group">' + esc(cloudT("cloud.schema_col")) + ': ' +
+                    cols.map(function (c) {
+                        const nm = (c && c.name) || "";
+                        const dt = (c && c.dtype) ? ' <span class="cloud-ai-tool-schema-dtype">' + esc(c.dtype) + '</span>' : '';
+                        const hd = (c && c.hidden) ? ' <span class="cloud-ai-tool-schema-tag">' + esc(cloudT("cloud.schema_hidden")) + '</span>' : '';
+                        return '<span class="cloud-ai-tool-schema-item">' + esc(nm) + dt + hd + '</span>';
+                    }).join(', ') + '</div>';
+            } else {
+                h += '<div class="cloud-ai-tool-schema-group cloud-ai-tool-schema-none">' + esc(cloudT("cloud.schema_no_columns")) + '</div>';
+            }
+            const ms = Array.isArray(t.measures) ? t.measures : [];
+            if (ms.length) {
+                h += '<div class="cloud-ai-tool-schema-group">' + esc(cloudT("cloud.schema_measure")) + ': ' +
+                    ms.map(function (m) {
+                        const nm = (m && m.name) || "";
+                        const dt = (m && m.dtype) ? ' <span class="cloud-ai-tool-schema-dtype">' + esc(m.dtype) + '</span>' : '';
+                        const hd = (m && m.hidden) ? ' <span class="cloud-ai-tool-schema-tag">' + esc(cloudT("cloud.schema_hidden")) + '</span>' : '';
+                        return '<span class="cloud-ai-tool-schema-item">' + esc(nm) + dt + hd + '</span>';
+                    }).join(', ') + '</div>';
+            } else {
+                h += '<div class="cloud-ai-tool-schema-group cloud-ai-tool-schema-none">' + esc(cloudT("cloud.schema_no_measures")) + '</div>';
+            }
+            h += '</div>';
+        });
+        h += '</div></div>';
         return h;
     }
     // 其它工具：把成功结果概括成一句可读摘要
@@ -2720,7 +2763,15 @@
         const out = res && typeof res === "object" ? res : {};
         const counts = out.counts && typeof out.counts === "object" ? out.counts : {};
         return {
-            schema: String(out.schema || ""),
+            model_facing: String(out.schema || ""),
+            human: (out.human && typeof out.human === "object")
+                ? {
+                    tables: Array.isArray(out.human.tables) ? out.human.tables : [],
+                    columns: Number(out.human.columns) || 0,
+                    measures: Number(out.human.measures) || 0,
+                    truncated: !!out.human.truncated,
+                }
+                : { tables: [], columns: 0, measures: 0, truncated: false },
             counts: { tables: counts.tables || 0, columns: counts.columns || 0, measures: counts.measures || 0 },
             truncated: !!out.truncated,
         };
@@ -2912,7 +2963,10 @@
                     rec.result = out;
                     state.chat[placeholderIdx].toolCalls = allToolCalls.slice();
                     cloudRenderChat();
-                    msgs.push({ role: "tool", tool_call_id: (tc && tc.id) || "", name: name, content: cloudToolResultText(out) });
+                    const payload = (name === "get_model_schema" && out && out.model_facing !== undefined)
+                        ? { schema: out.model_facing, counts: out.counts, truncated: out.truncated }
+                        : out;
+                    msgs.push({ role: "tool", tool_call_id: (tc && tc.id) || "", name: name, content: cloudToolResultText(payload) });
                 }
                 finalText = (res && res.content) || "";
                 if (round === CLOUD_AI_MAX_ROUNDS - 1) {

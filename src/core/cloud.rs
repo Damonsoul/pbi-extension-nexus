@@ -1091,14 +1091,52 @@ pub struct ModelMeasure {
     pub description: String,
 }
 
-/// 模型结构紧凑文本与统计。
-#[derive(Debug, Clone, PartialEq)]
+/// 模型结构紧凑文本、统计与人读结构化数据。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ModelSchemaOutput {
+    /// 回传模型的紧凑文本（口径不变，上限 max_chars）。
     pub text: String,
     pub tables: usize,
     pub columns: usize,
     pub measures: usize,
     pub truncated: bool,
+    /// 前端卡片渲染用的结构化数据；截断策略与 text 一致。
+    pub human: ModelSchemaHuman,
+}
+
+/// 人读侧的模型结构：只含语言无关的标识与类型，界面文案由前端字典负责。
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize)]
+pub struct ModelSchemaHuman {
+    pub tables: Vec<HumanTable>,
+    pub columns: usize,
+    pub measures: usize,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct HumanTable {
+    pub name: String,
+    pub hidden: bool,
+    pub columns: Vec<HumanColumn>,
+    pub measures: Vec<HumanMeasure>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct HumanColumn {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dtype: Option<String>,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct HumanMeasure {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dtype: Option<String>,
+    pub hidden: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 fn resp_columns(resp: &Value) -> Vec<String> {
@@ -1367,12 +1405,90 @@ pub fn format_model_schema(
         out.push_str(notice);
         (out, true)
     };
+    // 人读结构化数据：与 text 共用同一份按行预算的截断结果，保持条目与文本逐行对应。
+    // 预算按「每表 1 行 + 每列 1 行 + 每度量值 1 行」估算，超限时按表顺序裁掉末尾并标记 truncated。
+    let human =
+        build_model_schema_human(&sel_tables, &sel_cols, &sel_measures, truncated, max_chars);
     ModelSchemaOutput {
         text,
         tables: sel_tables.len(),
         columns: sel_cols.len(),
         measures: sel_measures.len(),
         truncated,
+        human,
+    }
+}
+
+/// 由同一批筛选后的表 / 列 / 度量值构造人读结构；条目数与 text 的按行预算保持一致。
+fn build_model_schema_human(
+    sel_tables: &[&ModelTable],
+    sel_cols: &[&ModelColumn],
+    sel_measures: &[&ModelMeasure],
+    text_truncated: bool,
+    max_chars: usize,
+) -> ModelSchemaHuman {
+    // 每行大致占用 24 个字符（含类型/隐藏标记），按 text 的预算等比例限制条目总量。
+    let line_budget = (max_chars / 24).max(1);
+    let mut used = 0usize; // 表头 1 行 + 列头 1 行 + 度量值头 1 行
+    let mut tables = Vec::new();
+    let mut truncated = text_truncated;
+
+    for t in sel_tables {
+        if used + 1 > line_budget {
+            truncated = true;
+            break;
+        }
+        used += 1;
+        let mut t_cols = Vec::new();
+        for c in sel_cols.iter().filter(|c| c.table == t.name) {
+            if used + 1 > line_budget {
+                truncated = true;
+                break;
+            }
+            used += 1;
+            t_cols.push(HumanColumn {
+                name: c.name.clone(),
+                dtype: non_empty_opt(&c.data_type),
+                hidden: c.hidden,
+            });
+        }
+        let mut t_measures = Vec::new();
+        for m in sel_measures.iter().filter(|m| m.table == t.name) {
+            if used + 1 > line_budget {
+                truncated = true;
+                break;
+            }
+            used += 1;
+            t_measures.push(HumanMeasure {
+                name: m.name.clone(),
+                dtype: non_empty_opt(&m.data_type),
+                hidden: m.hidden,
+                description: non_empty_opt(m.description.trim()),
+            });
+        }
+        tables.push(HumanTable {
+            name: t.name.clone(),
+            hidden: t.hidden,
+            columns: t_cols,
+            measures: t_measures,
+        });
+        if truncated {
+            break;
+        }
+    }
+    ModelSchemaHuman {
+        tables,
+        columns: sel_cols.len(),
+        measures: sel_measures.len(),
+        truncated,
+    }
+}
+
+fn non_empty_opt(s: &str) -> Option<String> {
+    if s.is_empty() {
+        None
+    } else {
+        Some(s.to_owned())
     }
 }
 // i18n-exempt-end
@@ -3229,6 +3345,26 @@ mod tests {
         assert!(
             !en.text.contains("表 (") && !en.text.contains("列 (") && !en.text.contains("度量值 (")
         );
+
+        // 人读结构化输出：语言无关，类型/隐藏/描述只保留非空项
+        let human = serde_json::to_value(&out.human).unwrap();
+        assert_eq!(human["columns"], 3);
+        assert_eq!(human["measures"], 2);
+        assert_eq!(human["truncated"], false);
+        assert_eq!(human["tables"].as_array().unwrap().len(), 3);
+        assert_eq!(human["tables"][2]["name"], "辅助");
+        assert_eq!(human["tables"][2]["hidden"], true);
+        let sales = &human["tables"][1];
+        assert_eq!(sales["name"], "销售");
+        assert_eq!(sales["columns"].as_array().unwrap().len(), 3);
+        assert_eq!(sales["columns"][0]["name"], "地区");
+        assert_eq!(sales["columns"][0]["dtype"], "string");
+        assert_eq!(sales["columns"][2]["hidden"], true);
+        assert_eq!(sales["measures"][0]["name"], "销售额");
+        assert_eq!(sales["measures"][0]["description"], "总销售额（含税）");
+        assert!(sales["measures"][1].get("description").is_none());
+        assert_eq!(sales["measures"][1]["dtype"], "double");
+        assert_eq!(en.human, out.human, "人读结构不随界面语言变化");
     }
 
     #[test]
@@ -3256,6 +3392,17 @@ mod tests {
         assert!(out.text.contains("已截断"));
         // 统计仍是完整数量，便于告知模型
         assert_eq!(out.columns, 200);
+        // 人读结构同样标记截断，且条目按行预算裁剪（不超文本可见行数）
+        assert_eq!(out.human.columns, 200);
+        assert_eq!(out.human.truncated, true);
+        assert_eq!(out.human.tables.len(), 1);
+        assert!(out.human.tables[0].columns.len() < 200);
+        assert!(out.human.tables[0].columns.len() <= 600 / 24);
+        let human_json = serde_json::to_string(&out.human).unwrap();
+        assert!(
+            !human_json.contains("表 (") && !human_json.contains("已截断"),
+            "人读结构不含中文界面文案"
+        );
         let en = format_model_schema(&tables, &cols, &[], "", 600, "en");
         assert!(en.truncated);
         assert!(en.text.contains(

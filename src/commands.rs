@@ -1839,6 +1839,7 @@ pub async fn cloud_model_schema(
     );
     Ok(json!({
         "schema": out.text,
+        "human": out.human,
         "counts": { "tables": out.tables, "columns": out.columns, "measures": out.measures },
         "truncated": out.truncated,
     }))
