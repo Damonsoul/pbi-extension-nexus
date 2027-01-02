@@ -22,7 +22,7 @@
   pair('meta.release.title', 'Release Notes — Nexus', '发布说明 — Nexus');
 
   // Hero
-  pair('hero.badge', 'v2.2.22', 'v2.2.22');
+  pair('hero.badge', 'v2.2.23', 'v2.2.23');
   pair('hero.badge.os', 'Windows 10/11 x64', 'Windows 10/11 x64');
   pair('hero.title1', 'The complete workbench', 'Power BI 语义模型的');
   pair('hero.title2', 'for Power BI semantic models', '全能工作台');
@@ -245,15 +245,33 @@
 
   // ---- Rich release notes (bilingual, rendered by release.html) ----
   const RICH = {
+    "2223": {
+      en: { tag: "v2.2.23", title: "Model health check, DAX queries for Nexus Insight and localized errors", date: "2027-01-02", lead: "Current main line. This release adds a Model health check (Best Practice Analyzer), a read-only DAX query channel for Nexus Insight, error messages that follow the interface language, and multi-version release notes in the update dialog.", bullets: [
+        "Model health tab: scans the connected model or a PBIP project against 13 best-practice rules (bidirectional and many-to-many relationships, relationship column type mismatch, missing format string or description, date table and date key column not marked, orphan tables, inconsistent measure naming, division with / instead of DIVIDE(), duplicate measures, calculated columns referencing other tables without RELATED); filter by severity and fix single or all fixable items after confirmation, with an automatic rescan.",
+        "Nexus Insight can run read-only DAX queries (query_model_dax) against the report's semantic model via Power BI REST executeQueries and read a compact model schema (get_model_schema); results appear as a table card with up to 200 rows and truncation markers.",
+        "Error messages follow the interface language: backend errors carry stable error codes rendered from a bilingual dictionary (181 entries), so the English UI shows English error text while the Chinese UI keeps the original.",
+        "The update dialog lists the release notes of every version between the installed version and the latest one, grouped by version.",
+        "Fixed: hidden tools are kept when allowed_tools is non-empty; field parameter table names are sanitized against path traversal, reserved names and invalid characters; 5 compiler warnings cleaned up and the unused thiserror dependency removed.",
+        "The Release workflow now builds the release body from docs/RELEASE_NOTES_<version>.md and fails early when it is missing; CI checks the bilingual dictionary on every push."
+      ], link: { href: "docs.html#cloud", label: "Cloud reports & Nexus Insight" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.2.23", title: "模型体检、灵枢 DAX 查询通道与错误提示本地化", date: "2027-01-02", lead: "当前 main 主线版本。本次新增模型体检（Best Practice Analyzer）、灵枢只读 DAX 查询通道、跟随界面语言的错误提示，以及更新弹窗的跨版本更新内容。", bullets: [
+        "模型页新增 Model health 标签页：对当前连接的模型或 PBIP 项目按 13 条最佳实践规则体检（双向/多对多关系、关系两端列类型不一致、度量值缺格式字符串或描述、列缺描述、日期表与日期键列未标记、孤立表、度量值命名风格不一致、用 / 直接相除、重复度量值、计算列跨表引用缺少 RELATED），可按严重级别筛选，确认后单条或一键修复并自动重新扫描。",
+        "灵枢新增只读 DAX 查询通道：query_model_dax 通过 Power BI REST executeQueries 对语义模型执行只读 DAX 查询，get_model_schema 读取表、列、数据类型与度量值结构；结果以表格卡片展示（最多 200 行，超出标注 rowCount / truncated）。",
+        "错误提示跟随界面语言：后端错误携带稳定错误码，按 181 条中英词典渲染，英文界面显示英文错误文案，中文界面保持中文原文。",
+        "更新弹窗按版本分段展示已安装版本到最新版本之间每个版本的更新内容。",
+        "修复：allowed_tools 非空时不再丢失隐藏工具；字段参数表名净化路径穿越、保留名与非法字符；清理 5 条编译警告并移除未使用的 thiserror 依赖。",
+        "Release 工作流改为读取 docs/RELEASE_NOTES_<版本>.md 作为 Release 正文，缺失时在构建前直接失败；CI 每次推送检查中英词典。"
+      ], link: { href: "docs.html#cloud", label: "云端报表与灵枢 AI" }, download: { label: "下载最新安装包" } }
+    },
     "2222": {
-      en: { tag: "v2.2.22", title: "Function marketplace install and .daxlib import fixes", date: "2027-01-02", lead: "Current main line. This release fixes defects when installing functions from the function marketplace and importing .daxlib packages.", bullets: [
+      en: { tag: "v2.2.22", title: "Function marketplace install and .daxlib import fixes", date: "2027-01-02", lead: "Previous main line. This release fixes defects when installing functions from the function marketplace and importing .daxlib packages.", bullets: [
         "Installing from the marketplace without an explicit version now resolves the latest published version, so batch installs no longer fail with an invalid-version error.",
         "First-letter package directories are matched case-insensitively, and packages are copied to a temporary directory before replacing the existing one, so a failed install no longer loses the installed package.",
         "Importing .daxlib only strips the directory prefix of the manifest, so packages exported with the manifest at the archive root no longer import lib/functions.tmdl into the wrong place.",
         "Ids such as . or .. are rejected to prevent wiping the library; importing an existing package name returns conflict and the app asks you to confirm overwriting it; the result reports how many functions were imported.",
         "Deleting a function that does not exist now returns a failure instead of reporting success."
       ], link: { href: "docs.html", label: "Documentation" }, download: { label: "Download the latest build" } },
-      zh: { tag: "v2.2.22", title: "函数市场安装与 .daxlib 导入缺陷修复", date: "2027-01-02", lead: "当前 main 主线版本。本次修复函数市场安装与 .daxlib 导入的缺陷。", bullets: [
+      zh: { tag: "v2.2.22", title: "函数市场安装与 .daxlib 导入缺陷修复", date: "2027-01-02", lead: "上一版 main 主线版本。本次修复函数市场安装与 .daxlib 导入的缺陷。", bullets: [
         "从函数市场安装未指定版本时按市场最新版解析，批量安装不再报无效版本。",
         "首字母包目录按小写匹配；安装时先复制到临时目录再替换，失败时不再丢失已安装的旧包。",
         "导入 .daxlib 只剥离 manifest 所在目录前缀，export 产物（manifest 位于压缩包根目录）导入后 lib/functions.tmdl 不再错位。",
