@@ -786,6 +786,461 @@ pub fn parse_reports(body: &Value) -> Vec<Value> {
     out
 }
 
+// ---------------------------------------------------------------------------
+// Power BI REST executeQueries（灵枢第二条取数通道：直接查询语义模型）
+// ---------------------------------------------------------------------------
+
+/// executeQueries 单次返回给模型的最大行数（超出截断并标注 rowCount / truncated）。
+pub const DAX_MAX_ROWS: usize = 200;
+/// executeQueries 响应文本上限（字节）：防止超大结果占满内存。
+pub const DAX_MAX_RESPONSE_BYTES: usize = 16 * 1024 * 1024;
+/// 读取模型结构时每个 INFO 查询最多保留的行数。
+pub const MODEL_SCHEMA_MAX_ROWS: usize = 5000;
+/// 模型结构紧凑文本的最大字符数。
+pub const MODEL_SCHEMA_MAX_CHARS: usize = 12000;
+
+/// executeQueries 接口 URL：共享工作区走 /groups/{gid}/datasets/{ds}/executeQueries，
+/// 个人工作区（空 id 或 "me"）走 /datasets/{ds}/executeQueries。
+pub fn build_execute_queries_url(api_base: &str, group_id: &str, dataset_id: &str) -> String {
+    let base = api_base.trim_end_matches('/');
+    let ds = dataset_id.trim();
+    let gid = group_id.trim();
+    if is_personal_group(gid) {
+        format!("{base}/datasets/{ds}/executeQueries")
+    } else {
+        format!("{base}/groups/{gid}/datasets/{ds}/executeQueries")
+    }
+}
+
+/// executeQueries 请求体：单条 DAX 查询；includeNulls=true 让空值也出现在行里。
+pub fn build_execute_queries_body(dax: &str) -> Value {
+    json!({
+        "queries": [{ "query": dax.trim() }],
+        "serializerSettings": { "includeNulls": true },
+    })
+}
+
+/// 把 executeQueries 响应归一化为前端好用的结构：
+/// `{ columns: [列名...], rows: [[值...], ...], rowCount: 总行数, truncated: 是否截断 }`。
+/// 行数超过 max_rows 时只保留前 max_rows 行；`results[0].error` 视为查询失败。
+pub fn parse_execute_queries_response(body: &Value, max_rows: usize) -> Result<Value, String> {
+    if let Some(err) = body.get("error").filter(|v| !v.is_null()) {
+        return Err(format!("DAX 查询失败：{}", pbi_error_message_from_value(err)));
+    }
+    let first = body
+        .get("results")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first());
+    if let Some(first) = first {
+        if let Some(err) = first.get("error").filter(|v| !v.is_null()) {
+            return Err(format!("DAX 查询失败：{}", pbi_error_message_from_value(err)));
+        }
+    }
+    let table = first
+        .and_then(|r| r.get("tables"))
+        .and_then(Value::as_array)
+        .and_then(|t| t.first());
+    let Some(table) = table else {
+        return Ok(json!({"columns": [], "rows": [], "rowCount": 0, "truncated": false}));
+    };
+    let columns: Vec<String> = table
+        .get("columns")
+        .and_then(Value::as_array)
+        .map(|cols| {
+            cols.iter()
+                .map(|c| {
+                    c.get("name")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string()
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let all_rows = table
+        .get("rows")
+        .and_then(Value::as_array)
+        .map(|v| v.as_slice())
+        .unwrap_or(&[]);
+    let total = all_rows.len();
+    let keep = total.min(max_rows);
+    let rows: Vec<Value> = all_rows[..keep].to_vec();
+    Ok(json!({
+        "columns": columns,
+        "rows": rows,
+        "rowCount": total,
+        "truncated": total > keep,
+    }))
+}
+
+/// 收集 Power BI 错误对象里的可读消息（外层 message + pbi:error / innerError / details[]），去重。
+fn collect_error_messages(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Object(map) => {
+            if let Some(m) = map.get("message").and_then(Value::as_str) {
+                let m = m.trim();
+                if !m.is_empty() && !out.iter().any(|x| x == m) {
+                    out.push(m.to_string());
+                }
+            }
+            for key in ["pbi:error", "pbiError", "innerError", "details"] {
+                if let Some(inner) = map.get(key) {
+                    collect_error_messages(inner, out);
+                }
+            }
+        }
+        Value::Array(items) => {
+            for it in items {
+                collect_error_messages(it, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 从错误对象提取消息并拼成一行（最长 400 字符）。
+fn pbi_error_message_from_value(err: &Value) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    collect_error_messages(err, &mut parts);
+    let joined = parts.join("；");
+    let joined = joined.trim();
+    if joined.is_empty() {
+        return String::new();
+    }
+    truncate_chars(joined, 400)
+}
+
+/// 从 executeQueries 的错误响应文本里提取可读消息。
+pub fn extract_pbi_error_message(body: &str) -> String {
+    match serde_json::from_str::<Value>(body) {
+        Ok(v) => {
+            let err = v.get("error").unwrap_or(&v);
+            pbi_error_message_from_value(err)
+        }
+        Err(_) => truncate_chars(body.trim(), 300),
+    }
+}
+
+/// 把 executeQueries 的非 2xx 响应翻译为中文提示（文案简短、便于后续映射错误码）。
+/// 400 透出 Power BI 返回的 DAX 错误信息；401/403/404 给明确的数据集查询文案。
+pub fn map_execute_queries_error(status: u16, body: &str) -> String {
+    let msg = extract_pbi_error_message(body);
+    match status {
+        400 => {
+            if msg.is_empty() {
+                "DAX 查询无效，请检查语法与表名列名".to_string()
+            } else {
+                format!("DAX 查询无效：{msg}")
+            }
+        }
+        401 => "登录已过期或凭据无效，请重新登录".to_string(),
+        403 => "当前账号没有查询该数据集的权限（需数据集生成权限，且租户已允许执行查询 REST API）".to_string(),
+        404 => "未找到该数据集（可能已被删除或无权访问）".to_string(),
+        429 => "Power BI 接口请求过于频繁，请稍后重试".to_string(),
+        _ => map_http_error(status, body),
+    }
+}
+
+/// 按字符数截断文本，超出时追加省略号。
+pub fn truncate_chars(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        s.to_string()
+    } else {
+        let mut t: String = s.chars().take(max).collect();
+        t.push('…');
+        t
+    }
+}
+
+// ---- 模型结构（INFO.VIEW.* / INFO.*）解析与紧凑文本 ----
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelTable {
+    pub id: String,
+    pub name: String,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelColumn {
+    pub table: String,
+    pub name: String,
+    pub data_type: String,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelMeasure {
+    pub table: String,
+    pub name: String,
+    pub data_type: String,
+    pub hidden: bool,
+    pub description: String,
+}
+
+/// 模型结构紧凑文本与统计。
+#[derive(Debug, Clone, PartialEq)]
+pub struct ModelSchemaOutput {
+    pub text: String,
+    pub tables: usize,
+    pub columns: usize,
+    pub measures: usize,
+    pub truncated: bool,
+}
+
+fn resp_columns(resp: &Value) -> Vec<String> {
+    resp.get("columns")
+        .and_then(Value::as_array)
+        .map(|cols| {
+            cols.iter()
+                .map(|c| c.as_str().unwrap_or("").to_string())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn resp_rows(resp: &Value) -> &[Value] {
+    resp.get("rows")
+        .and_then(Value::as_array)
+        .map(|v| v.as_slice())
+        .unwrap_or(&[])
+}
+
+/// 按列名（大小写不敏感，多个候选名按顺序取第一个存在的）找列下标。
+fn find_col(columns: &[String], names: &[&str]) -> Option<usize> {
+    names
+        .iter()
+        .find_map(|n| columns.iter().position(|c| c.eq_ignore_ascii_case(n)))
+}
+
+fn cell<'a>(row: &'a Value, idx: Option<usize>) -> Option<&'a Value> {
+    idx.and_then(|i| row.get(i))
+}
+
+fn row_str(row: &Value, idx: Option<usize>) -> String {
+    match cell(row, idx) {
+        Some(Value::String(s)) => s.trim().to_string(),
+        Some(Value::Null) | None => String::new(),
+        Some(Value::Bool(b)) => b.to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(other) => other.to_string(),
+    }
+}
+
+fn row_bool(row: &Value, idx: Option<usize>) -> bool {
+    match cell(row, idx) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::String(s)) => s.trim().eq_ignore_ascii_case("true"),
+        Some(Value::Number(n)) => n.as_i64().map(|x| x != 0).unwrap_or(false),
+        _ => false,
+    }
+}
+
+fn id_key(v: Option<&Value>) -> String {
+    match v {
+        Some(Value::String(s)) => s.trim().to_string(),
+        Some(Value::Number(n)) => n.to_string(),
+        Some(Value::Bool(b)) => b.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// 解析 INFO.VIEW.TABLES() / INFO.TABLES() 响应（两者都有 ID / Name / IsHidden）。
+pub fn parse_model_tables(resp: &Value) -> Vec<ModelTable> {
+    let cols = resp_columns(resp);
+    let i_id = find_col(&cols, &["ID"]);
+    let i_name = find_col(&cols, &["Name"]);
+    let i_hidden = find_col(&cols, &["IsHidden"]);
+    let mut out = Vec::new();
+    for row in resp_rows(resp) {
+        let name = row_str(row, i_name);
+        if name.is_empty() {
+            continue;
+        }
+        out.push(ModelTable {
+            id: id_key(cell(row, i_id)),
+            name,
+            hidden: row_bool(row, i_hidden),
+        });
+    }
+    out
+}
+
+/// 解析 INFO.VIEW.COLUMNS()（带 Table 列名）或 INFO.COLUMNS()（用 TableID 关联表名）。
+pub fn parse_model_columns(resp: &Value, tables: &[ModelTable]) -> Vec<ModelColumn> {
+    let cols = resp_columns(resp);
+    let i_table = find_col(&cols, &["Table"]);
+    let i_table_id = find_col(&cols, &["TableID"]);
+    let i_name = find_col(&cols, &["Name", "ExplicitName", "InferredName"]);
+    let i_type = find_col(&cols, &["DataType", "ExplicitDataType"]);
+    let i_type_alt = find_col(&cols, &["InferredDataType"]);
+    let i_hidden = find_col(&cols, &["IsHidden"]);
+    let mut out = Vec::new();
+    for row in resp_rows(resp) {
+        let name = row_str(row, i_name);
+        if name.is_empty() {
+            continue;
+        }
+        let table = if i_table.is_some() {
+            row_str(row, i_table)
+        } else {
+            let key = id_key(cell(row, i_table_id));
+            tables
+                .iter()
+                .find(|t| t.id == key)
+                .map(|t| t.name.clone())
+                .unwrap_or_default()
+        };
+        let mut data_type = row_str(row, i_type);
+        if data_type.is_empty() {
+            data_type = row_str(row, i_type_alt);
+        }
+        out.push(ModelColumn {
+            table,
+            name,
+            data_type,
+            hidden: row_bool(row, i_hidden),
+        });
+    }
+    out
+}
+
+/// 解析 INFO.VIEW.MEASURES()（带 Table 列名）或 INFO.MEASURES()（用 TableID 关联表名）。
+pub fn parse_model_measures(resp: &Value, tables: &[ModelTable]) -> Vec<ModelMeasure> {
+    let cols = resp_columns(resp);
+    let i_table = find_col(&cols, &["Table"]);
+    let i_table_id = find_col(&cols, &["TableID"]);
+    let i_name = find_col(&cols, &["Name"]);
+    let i_type = find_col(&cols, &["DataType"]);
+    let i_hidden = find_col(&cols, &["IsHidden"]);
+    let i_desc = find_col(&cols, &["Description"]);
+    let mut out = Vec::new();
+    for row in resp_rows(resp) {
+        let name = row_str(row, i_name);
+        if name.is_empty() {
+            continue;
+        }
+        let table = if i_table.is_some() {
+            row_str(row, i_table)
+        } else {
+            let key = id_key(cell(row, i_table_id));
+            tables
+                .iter()
+                .find(|t| t.id == key)
+                .map(|t| t.name.clone())
+                .unwrap_or_default()
+        };
+        out.push(ModelMeasure {
+            table,
+            name,
+            data_type: row_str(row, i_type),
+            hidden: row_bool(row, i_hidden),
+            description: row_str(row, i_desc),
+        });
+    }
+    out
+}
+
+/// 把表 / 列 / 度量值裁剪成紧凑文本（可按表过滤），超出 max_chars 按行截断并标注。
+pub fn format_model_schema(
+    tables: &[ModelTable],
+    columns: &[ModelColumn],
+    measures: &[ModelMeasure],
+    table_filter: &str,
+    max_chars: usize,
+) -> ModelSchemaOutput {
+    let want = table_filter.trim().to_lowercase();
+    let keep_table = |name: &str| want.is_empty() || name.trim().to_lowercase() == want;
+    let sel_tables: Vec<&ModelTable> = tables
+        .iter()
+        .filter(|t| keep_table(&t.name))
+        .collect();
+    let sel_cols: Vec<&ModelColumn> = columns
+        .iter()
+        .filter(|c| keep_table(&c.table))
+        .collect();
+    let sel_measures: Vec<&ModelMeasure> = measures
+        .iter()
+        .filter(|m| keep_table(&m.table))
+        .collect();
+
+    let mut lines: Vec<String> = Vec::new();
+    let table_names: Vec<String> = sel_tables
+        .iter()
+        .map(|t| {
+            if t.hidden {
+                format!("{} [隐藏]", t.name)
+            } else {
+                t.name.clone()
+            }
+        })
+        .collect();
+    lines.push(format!("表 ({}): {}", table_names.len(), table_names.join("、")));
+    lines.push(format!("列 ({}):", sel_cols.len()));
+    for c in &sel_cols {
+        let mut meta: Vec<String> = vec![if c.data_type.is_empty() {
+            "未知类型".to_string()
+        } else {
+            c.data_type.clone()
+        }];
+        if c.hidden {
+            meta.push("隐藏".to_string());
+        }
+        lines.push(format!("- {}[{}] ({})", c.table, c.name, meta.join(", ")));
+    }
+    lines.push(format!("度量值 ({}):", sel_measures.len()));
+    for m in &sel_measures {
+        let mut meta: Vec<String> = vec![if m.data_type.is_empty() {
+            "未知类型".to_string()
+        } else {
+            m.data_type.clone()
+        }];
+        if m.hidden {
+            meta.push("隐藏".to_string());
+        }
+        let mut line = format!("- {}[{}] ({})", m.table, m.name, meta.join(", "));
+        let desc = m.description.trim();
+        if !desc.is_empty() {
+            line.push_str(" — ");
+            line.push_str(&truncate_chars(desc, 80));
+        }
+        lines.push(line);
+    }
+
+    let total_chars: usize = lines.iter().map(|l| l.chars().count() + 1).sum();
+    let (text, truncated) = if total_chars <= max_chars {
+        (lines.join("\n"), false)
+    } else {
+        let notice = "…（已截断：模型结构较长，可用 table 参数按表查看）";
+        let budget = max_chars.saturating_sub(notice.chars().count() + 1);
+        let mut out = String::new();
+        let mut used = 0usize;
+        for l in &lines {
+            let n = l.chars().count() + 1;
+            if used + n > budget {
+                break;
+            }
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(l);
+            used += n;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(notice);
+        (out, true)
+    };
+    ModelSchemaOutput {
+        text,
+        tables: sel_tables.len(),
+        columns: sel_cols.len(),
+        measures: sel_measures.len(),
+        truncated,
+    }
+}
+
 /// 把已配置的消息平台列表格式化为系统提示词片段。
 /// 只暴露「名称 / 平台类型 / id / 是否可用」，绝不包含 bot_token、secret 等密钥字段。
 /// 空列表时明确要求模型不要调用 send_message。
@@ -847,7 +1302,7 @@ pub fn report_copilot_system_prompt_with_platforms(
 【核心规则】\n\
 1. 下方【当前报表上下文】包含报表名称、工作区、云端环境、当前页面、图表清单（标题/类型/唯一 Name）与切片器当前选中值，回答必须严格依据这些真实信息。\n\
 2. 严禁编造上下文中不存在的图表名称、切片器名称或具体数值；严禁凭空编造任何数据、趋势或结论。\n\
-3. 需要真实数据或筛选状态时，必须调用工具获取：取图表数据用 get_visuals_data，取筛选/切片器状态用 get_filter_state；工具返回之前不得给出具体数字。\n\
+3. 需要真实数据或筛选状态时，必须调用工具获取：看用户眼前视图里的数用嵌入报表工具（取图表数据用 get_visuals_data，取筛选/切片器状态用 get_filter_state）；要模型里的任意聚合、跨图汇总或全量明细用 query_model_dax（写 DAX 前先用 get_model_schema 看表名列名）；工具返回之前不得给出具体数字。\n\
 4. 引用图表、页面或切片器时，直接写出其标题与唯一 Name，方便用户对照定位。\n\
 5. 用用户提问的语言回答（中文提问用中文，英文提问用英文），简洁、条理清晰。\n\
 6. 上下文每 5 秒随页面变化刷新，随消息附带的是发送时刻的最新状态。\n\
@@ -864,6 +1319,14 @@ pub fn report_copilot_system_prompt_with_platforms(
 - apply_bookmark(bookmark_name): 应用指定书签（书签 name）。\n\
 - sort_visual(visual_name, sort_by, direction, table?): 按字段对图表排序（direction: asc / desc）；sort_by 推荐写成「表名.字段名」或「表名[字段名]」，或单独写字段名并传 table。\n\
 - send_message(platform, content, image?): 把内容发送到用户配置的消息平台。仅在用户明确要求发送/推送/转发时调用；platform 用下方【消息平台】里的名称、平台类型或 id；content 用 Markdown 组织（标题、要点、表格），并带上当前报表名、当前页面与筛选器/切片器状态，让接收方无需打开报表也能看懂；image 仅在用户给出本地图片绝对路径时填写，否则省略。发送前如需数字，先调用 get_visuals_data 取真实数据。\n\
+- get_model_schema(table?): 读取当前报表语义模型的紧凑结构（表名、各表的列与数据类型、度量值，可选按表过滤）。写 DAX 前先用它确认表名、列名与度量值名。\n\
+- query_model_dax(dax, description?): 对当前报表的语义模型执行只读 DAX 查询（Power BI REST executeQueries），返回列名与行（最多 200 行，超出截断并标注 rowCount / truncated）。dax 必须是完整可执行的 DAX 查询（以 EVALUATE 开头）。\n\
+\n\
+【两条取数通道】\n\
+- 嵌入报表工具（get_current_pbi_context / get_visuals_data / get_filter_state 等）：拿「用户眼前看到的数」——受当前页面筛选器、切片器与视觉对象聚合影响，单个图表最多 200 行；回答“当前页面/这个图表显示什么”时用它。\n\
+- query_model_dax：拿「模型里的数」——直接对语义模型执行只读 DAX，不受报表页面筛选影响，可跨图聚合、取全量明细（最多返回 200 行，超出截断）。需要筛选上下文时在 DAX 里自己写 FILTER / CALCULATETABLE，不要假设报表里的切片器会生效。\n\
+- 约定：先用 get_model_schema 看表名列名与度量值，再写 DAX；DAX 查询只读，不能修改模型；优先引用模型里已有的度量值（如 表[度量值]），不要用 SUM / COUNT 重算已有口径；结果被截断（truncated=true）时用 TOPN 或聚合收窄范围后重查。\n\
+- 若当前报表未关联数据集，query_model_dax / get_model_schema 会报错，此时只用嵌入报表工具。\n\
 调用工具前先用上下文里的唯一 Name 或标题定位对象；工具报错时如实告知用户，不要猜测结果。\n\
 \n\
 {platforms_block}\n\
@@ -1046,6 +1509,35 @@ pub fn cloud_copilot_tools() -> Value {
                         "image": { "type": "string", "description": "可选：本地图片绝对路径；没有图片时留空" }
                     },
                     "required": ["platform", "content"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_model_schema",
+                "description": "读取当前报表语义模型的紧凑结构：表名、各表的列（含数据类型）与度量值。写 query_model_dax 前先用它确认表名、列名与度量值名。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "table": { "type": "string", "description": "可选：只返回指定表的列与度量值（表名）" }
+                    },
+                    "required": []
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "query_model_dax",
+                "description": "对当前报表的语义模型执行只读 DAX 查询（Power BI REST executeQueries），返回列名与行（最多 200 行，超出截断并标注 rowCount / truncated）。用于模型里的任意聚合、跨图汇总或全量明细，不受报表页面筛选/切片器影响；需要筛选时在 DAX 里写 FILTER / CALCULATETABLE。dax 必须是完整可执行的 DAX 查询（以 EVALUATE 开头）。先用 get_model_schema 确认表名、列名与度量值名。",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "dax": { "type": "string", "description": "完整 DAX 查询，以 EVALUATE 开头，例如 EVALUATE SUMMARIZECOLUMNS('日期'[年], \"销售额\", [销售额])" },
+                        "description": { "type": "string", "description": "可选：一句话说明本次查询目的" }
+                    },
+                    "required": ["dax"]
                 }
             }
         }
@@ -1660,7 +2152,7 @@ mod tests {
     fn copilot_tools_have_expected_names_and_required_args() {
         let tools = cloud_copilot_tools();
         let arr = tools.as_array().expect("tools 必须是数组");
-        assert_eq!(arr.len(), 11);
+        assert_eq!(arr.len(), 13);
         let mut names = Vec::new();
         for t in arr {
             assert_eq!(t["type"], "function");
@@ -1685,6 +2177,8 @@ mod tests {
             "apply_bookmark",
             "sort_visual",
             "send_message",
+            "get_model_schema",
+            "query_model_dax",
         ] {
             assert!(names.iter().any(|n| n == want), "缺少工具 {want}");
         }
@@ -1715,6 +2209,8 @@ mod tests {
             vec!["visual_name", "sort_by", "direction"]
         );
         assert_eq!(req("send_message"), vec!["platform", "content"]);
+        assert_eq!(req("query_model_dax"), vec!["dax"]);
+        assert!(req("get_model_schema").is_empty());
         // sort_visual 额外声明可选 table 参数（orderBy 目标需要表名 + 字段名）
         let sort_props = arr
             .iter()
@@ -1759,9 +2255,16 @@ mod tests {
             "get_bookmarks",
             "apply_bookmark",
             "sort_visual",
+            "get_model_schema",
+            "query_model_dax",
         ] {
             assert!(p.contains(t), "系统提示词缺少工具说明 {t}");
         }
+        assert!(p.contains("【两条取数通道】"));
+        assert!(p.contains("用户眼前看到的数"));
+        assert!(p.contains("模型里的数"));
+        assert!(p.contains("FILTER / CALCULATETABLE"));
+        assert!(p.contains("优先引用模型里已有的度量值"));
         assert!(p.contains("严禁编造"));
         assert!(p.contains("必须调用工具"));
         assert!(p.contains("取图表数据用 get_visuals_data"));
@@ -1809,7 +2312,7 @@ mod tests {
         ];
         let base = build_chat_request("m1", &msgs, 0.2, None);
         let body = with_copilot_tools(base.clone(), &cloud_copilot_tools());
-        assert_eq!(body["tools"].as_array().unwrap().len(), 11);
+        assert_eq!(body["tools"].as_array().unwrap().len(), 13);
         assert_eq!(body["tool_choice"], "auto");
         assert_eq!(body["model"], "m1");
         assert!(base.get("tools").is_none());
@@ -2300,5 +2803,233 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("未配置任何消息平台"));
+    }
+
+    // ---- executeQueries（第二条取数通道）----
+
+    #[test]
+    fn execute_queries_url_handles_group_and_personal_workspace() {
+        let base = "https://api.powerbi.cn/v1.0/myorg";
+        assert_eq!(
+            build_execute_queries_url(base, "g1", "ds1"),
+            "https://api.powerbi.cn/v1.0/myorg/groups/g1/datasets/ds1/executeQueries"
+        );
+        assert_eq!(
+            build_execute_queries_url(base, "", " ds1 "),
+            "https://api.powerbi.cn/v1.0/myorg/datasets/ds1/executeQueries"
+        );
+        assert_eq!(
+            build_execute_queries_url("https://api.powerbi.com/v1.0/myorg/", "ME", "ds1"),
+            "https://api.powerbi.com/v1.0/myorg/datasets/ds1/executeQueries"
+        );
+    }
+
+    #[test]
+    fn execute_queries_body_is_single_query_with_nulls_included() {
+        let body = build_execute_queries_body("  EVALUATE TOPN(5, Sales)  ");
+        assert_eq!(body["queries"].as_array().unwrap().len(), 1);
+        assert_eq!(body["queries"][0]["query"], "EVALUATE TOPN(5, Sales)");
+        assert_eq!(body["serializerSettings"]["includeNulls"], true);
+        assert!(body["queries"][0].get("query").is_some());
+        assert!(body.get("datasetMode").is_none());
+    }
+
+    #[test]
+    fn parse_execute_queries_maps_columns_rows_and_truncates() {
+        let body = json!({
+            "results": [{
+                "tables": [{
+                    "rows": [["华东", 120.5], ["华南", null]],
+                    "columns": [
+                        {"name": "Region", "dataType": "string"},
+                        {"name": "Amount", "dataType": "double"}
+                    ]
+                }]
+            }]
+        });
+        let out = parse_execute_queries_response(&body, 200).unwrap();
+        assert_eq!(out["columns"], json!(["Region", "Amount"]));
+        assert_eq!(out["rows"], json!([["华东", 120.5], ["华南", null]]));
+        assert_eq!(out["rowCount"], 2);
+        assert_eq!(out["truncated"], false);
+
+        // 超过上限：只保留前 max_rows 行，rowCount 记总行数并标记 truncated
+        let rows: Vec<Value> = (0..250).map(|i| json!([i])).collect();
+        let big = json!({
+            "results": [{ "tables": [{ "rows": rows, "columns": [{"name": "n"}] }] }]
+        });
+        let cut = parse_execute_queries_response(&big, 200).unwrap();
+        assert_eq!(cut["rows"].as_array().unwrap().len(), 200);
+        assert_eq!(cut["rowCount"], 250);
+        assert_eq!(cut["truncated"], true);
+        assert_eq!(cut["rows"][199][0], 199);
+
+        // 空结果
+        let empty = parse_execute_queries_response(&json!({"results": [{"tables": []}]}), 200).unwrap();
+        assert_eq!(empty["columns"], json!([]));
+        assert_eq!(empty["rows"], json!([]));
+        assert_eq!(empty["rowCount"], 0);
+        assert_eq!(empty["truncated"], false);
+
+        // results[0].error 视为查询失败并透出消息
+        let failed = json!({"results": [{"error": {"code": "QueryExecutionError", "message": "Column 'X' cannot be found"}}]});
+        let err = parse_execute_queries_response(&failed, 200).unwrap_err();
+        assert!(err.contains("Column 'X' cannot be found"), "got: {err}");
+        // 顶层 error 同样视为失败
+        let top = json!({"error": {"code": "InvalidRequest", "message": "bad request"}});
+        let err2 = parse_execute_queries_response(&top, 200).unwrap_err();
+        assert!(err2.contains("bad request"), "got: {err2}");
+    }
+
+    #[test]
+    fn execute_queries_error_mapping_covers_400_401_403_404() {
+        let body400 = json!({
+            "error": {
+                "code": "InvalidRequest",
+                "message": "DAX query error",
+                "pbi:error": {
+                    "code": "QueryExecutionError",
+                    "message": "DAX query error",
+                    "details": [{
+                        "code": "QueryExecutionError",
+                        "message": "The name 'Sales2' does not exist"
+                    }]
+                }
+            }
+        })
+        .to_string();
+        let e400 = map_execute_queries_error(400, &body400);
+        assert!(e400.starts_with("DAX 查询无效："), "got: {e400}");
+        assert!(e400.contains("The name 'Sales2' does not exist"), "got: {e400}");
+        // 外层与内层消息去重，不重复拼接同一句
+        assert_eq!(e400.matches("DAX query error").count(), 1, "got: {e400}");
+        // 非 JSON 的 400 回退原始文本
+        let e400_plain = map_execute_queries_error(400, "bad dax syntax");
+        assert!(e400_plain.contains("bad dax syntax"), "got: {e400_plain}");
+        assert!(map_execute_queries_error(400, "").contains("DAX 查询无效"));
+
+        assert_eq!(
+            map_execute_queries_error(401, "{}"),
+            "登录已过期或凭据无效，请重新登录"
+        );
+        let e403 = map_execute_queries_error(403, r#"{"error":{"message":"forbidden"}}"#);
+        assert!(e403.contains("没有查询该数据集的权限"), "got: {e403}");
+        let e404 = map_execute_queries_error(404, "");
+        assert!(e404.contains("未找到该数据集"), "got: {e404}");
+        assert!(map_execute_queries_error(429, "").contains("过于频繁"));
+        // 其它状态码沿用通用映射
+        assert!(map_execute_queries_error(500, "oops").contains("Power BI 接口返回 500"));
+    }
+
+    #[test]
+    fn extract_pbi_error_message_reads_nested_details() {
+        let body = r#"{"error":{"code":"BadRequest","message":"","pbi:error":{"details":[{"message":"Measure not found"},{"message":"Measure not found"},{"message":"Check model"}]}}}"#;
+        assert_eq!(
+            extract_pbi_error_message(body),
+            "Measure not found；Check model"
+        );
+        assert_eq!(extract_pbi_error_message("plain text"), "plain text");
+    }
+
+    fn view_fixture(columns: &[&str], rows: Value) -> Value {
+        json!({"columns": columns, "rows": rows, "rowCount": rows.as_array().map(|a| a.len()).unwrap_or(0), "truncated": false})
+    }
+
+    #[test]
+    fn parse_model_schema_from_info_view_and_info_fallback() {
+        // INFO.VIEW.*：直接带 Table / Name / DataType
+        let tables_resp = view_fixture(
+            &["ID", "Name", "IsHidden"],
+            json!([[1, "日期", false], [2, "销售", false], [3, "辅助", true]]),
+        );
+        let tables = parse_model_tables(&tables_resp);
+        assert_eq!(tables.len(), 3);
+        assert_eq!(tables[1], ModelTable { id: "2".into(), name: "销售".into(), hidden: false });
+        assert!(tables[2].hidden);
+
+        let cols_resp = view_fixture(
+            &["Name", "Table", "DataType", "IsHidden"],
+            json!([
+                ["地区", "销售", "string", false],
+                ["金额", "销售", "double", false],
+                ["隐藏列", "销售", "int64", true]
+            ]),
+        );
+        let cols = parse_model_columns(&cols_resp, &tables);
+        assert_eq!(cols.len(), 3);
+        assert_eq!(cols[0].table, "销售");
+        assert_eq!(cols[2].data_type, "int64");
+        assert!(cols[2].hidden);
+
+        let ms_resp = view_fixture(
+            &["Name", "Table", "DataType", "IsHidden", "Description"],
+            json!([
+                ["销售额", "销售", "double", false, "总销售额（含税）"],
+                ["同比", "销售", "double", false, ""]
+            ]),
+        );
+        let measures = parse_model_measures(&ms_resp, &tables);
+        assert_eq!(measures.len(), 2);
+        assert_eq!(measures[0].table, "销售");
+        assert_eq!(measures[0].description, "总销售额（含税）");
+
+        // INFO.* 回退：列/度量值只有 TableID，需要用 INFO.TABLES 的 ID→Name 关联
+        let info_cols = view_fixture(
+            &["TableID", "ExplicitName", "ExplicitDataType", "InferredDataType", "IsHidden"],
+            json!([
+                [2, "地区", "String", "String", false],
+                [1, "日期", "", "DateTime", false]
+            ]),
+        );
+        let info_parsed = parse_model_columns(&info_cols, &tables);
+        assert_eq!(info_parsed[0].table, "销售");
+        assert_eq!(info_parsed[1].table, "日期");
+        assert_eq!(info_parsed[1].data_type, "DateTime");
+        let info_ms = view_fixture(
+            &["TableID", "Name", "DataType", "IsHidden"],
+            json!([[2, "销售额", "Double", false]]),
+        );
+        let info_measures = parse_model_measures(&info_ms, &tables);
+        assert_eq!(info_measures[0].table, "销售");
+        assert_eq!(info_measures[0].data_type, "Double");
+
+        // 紧凑文本：按表分组统计，含类型 / 隐藏 / 描述
+        let out = format_model_schema(&tables, &cols, &measures, "", MODEL_SCHEMA_MAX_CHARS);
+        assert!(!out.truncated);
+        assert_eq!((out.tables, out.columns, out.measures), (3, 3, 2));
+        assert!(out.text.starts_with("表 (3): 日期、销售、辅助 [隐藏]"), "got: {}", out.text);
+        assert!(out.text.contains("列 (3):"));
+        assert!(out.text.contains("- 销售[地区] (string)"));
+        assert!(out.text.contains("- 销售[隐藏列] (int64, 隐藏)"));
+        assert!(out.text.contains("度量值 (2):"));
+        assert!(out.text.contains("- 销售[销售额] (double) — 总销售额（含税）"));
+        assert!(out.text.contains("- 销售[同比] (double)"));
+
+        // 按表过滤（大小写不敏感、去空白）
+        let one = format_model_schema(&tables, &cols, &measures, " 销售 ", MODEL_SCHEMA_MAX_CHARS);
+        assert_eq!((one.tables, one.columns, one.measures), (1, 3, 2));
+        assert!(one.text.starts_with("表 (1): 销售"), "got: {}", one.text);
+        assert!(!one.text.contains("日期"));
+        let none = format_model_schema(&tables, &cols, &measures, "不存在", MODEL_SCHEMA_MAX_CHARS);
+        assert_eq!((none.tables, none.columns, none.measures), (0, 0, 0));
+    }
+
+    #[test]
+    fn format_model_schema_truncates_by_line_budget() {
+        let tables = vec![ModelTable { id: "1".into(), name: "销售".into(), hidden: false }];
+        let cols: Vec<ModelColumn> = (0..200)
+            .map(|i| ModelColumn {
+                table: "销售".into(),
+                name: format!("列{i}"),
+                data_type: "string".into(),
+                hidden: false,
+            })
+            .collect();
+        let out = format_model_schema(&tables, &cols, &[], "", 600);
+        assert!(out.truncated);
+        assert!(out.text.chars().count() <= 600 + 40, "len={}", out.text.chars().count());
+        assert!(out.text.contains("已截断"));
+        // 统计仍是完整数量，便于告知模型
+        assert_eq!(out.columns, 200);
     }
 }

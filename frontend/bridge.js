@@ -2429,6 +2429,23 @@ async function browse_folder() {
         });
     }
 
+    async function cloudQueryDax(args) {
+        const a = args || {};
+        return await ti("cloud_query_dax", {
+            workspace_id: a.workspaceId !== undefined ? a.workspaceId : (a.workspace_id || ""),
+            dataset_id: a.datasetId !== undefined ? a.datasetId : (a.dataset_id || ""),
+            dax: a.dax || "",
+        });
+    }
+    async function cloudModelSchema(args) {
+        const a = args || {};
+        return await ti("cloud_model_schema", {
+            workspace_id: a.workspaceId !== undefined ? a.workspaceId : (a.workspace_id || ""),
+            dataset_id: a.datasetId !== undefined ? a.datasetId : (a.dataset_id || ""),
+            table: a.table || "",
+        });
+    }
+
     async function dax_list_functions(args) {
         const a = args || {};
         return await ti("dax_list_functions", {
@@ -2456,6 +2473,7 @@ async function browse_folder() {
         cloudLogin, cloudStatus, cloudLogout, cloudGetRemembered, cloudListRemembered,
         cloudUseRemembered, cloudDeleteRemembered, cloudClearRemembered,
         cloudListWorkspaces, cloudListReports, cloudOpenReport, cloudAiChat,
+        cloudQueryDax, cloudModelSchema,
         // pbi
         dotnet_status, scan_ports, connect_pbi, set_current_pbi_name, get_model_tree,
         update_model_item, add_measure, delete_measure, batch_delete_measures,
