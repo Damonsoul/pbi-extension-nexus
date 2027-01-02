@@ -19,12 +19,16 @@ const ROOT = path.join(__dirname, '..');
 const i18nSrc = fs.readFileSync(path.join(ROOT, 'frontend', 'nexus-i18n.js'), 'utf8');
 const errorsSrc = fs.readFileSync(path.join(ROOT, 'frontend', 'js', 'i18n_errors.js'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(ROOT, 'frontend', 'index.html'), 'utf8');
+const langZh = JSON.parse(fs.readFileSync(path.join(ROOT, 'frontend', 'lang', 'zh.json'), 'utf8'));
+const langEn = JSON.parse(fs.readFileSync(path.join(ROOT, 'frontend', 'lang', 'en.json'), 'utf8'));
 
 function makeWindow(bodyHtml = '') {
   const dom = new JSDOM(`<!doctype html><html><body>${bodyHtml}</body></html>`, {
     url: 'http://localhost/',
     runScripts: 'outside-only',
   });
+  // 单一来源字典：测试直接注入 frontend/lang/*.json（浏览器内由 i18n_errors.js 自行加载）
+  dom.window.__nexusLangData = { zh: langZh, en: langEn };
   dom.window.eval(i18nSrc);
   dom.window.eval(errorsSrc);
   return dom.window;
@@ -124,7 +128,7 @@ test('英文界面：聊天收尾说明标记本地化；未收录的中文错�
 
   const unknownZh = '某个尚未收录错误码的中文错误';
   const fallback = loc(w, 'en', unknownZh);
-  assert.strictEqual(fallback, w.nexusErrorI18n.GENERIC_EN);
+  assert.strictEqual(fallback, w.nexusErrorI18n.genericEn());
   assert.doesNotMatch(fallback, /[\u4e00-\u9fff]/);
   // 未带标记的英文技术错误原样保留
   assert.strictEqual(loc(w, 'en', 'connection refused'), 'connection refused');
@@ -140,9 +144,9 @@ test('nexusLocalizeContent 只处理带标记的内容，普通文本原样返�
   assert.strictEqual(w.nexusLocalizeContent(marked), '⚠️ 模型在工具执行后没有继续回复（连接可能中断）。发送「继续」我会接着处理。');
 });
 
-test('Rust 侧所有错误码都在 i18n_errors.js 中有英文模板', () => {
+test('Rust 侧所有错误码都在 frontend/lang 字典中有英文/中文模板', () => {
   const w = makeWindow();
-  const en = w.nexusErrorI18n.EN;
+  const enCodes = new Set(w.nexusErrorI18n.codes);
   const srcDir = path.join(ROOT, 'src');
   const codes = new Set();
   const walk = (dir) => {
@@ -159,12 +163,34 @@ test('Rust 侧所有错误码都在 i18n_errors.js 中有英文模板', () => {
   };
   walk(srcDir);
   assert.ok(codes.size > 100, `扫描到的错误码过少: ${codes.size}`);
-  const missing = [...codes].filter((c) => !Object.prototype.hasOwnProperty.call(en, c));
-  assert.deepStrictEqual(missing, [], `缺少英文模板的错误码: ${missing.join(', ')}`);
-  // error_hints 的 9 个对话错误码也必须有映射
-  for (const c of ['tool_reject', 'auth', 'quota', 'model_missing', 'context_overflow', 'upstream_reset', 'timeout', 'network', 'unknown']) {
-    assert.ok(w.nexusErrorI18n.CHAT_ERRORS[c], `缺少对话错误英文模板: ${c}`);
+  const missing = [...codes].filter((c) => c.startsWith('CHAT_') ? false : !enCodes.has(c));
+  assert.deepStrictEqual(missing, [], `缺少字典模板的错误码: ${missing.join(', ')}`);
+  // CHAT_* 收尾说明映射到 chat.<name> key
+  for (const c of codes) {
+    if (!c.startsWith('CHAT_')) continue;
+    const key = 'chat.' + c.slice(5).toLowerCase();
+    assert.ok(typeof langEn[key] === 'string' && langEn[key], `缺少英文模板: ${key}`);
+    assert.ok(typeof langZh[key] === 'string' && langZh[key], `缺少中文模板: ${key}`);
   }
+  // error_hints 的 9 个对话错误码也必须有映射（chat.error.<code>）
+  const chatCodes = new Set(w.nexusErrorI18n.chatCodes);
+  for (const c of ['tool_reject', 'auth', 'quota', 'model_missing', 'context_overflow', 'upstream_reset', 'timeout', 'network', 'unknown']) {
+    assert.ok(chatCodes.has(c), `缺少对话错误字典条目: chat.error.${c}`);
+  }
+});
+
+test('keyed 字典：nexusT / data-i18n 按 key 取当前语言文案（settings.* / updater.*）', () => {
+  const w = makeWindow('<div id="s" data-i18n="settings.profile_deleted">settings.profile_deleted</div>');
+  w.nexusApplyLang('zh');
+  assert.strictEqual(w.nexusT('updater.checking'), '正在检查更新...');
+  assert.strictEqual(w.nexusT('settings.http_timeout_saved'), '已保存：{timeout} 秒，重试 {retry} 次（立即生效，无需重启）');
+  assert.strictEqual(w.document.getElementById('s').textContent, '配置已删除');
+  // 未命中的普通英文文本仍走旧词典 / 原样返回
+  assert.strictEqual(w.nexusT('Save failed: '), '保存失败：');
+  w.nexusApplyLang('en');
+  assert.strictEqual(w.nexusT('updater.checking'), 'Checking for updates...');
+  assert.strictEqual(w.document.getElementById('s').textContent, 'Configuration deleted');
+  assert.strictEqual(w.nexusT('not-a-key'), 'not-a-key');
 });
 
 test('审批弹窗文案随界面语言切换（zh 中文 / en 英文，不再中英混杂）', () => {

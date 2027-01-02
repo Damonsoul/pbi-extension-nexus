@@ -11,6 +11,6 @@
    - 代理：`HTTP_PROXY=http://127.0.0.1:7897`、`HTTPS_PROXY=http://127.0.0.1:7897`
    - 避免 sandbox 下 C 构建脚本写系统 TEMP 失败：`TEMP/TMP` 指向 `rust/.tmp`
    - 避免 `/Z7` 调试记录问题：`CARGO_PROFILE_DEV_DEBUG=0`、`CARGO_PROFILE_TEST_DEBUG=0`
-9. **语言系统**：页面内文案统一走 `frontend/nexus-i18n.js` 的中英词典（DOM 文本节点 + title/placeholder/aria-label），聊天内容不翻译；右上角按钮切换语言并持久化到 `nexus_ui_lang`。
+9. **语言系统**：页面内文案统一走 `frontend/nexus-i18n.js` 的中英词典（DOM 文本节点 + title/placeholder/aria-label），聊天内容不翻译；右上角按钮切换语言并持久化到 `nexus_ui_lang`。新增文案按 key 写入 `frontend/lang/zh.json` 与 `frontend/lang/en.json`（模块前缀 `errors.*` / `chat.*` / `settings.*` / `updater.*`），代码里只写 key；提交前跑 `node frontend/test/i18n-check.mjs`（CI 必跑），安装 pre-commit 钩子用 `git config core.hooksPath .githooks`（见 `docs/DECISIONS.md` ADR-016「新增文案流程」）。
 10. **测试**：每次改动后运行 `cargo check` 与 `cargo test`；前端改动后运行 `node --test tests/bridge.test.js tests/nexus_i18n.test.js`。项目为纯 Rust + Tauri，不依赖 Python 运行时。
 11. **提交**：小步提交到 master，提交信息简洁中文；不自动推送远端，除非用户明确要求。

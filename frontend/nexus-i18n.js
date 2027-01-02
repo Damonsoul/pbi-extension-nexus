@@ -768,10 +768,24 @@
     //    zh 模式不允许输出纯英文（除非原文就是英文）。没有这条守卫，en 模式会把
     //    英文原文翻成中文、zh 模式会把中文原文翻回英文。
     function hasCJK(s) { return /[一-鿿]/.test(s); }
+    // 新 keyed 字典（frontend/lang/zh.json / en.json，由 i18n_errors.js 暴露为
+    // window.nexusDict）：text 恰为字典 key（如 settings.* / updater.* / errors.*）时
+    // 直接按当前语言取词；未命中返回 null，继续走旧的源文本词典。
+    function dictLookup(text, lang) {
+        try {
+            if (window.nexusDict && typeof window.nexusDict.t === "function") {
+                var v = window.nexusDict.t(text, lang);
+                if (typeof v === "string" && v) return v;
+            }
+        } catch (e) { /* 忽略 */ }
+        return null;
+    }
     function translation(text, lang) {
         if (!text) return null;
         var raw = text.trim();
         if (!raw) return null;
+        var keyed = dictLookup(raw, lang);
+        if (keyed !== null) return keyed;
         var dict = DICT[lang];
         if (!dict) return null;
         var mapped = dict[raw];
@@ -964,6 +978,9 @@
     window.nexusT = function (text) {
         if (!text) return text;
         var lang = appliedLang || "zh";
+        // keyed 字典（frontend/lang/*.json）优先：代码里写 key 即可取到当前语言文案。
+        var keyed = dictLookup(text, lang);
+        if (keyed !== null) return keyed;
         if (lang === "en") return text;
         var mapped = translation(text, lang);
         return mapped || text;

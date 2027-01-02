@@ -111,6 +111,22 @@
 - **理由**：线上会话（2026-12-06/12-11）反复出现「聊着聊着执行完工具就断了且无任何提示」。排查确认三条静默路径：① 6 轮耗尽循环自然退出，照常落盘 + 发 chat-done，模型拿不到最后一次工具结果；② 网关把上游 5xx 包进 HTTP 200 事件流，代码只读 choices/usage，错误被丢弃当正常结束；③ 模型空响应（网关死亡返回空流）被当成功返回。全部静默，前端零提示。
 - **取舍**：轮数不做成配置项——上限是防失控的护栏而非用户偏好，20 轮（每轮可批量多工具调用）已远超实测会话的最大 6 轮；「继续」由用户手动触发，不做自动续跑（避免上限被架空、也避免失控的自动循环烧 token）。
 
+## ADR-016 · 双语遗漏门禁：单一来源字典 + i18n-check（2027-01-02）
+
+- **决策**：用户可见文案按模块前缀扁平 key 存入 `frontend/lang/zh.json` 与 `frontend/lang/en.json`（`errors.*` / `chat.*` / `settings.*` / `updater.*`）；代码里只写 key，Rust 错误走错误码（`nx_err` / `nx_errp`）→ 前端按语言查表，Rust 里的中文原文只作 fallback。`frontend/test/i18n-check.mjs` 在 CI（与 `node --test` 同一个 job，单独一步 `node frontend/test/i18n-check.mjs`）检查：
+  - `missing-translation`：一侧有另一侧没有或为空串 → 失败（不设 baseline）；
+  - `placeholder-mismatch`：同一 key 的 `{param}` 占位符两侧不一致 → 失败；
+  - `unused-key`：字典里有但源码未引用 → 只报告不失败；
+  - `raw-string`：源码中的裸中文字符串字面量（排除注释、正则、console.* 参数、测试代码、Rust 带错误码的 fallback 原文、旧 DOM 词典 `frontend/nexus-i18n.js` 与自动生成数据 `frontend/js/dax_functions.js`）与 `frontend/lang/.i18n-baseline.json` 记录的允许数量 N 比对：M > N 失败并列出新增字符串；M ≤ N 通过；M < N 通过并提示下调 baseline（`node frontend/test/i18n-check.mjs --update-baseline`）。
+- **新增文案流程**：
+  1. 加 key：按模块前缀命名（`errors.*` / `chat.*` / `settings.*` / `updater.*`），扁平 key；
+  2. 两份字典都填：`frontend/lang/zh.json` 与 `frontend/lang/en.json` 同时加同一条（`{param}` 占位符两侧一致）；
+  3. 跑 `node frontend/test/i18n-check.mjs`（必须 PASS）；
+  4. 提交：`git commit`（装了 pre-commit 钩子时 `frontend/test/i18n-staged.mjs` 会自动拒绝新增裸中文字符串或字典缺项）。
+- **提交前检查安装**：`git config core.hooksPath .githooks`（仓库内 `.githooks/pre-commit` 调用 `node frontend/test/i18n-staged.mjs`，不改 `.git/hooks`）；也可在 commit 前手动执行 `node frontend/test/i18n-staged.mjs`。脚本只读 `git diff --cached` 与 `git show :path`，不使用 `git add -A`、`commit -a`、`reset --hard`、`checkout --`、`clean`。
+- **理由**：面向英文用户推广后，文案经常只补一侧或直接写裸中文，需要硬门禁兜底；扁平 key 便于 zh/en 直接比对与 diff。
+- **取舍**：历史遗留的裸中文（Rust 提示词/数据表、前端旧文案等）以 baseline 冻结，只拦新增；旧 DOM 词典 `frontend/nexus-i18n.js` 仍按英文源文本索引，新 keyed 字典通过 `window.nexusDict` 优先命中，二者并存。
+
 ## 待定 / 开放问题
 
 - UI 是否需要「零 Web 依赖」的纯原生版本？（当前按 ADR-001 + ADR-009 执行：WebView2 + 自研轻量前端）

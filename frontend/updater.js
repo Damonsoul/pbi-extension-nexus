@@ -79,21 +79,21 @@
         var detailNode = el("nexus-update-progress-detail");
 
         var percent = 0;
-        var label = "Preparing download...";
+        var label = "updater.progress_preparing";
         if (stage === "downloading") {
-            label = "Downloading update...";
+            label = "updater.downloading";
             percent = total > 0 ? Math.min(100, Math.round((downloaded / total) * 100)) : 0;
         } else if (stage === "verifying") {
-            label = "Verifying installer...";
+            label = "updater.progress_verifying";
             percent = 100;
         } else if (stage === "ready") {
-            label = "Ready to install";
+            label = "updater.progress_ready";
             percent = 100;
         } else if (stage === "installing") {
-            label = "Launching installer...";
+            label = "updater.progress_installing";
             percent = 100;
         } else if (stage === "restarting") {
-            label = "Restarting Nexus...";
+            label = "updater.progress_restarting";
             percent = 100;
         }
         if (labelNode) {
@@ -346,10 +346,10 @@
         }
         markAvailable(available);
         if (available) {
-            setStatus("Update available", r.latest_version || "");
+            setStatus("updater.update_available", r.latest_version || "");
             showInstall(true);
         } else {
-            setStatus("Up to date", r && r.current_version ? r.current_version : "");
+            setStatus("updater.up_to_date", r && r.current_version ? r.current_version : "");
             showInstall(false);
         }
         return available;
@@ -358,15 +358,15 @@
     window.nexusCheckUpdate = async function (manual) {
         if (_checking) return;
         var a = api();
-        if (!a || !a.updater_check) { setStatus("Updates are unavailable in this environment"); return; }
+        if (!a || !a.updater_check) { setStatus("updater.unavailable"); return; }
         _checking = true;
-        setStatus("Checking for updates...");
+        setStatus("updater.checking");
         nexusCenterToast(t("Checking for updates..."));
         try {
             var r = await a.updater_check();
             if (!r || r.success === false) {
                 var reason = updaterFailureMessage(r);
-                setStatus("Update check failed", reason);
+                setStatus("updater.check_failed", reason);
                 if (manual && typeof window.nexusAlert === "function") {
                     window.nexusAlert(reason, t("Check for updates"));
                 }
@@ -378,7 +378,7 @@
             if (r.update_available) showModal();
             else showLatestPrompt(r);
         } catch (e) {
-            setStatus("Update check failed", updaterFailureMessage({ msg: String((e && e.message) || e) }));
+            setStatus("updater.check_failed", updaterFailureMessage({ msg: String((e && e.message) || e) }));
             showInstall(false);
         } finally {
             _checking = false;
@@ -387,7 +387,7 @@
 
     window.nexusInstallUpdate = async function () {
         var a = api();
-        if (!a || !a.updater_install) { setStatus("Updates are unavailable in this environment"); return; }
+        if (!a || !a.updater_install) { setStatus("updater.unavailable"); return; }
         if (_installing) return;
         if (_readyInstallerPath) {
             // 已经下载并通过校验：不再重新下载，直接重新弹出重启确认框。
@@ -398,7 +398,7 @@
         _installing = true;
         var target = _latest && _latest.asset_name;
         showInstall(false);
-        setStatus("Downloading update...");
+        setStatus("updater.downloading");
         resetProgress();
         updateProgress("resolving", 0, 0);
         // 下载期间保持弹窗打开，把进度直接画在弹窗里；不再关闭弹窗让用户看不到反馈。
@@ -410,7 +410,7 @@
             var r = await a.updater_install(target || undefined);
             if (!r || r.success === false) {
                 var failMsg = (r && (r.msg || r.error)) || "Unknown error";
-                setStatus("Update failed", failMsg);
+                setStatus("updater.update_failed", failMsg);
                 showInstall(true);
                 showManualDownload(failMsg);
                 if (typeof window.nexusAlert === "function") {
@@ -422,7 +422,7 @@
             var readyPath = String((r && r.path) || "").trim();
             if (!readyPath) {
                 var noPathMsg = "Update failed: installer path is missing";
-                setStatus("Update failed", noPathMsg);
+                setStatus("updater.update_failed", noPathMsg);
                 showInstall(true);
                 if (typeof window.nexusAlert === "function") {
                     window.nexusAlert(noPathMsg, t("Update failed"));
@@ -431,13 +431,13 @@
             }
             _readyInstallerPath = readyPath;
             _readyInstallerVersion = String((r && r.version) || (_latest && _latest.latest_version) || "");
-            setStatus("Update ready to install");
+            setStatus("updater.ready");
             updateProgress("ready", 0, 0);
             hideModal();
             showRestartModal();
         } catch (e) {
             var errMsg = String((e && e.message) || e);
-            setStatus("Update failed", errMsg);
+            setStatus("updater.update_failed", errMsg);
             showInstall(true);
             showManualDownload(errMsg);
             if (typeof window.nexusAlert === "function") {
@@ -454,7 +454,7 @@
     window.nexusUpdateRestartLater = function () {
         hideRestartModal();
         if (_readyInstallerPath) {
-            setStatus("Update ready to install");
+            setStatus("updater.ready");
             showInstall(true);
         }
     };
@@ -463,7 +463,7 @@
     window.nexusConfirmRestartInstall = async function () {
         var a = api();
         if (!a || !a.updater_launch_installer) {
-            setStatus("Updates are unavailable in this environment");
+            setStatus("updater.unavailable");
             return;
         }
         if (_launching) return;
@@ -481,20 +481,20 @@
             var r = await a.updater_launch_installer(path);
             if (!r || r.success === false) {
                 var failMsg = (r && (r.msg || r.error)) || "Unknown error";
-                setStatus("Update failed", failMsg);
+                setStatus("updater.update_failed", failMsg);
                 showInstall(true);
                 if (typeof window.nexusAlert === "function") {
                     window.nexusAlert(failMsg, t("Update failed"));
                 }
                 return;
             }
-            setStatus("Installer launched");
+            setStatus("updater.installer_launched");
             updateProgress("restarting", 0, 0);
             hideRestartModal();
             await exitForUpdate();
         } catch (e) {
             var errMsg = String((e && e.message) || e);
-            setStatus("Update failed", errMsg);
+            setStatus("updater.update_failed", errMsg);
             showInstall(true);
             if (typeof window.nexusAlert === "function") {
                 window.nexusAlert(errMsg, t("Update failed"));
