@@ -15,6 +15,23 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Verify release notes exist
+        id: notes
+        shell: pwsh
+        run: |
+          # 发版硬规则：每个 tag 必须带 docs/RELEASE_NOTES_<ver>.md。
+          # 该文件既是 GitHub Release 正文，也是客户端更新弹窗里「更新内容」的来源；
+          # 缺失时在长构建开始前直接失败，不发布没有更新说明的 Release。
+          $tag = "${{ github.ref_name }}"
+          $ver = $tag.TrimStart('v')
+          $path = "docs/RELEASE_NOTES_$ver.md"
+          if (-not (Test-Path $path)) { throw "缺少发布说明文件 $path，请先补充后再发版" }
+          $size = (Get-Item $path).Length
+          if ($size -lt 100) { throw "发布说明文件 $path 内容过短（$size 字节），请补全后再发版" }
+          "path=$path" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Release notes: $path ($size bytes)"
+
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
@@ -125,7 +142,9 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
-          generate_release_notes: true
+          # Release 正文取自发版说明文件（客户端更新器读取同一份内容作为更新说明）。
+          body_path: ${{ steps.notes.outputs.path }}
+          generate_release_notes: false
           draft: false
           prerelease: false
 

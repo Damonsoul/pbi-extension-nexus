@@ -465,3 +465,71 @@ test('防重复点击：安装进行中再次触发不发起第二次请求', as
   await second;
   assert.strictEqual(h.calls.install.length, 1, '并发第二次调用应被忽略');
 });
+
+/* ===== 多版本更新内容（当前版本 → 最新版本之间全部版本） ===== */
+
+test('更新弹窗按版本从新到旧展示当前版本到最新版本之间的全部更新内容', async () => {
+  const h = harness({ checkResult: {
+    success: true, update_available: true, current_version: '2.2.20', latest_version: '2.2.22',
+    asset_name: 'setup.exe', release_name: 'v2.2.22',
+    release_notes: 'Latest only body',
+    release_notes_list: [
+      { version: '2.2.22', name: 'v2.2.22', notes: '## v2.2.22\n- library fix', url: 'https://github.com/o/r/releases/tag/v2.2.22' },
+      { version: 'v2.2.21', name: 'v2.2.21', notes: '## v2.2.21\n- provenance tags', url: 'https://github.com/o/r/releases/tag/v2.2.21' },
+    ],
+    release_url: 'https://github.com/o/r/releases/tag/v2.2.22',
+  } });
+  await h.w.nexusCheckUpdate(true);
+  const html = h.elements['nexus-update-modal-notes'].innerHTML;
+  assert.match(html, /v2\.2\.22/);
+  assert.match(html, /library fix/);
+  assert.match(html, /v2\.2\.21/);
+  assert.match(html, /provenance tags/);
+  // 新版本在前，旧版本在后；v 前缀不重复（不会出现 vv2.2.21）。
+  assert.ok(html.indexOf('v2.2.22') < html.indexOf('v2.2.21'), '版本应按从新到旧排列');
+  assert.doesNotMatch(html, /vv2\./);
+  assert.doesNotMatch(html, /Latest only body/, '有列表时不再重复渲染单版本 release_notes');
+});
+
+test('后端未给出多版本列表时退回单版本 release_notes 并标注最新版本号', async () => {
+  const h = harness({ checkResult: {
+    success: true, update_available: true, current_version: '2.2.21', latest_version: '2.2.22',
+    release_notes: '- single version note', release_url: 'https://github.com/o/r/releases/tag/v2.2.22',
+  } });
+  await h.w.nexusCheckUpdate(true);
+  const html = h.elements['nexus-update-modal-notes'].innerHTML;
+  assert.match(html, /v2\.2\.22/);
+  assert.match(html, /single version note/);
+});
+
+test('更新内容获取失败时弹窗照常可用，显示暂不可用提示与发布页链接', async () => {
+  const h = harness({ checkResult: {
+    success: true, update_available: true, current_version: '2.2.21', latest_version: '2.2.22',
+    release_notes: '', release_notes_list: [],
+    release_url: 'https://github.com/o/r/releases/tag/v2.2.22',
+  } });
+  h.mk('nexus-update-modal-confirm');
+  await h.w.nexusCheckUpdate(true);
+  assert.strictEqual(h.modal.shown, 1, '更新弹窗仍应弹出');
+  const html = h.elements['nexus-update-modal-notes'].innerHTML;
+  assert.match(html, /Release notes are unavailable right now\./);
+  assert.match(html, /href="https:\/\/github\.com\/o\/r\/releases\/tag\/v2\.2\.22"/);
+  assert.match(html, /Open the release page/);
+  assert.match(h.elements['nexus-update-modal-summary'].innerHTML, /2\.2\.22/);
+  assert.strictEqual(h.elements['nexus-update-modal-confirm'].disabled, false, '更新按钮仍可用');
+});
+
+test('多版本更新内容的正文走 marked + sanitizeHtml，版本标题做 HTML 转义', async () => {
+  const h = harness({ checkResult: {
+    success: true, update_available: true, latest_version: '2.2.22',
+    release_notes_list: [{ version: '<img src=x onerror=alert(1)>', notes: '<b>ok</b>' }],
+  } });
+  await h.w.nexusCheckUpdate(true);
+  const html = h.elements['nexus-update-modal-notes'].innerHTML;
+  assert.doesNotMatch(html, /<img/, '版本标题必须转义，不得注入标签');
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /ok/);
+  // 源码层面：正文必须经 renderNotes（marked + sanitizeHtml），不得直接 innerHTML 原始 notes。
+  assert.match(code, /renderNotes\(notes\)/);
+  assert.match(code, /sanitizeHtml\(window\.marked\.parse/);
+});

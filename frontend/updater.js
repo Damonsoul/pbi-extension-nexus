@@ -248,14 +248,51 @@
         }
         return escapeHtml(fallback);
     }
+    /** 归一化版本号：去掉 v 前缀，用于更新内容小标题。 */
+    function normalizeVersion(v) {
+        return String(v === null || v === undefined ? "" : v).trim().replace(/^v/i, "");
+    }
+    function notesSectionHtml(version, notes) {
+        var ver = normalizeVersion(version);
+        return '<div class="nexus-update-notes-version mb-3">'
+            + (ver ? '<div class="fw-semibold mb-1">v' + escapeHtml(ver) + "</div>" : "")
+            + '<div class="nexus-update-notes-body">' + renderNotes(notes) + "</div>"
+            + "</div>";
+    }
+    /**
+     * 渲染「当前版本 → 最新版本」之间各版本的更新内容（后端按版本从新到旧给出
+     * release_notes_list）。列表缺失时退回单版本 release_notes；都为空时
+     * 显示「更新内容暂不可用」并给出打开发布页的链接。
+     */
+    function renderReleaseNotes(info) {
+        if (!info) return "";
+        var list = Array.isArray(info.release_notes_list) ? info.release_notes_list : [];
+        var html = [];
+        list.forEach(function (item) {
+            var notes = String((item && item.notes) || "").trim();
+            if (!notes) return;
+            html.push(notesSectionHtml(item && (item.version || item.name), notes));
+        });
+        if (!html.length) {
+            var single = String(info.release_notes || "").trim();
+            if (single) html.push(notesSectionHtml(info.latest_version, single));
+        }
+        if (html.length) return html.join("");
+        var out = '<div class="text-muted">' + escapeHtml(t("Release notes are unavailable right now.")) + "</div>";
+        var url = String(info.release_url || "").trim();
+        if (url) {
+            out += '<div class="mt-1"><a href="' + escapeHtml(url) + '" target="_blank" rel="noopener">'
+                + escapeHtml(t("Open the release page")) + "</a></div>";
+        }
+        return out;
+    }
     function showModal() {
         var node = el("nexusUpdateModal");
         if (!node) return;
         hideManualDownload();
         var notesNode = el("nexus-update-modal-notes");
         if (notesNode && _latest) {
-            var notes = String(_latest.release_notes || "").trim();
-            notesNode.innerHTML = renderNotes(notes);
+            notesNode.innerHTML = renderReleaseNotes(_latest);
         }
         var summary = el("nexus-update-modal-summary");
         if (summary && _latest) {

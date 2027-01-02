@@ -22,7 +22,7 @@
   pair('meta.release.title', 'Release Notes — Nexus', '发布说明 — Nexus');
 
   // Hero
-  pair('hero.badge', 'v2.2.21', 'v2.2.21');
+  pair('hero.badge', 'v2.2.22', 'v2.2.22');
   pair('hero.badge.os', 'Windows 10/11 x64', 'Windows 10/11 x64');
   pair('hero.title1', 'The complete workbench', 'Power BI 语义模型的');
   pair('hero.title2', 'for Power BI semantic models', '全能工作台');
@@ -245,8 +245,24 @@
 
   // ---- Rich release notes (bilingual, rendered by release.html) ----
   const RICH = {
+    "2222": {
+      en: { tag: "v2.2.22", title: "Function marketplace install and .daxlib import fixes", date: "2027-01-02", lead: "Current main line. This release fixes defects when installing functions from the function marketplace and importing .daxlib packages.", bullets: [
+        "Installing from the marketplace without an explicit version now resolves the latest published version, so batch installs no longer fail with an invalid-version error.",
+        "First-letter package directories are matched case-insensitively, and packages are copied to a temporary directory before replacing the existing one, so a failed install no longer loses the installed package.",
+        "Importing .daxlib only strips the directory prefix of the manifest, so packages exported with the manifest at the archive root no longer import lib/functions.tmdl into the wrong place.",
+        "Ids such as . or .. are rejected to prevent wiping the library; importing an existing package name returns conflict and the app asks you to confirm overwriting it; the result reports how many functions were imported.",
+        "Deleting a function that does not exist now returns a failure instead of reporting success."
+      ], link: { href: "docs.html", label: "Documentation" }, download: { label: "Download the latest build" } },
+      zh: { tag: "v2.2.22", title: "函数市场安装与 .daxlib 导入缺陷修复", date: "2027-01-02", lead: "当前 main 主线版本。本次修复函数市场安装与 .daxlib 导入的缺陷。", bullets: [
+        "从函数市场安装未指定版本时按市场最新版解析，批量安装不再报无效版本。",
+        "首字母包目录按小写匹配；安装时先复制到临时目录再替换，失败时不再丢失已安装的旧包。",
+        "导入 .daxlib 只剥离 manifest 所在目录前缀，export 产物（manifest 位于压缩包根目录）导入后 lib/functions.tmdl 不再错位。",
+        "拒绝 .、.. 等非法 id，防止误删函数库；已存在同名包时返回 conflict，由界面确认是否覆盖；导入结果返回导入的函数数量。",
+        "删除不存在的函数时返回失败，不再报成功。"
+      ], link: { href: "docs.html", label: "功能文档" }, download: { label: "下载最新安装包" } }
+    },
     "2221": {
-      en: { tag: "v2.2.21", title: "Answer-level A/B/C provenance tags for Nexus Insight", date: "2027-01-01", lead: "Current main line. Every Nexus Insight answer now ends with an A/B/C provenance badge — Verified, Cited or Unverified — derived by the app from the turn's tool-call trace rather than the model's own self-assessment.", bullets: [
+      en: { tag: "v2.2.21", title: "Answer-level A/B/C provenance tags for Nexus Insight", date: "2027-01-01", lead: "Previous main line. Every Nexus Insight answer now ends with an A/B/C provenance badge — Verified, Cited or Unverified — derived by the app from the turn's tool-call trace rather than the model's own self-assessment.", bullets: [
         "Verified (A): the turn successfully read live report data (current Power BI context, report pages, visual data, filter state, bookmarks), completed a report action (navigate, filter, slicer, bookmark, sort) or sent a message — the answer is backed by live data or a platform receipt.",
         "Cited (B): the answer links to external material while the turn obtained no live report data.",
         "Unverified (C): every tool call in the turn failed, or the answer contains figures although no tool was called (answered from model knowledge).",
@@ -254,7 +270,7 @@
         "Hover or focus a badge to see why it was assigned (successful reads, actions and sends, links cited, failed tool calls); the tag is saved with the message, and older messages are computed from their tool trace.",
         "Scope: the Nexus Insight chat in cloud reports only — the local-model AI chat is unchanged."
       ], link: { href: "docs.html#cloud", label: "Cloud reports & Nexus Insight" }, download: { label: "Download the latest build" } },
-      zh: { tag: "v2.2.21", title: "灵枢回答级 A/B/C 溯源标签", date: "2027-01-01", lead: "当前 main 主线版本。灵枢（云端报表 AI 副驾驶）的每条回答末尾新增 A/B/C 溯源标签——A 已核实、B 有引用、C 未核实；标签由应用按本轮工具调用轨迹确定性派生，不依赖 AI 自评。", bullets: [
+      zh: { tag: "v2.2.21", title: "灵枢回答级 A/B/C 溯源标签", date: "2027-01-01", lead: "上一版 main 主线版本。灵枢（云端报表 AI 副驾驶）的每条回答末尾新增 A/B/C 溯源标签——A 已核实、B 有引用、C 未核实；标签由应用按本轮工具调用轨迹确定性派生，不依赖 AI 自评。", bullets: [
         "A 已核实：本轮成功读取实时报表数据（当前 Power BI 上下文、报表页、图表数据、筛选状态、书签），或成功执行报表操作（翻页、筛选、切片器、应用书签、排序），或成功发送消息——回答有实时数据或平台回执背书。",
         "B 有引用：回答引用了外部链接，但本轮没有拿到实时报表数据。",
         "C 未核实：本轮工具调用全部失败，或没有调用任何工具却给出了含数值的回答（纯模型知识作答）。",

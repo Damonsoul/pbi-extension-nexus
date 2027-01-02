@@ -14,3 +14,4 @@
 9. **语言系统**：页面内文案统一走 `frontend/nexus-i18n.js` 的中英词典（DOM 文本节点 + title/placeholder/aria-label），聊天内容不翻译；右上角按钮切换语言并持久化到 `nexus_ui_lang`。
 10. **测试**：每次改动后运行 `cargo check` 与 `cargo test`；前端改动后运行 `node --test tests/bridge.test.js tests/nexus_i18n.test.js`。项目为纯 Rust + Tauri，不依赖 Python 运行时。
 11. **提交**：小步提交到 master，提交信息简洁中文；不自动推送远端，除非用户明确要求。
+12. **发版必须先写发布说明（硬规则）**：每次发版必须先写 `docs/RELEASE_NOTES_<ver>.md`（如 `docs/RELEASE_NOTES_2.2.23.md`，中英对照，至少含 Highlights / 本次更新），再打 `v<ver>` tag。该文件同时是 GitHub Release 正文（`.github/workflows/release.yml` 通过 `body_path` 读取，文件缺失或过短时工作流在构建前直接失败）和客户端更新弹窗「当前版本 → 最新版本」更新内容的数据源（客户端从 Release 正文读取），缺了它该版本就没有更新说明。发版时同步更新 `docs-site/i18n.js` 的 `RICH` 条目与 `hero.badge`、`docs-site/release.html` 徽标、`README.md` 的当前版本号。
