@@ -281,6 +281,16 @@ body.cloud-ai-resizing { cursor: col-resize; user-select: none; }
 /* 结果区：按工具类型展示（表格 / 标签 / 列表 / 摘要），配色沿用 #3B82F6 强调色与 nx 变量 */
 .cloud-ai-tool-empty { font-size: .72rem; color: var(--nx-text-muted, #6c757d); }
 .cloud-ai-tool-note { font-size: .7rem; color: var(--nx-text-muted, #6c757d); margin-bottom: 4px; }
+/* get_model_schema 人读结构卡片：限高滚动，保持紧凑 */
+.cloud-ai-tool-schema { border: 1px solid var(--nx-border, #dee2e6); border-radius: 6px; background: var(--nx-surface, #fff); font-size: .72rem; }
+.cloud-ai-tool-schema-head { padding: 4px 8px; border-bottom: 1px solid var(--nx-border, #dee2e6); font-weight: 600; color: var(--nx-text, #212529); background: var(--nx-surface-2, #f1f3f5); }
+.cloud-ai-tool-schema-cut { font-weight: 400; color: var(--nx-text-muted, #6c757d); }
+.cloud-ai-tool-schema-body { max-height: 180px; overflow: auto; padding: 4px 8px; display: flex; flex-direction: column; gap: 5px; }
+.cloud-ai-tool-schema-name { font-weight: 600; color: var(--nx-text, #212529); font-family: "Cascadia Code", Consolas, monospace; }
+.cloud-ai-tool-schema-group { padding-left: 8px; color: var(--nx-text, #212529); line-height: 1.5; word-break: break-all; }
+.cloud-ai-tool-schema-none, .cloud-ai-tool-schema-dtype { color: var(--nx-text-muted, #6c757d); }
+.cloud-ai-tool-schema-item { font-family: "Cascadia Code", Consolas, monospace; }
+.cloud-ai-tool-schema-tag { font-size: .62rem; padding: 0 4px; border-radius: 4px; background: rgba(59,130,246,.1); color: #3B82F6; font-weight: 500; }
 .cloud-ai-tool-raw { margin-top: 3px; font-size: .68rem; color: var(--nx-text-muted, #6c757d); font-family: "Cascadia Code", Consolas, monospace; word-break: break-all; }
 .cloud-ai-tool-visual + .cloud-ai-tool-visual { margin-top: 6px; }
 .cloud-ai-tool-visual { border: 1px solid var(--nx-border, #dee2e6); border-radius: 6px; background: var(--nx-surface, #fff); padding: 6px 8px; }

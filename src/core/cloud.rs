@@ -915,9 +915,11 @@ pub fn build_execute_queries_body(dax: &str) -> Value {
 /// 行数超过 max_rows 时只保留前 max_rows 行；`results[0].error` 视为查询失败。
 pub fn parse_execute_queries_response(body: &Value, max_rows: usize) -> Result<Value, String> {
     if let Some(err) = body.get("error").filter(|v| !v.is_null()) {
-        return Err(format!(
-            "DAX 查询失败：{}",
-            pbi_error_message_from_value(err)
+        let detail = pbi_error_message_from_value(err);
+        return Err(nx_errp(
+            "CMD_CLOUD_DAX_QUERY_FAILED",
+            &[("detail", detail.clone())],
+            format!("DAX 查询失败：{detail}"),
         ));
     }
     let first = body
@@ -926,9 +928,11 @@ pub fn parse_execute_queries_response(body: &Value, max_rows: usize) -> Result<V
         .and_then(|a| a.first());
     if let Some(first) = first {
         if let Some(err) = first.get("error").filter(|v| !v.is_null()) {
-            return Err(format!(
-                "DAX 查询失败：{}",
-                pbi_error_message_from_value(err)
+            let detail = pbi_error_message_from_value(err);
+            return Err(nx_errp(
+                "CMD_CLOUD_DAX_QUERY_FAILED",
+                &[("detail", detail.clone())],
+                format!("DAX 查询失败：{detail}"),
             ));
         }
     }
@@ -1024,16 +1028,28 @@ pub fn map_execute_queries_error(status: u16, body: &str) -> String {
     match status {
         400 => {
             if msg.is_empty() {
-                "DAX 查询无效，请检查语法与表名列名".to_string()
+                nx_err(
+                    "CMD_CLOUD_DAX_INVALID",
+                    "DAX 查询无效，请检查语法与表名列名",
+                )
             } else {
-                format!("DAX 查询无效：{msg}")
+                nx_errp(
+                    "CMD_CLOUD_DAX_INVALID_DETAIL",
+                    &[("detail", msg.clone())],
+                    format!("DAX 查询无效：{msg}"),
+                )
             }
         }
-        401 => "登录已过期或凭据无效，请重新登录".to_string(),
-        403 => "当前账号没有查询该数据集的权限（需数据集生成权限，且租户已允许执行查询 REST API）"
-            .to_string(),
-        404 => "未找到该数据集（可能已被删除或无权访问）".to_string(),
-        429 => "Power BI 接口请求过于频繁，请稍后重试".to_string(),
+        401 => nx_err("CLOUD_HTTP_401", "登录已过期或凭据无效，请重新登录"),
+        403 => nx_err(
+            "CLOUD_DATASET_QUERY_FORBIDDEN",
+            "当前账号没有查询该数据集的权限（需数据集生成权限，且租户已允许执行查询 REST API）",
+        ),
+        404 => nx_err(
+            "CLOUD_DATASET_NOT_FOUND",
+            "未找到该数据集（可能已被删除或无权访问）",
+        ),
+        429 => nx_err("CLOUD_HTTP_429", "Power BI 接口请求过于频繁，请稍后重试"),
         _ => map_http_error(status, body),
     }
 }
@@ -1075,14 +1091,52 @@ pub struct ModelMeasure {
     pub description: String,
 }
 
-/// 模型结构紧凑文本与统计。
-#[derive(Debug, Clone, PartialEq)]
+/// 模型结构紧凑文本、统计与人读结构化数据。
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ModelSchemaOutput {
+    /// 回传模型的紧凑文本（口径不变，上限 max_chars）。
     pub text: String,
     pub tables: usize,
     pub columns: usize,
     pub measures: usize,
     pub truncated: bool,
+    /// 前端卡片渲染用的结构化数据；截断策略与 text 一致。
+    pub human: ModelSchemaHuman,
+}
+
+/// 人读侧的模型结构：只含语言无关的标识与类型，界面文案由前端字典负责。
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize)]
+pub struct ModelSchemaHuman {
+    pub tables: Vec<HumanTable>,
+    pub columns: usize,
+    pub measures: usize,
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct HumanTable {
+    pub name: String,
+    pub hidden: bool,
+    pub columns: Vec<HumanColumn>,
+    pub measures: Vec<HumanMeasure>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct HumanColumn {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dtype: Option<String>,
+    pub hidden: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct HumanMeasure {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dtype: Option<String>,
+    pub hidden: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 fn resp_columns(resp: &Value) -> Vec<String> {
@@ -1239,13 +1293,31 @@ pub fn parse_model_measures(resp: &Value, tables: &[ModelTable]) -> Vec<ModelMea
 }
 
 /// 把表 / 列 / 度量值裁剪成紧凑文本（可按表过滤），超出 max_chars 按行截断并标注。
+/// `lang` 为 `en` 时输出纯英文骨架标签，中文（默认）保持原有中文骨架。
+/// 表 / 列 / 度量值名称与描述是模型数据，按原样输出，不翻译。
+// i18n-exempt-begin: 模型结构工具输出（面向 LLM 的结构化文本，界面按数据原样展示，不属于界面文案）
 pub fn format_model_schema(
     tables: &[ModelTable],
     columns: &[ModelColumn],
     measures: &[ModelMeasure],
     table_filter: &str,
     max_chars: usize,
+    lang: &str,
 ) -> ModelSchemaOutput {
+    let en = lang.eq_ignore_ascii_case("en");
+    let (label_hidden, label_unknown, notice) = if en {
+        (
+            "[hidden]",
+            "unknown type",
+            "... (truncated: the model schema is long; use the table argument to view one table)",
+        )
+    } else {
+        (
+            "[隐藏]",
+            "未知类型",
+            "…（已截断：模型结构较长，可用 table 参数按表查看）",
+        )
+    };
     let want = table_filter.trim().to_lowercase();
     let keep_table = |name: &str| want.is_empty() || name.trim().to_lowercase() == want;
     let sel_tables: Vec<&ModelTable> = tables.iter().filter(|t| keep_table(&t.name)).collect();
@@ -1258,38 +1330,47 @@ pub fn format_model_schema(
         .iter()
         .map(|t| {
             if t.hidden {
-                format!("{} [隐藏]", t.name)
+                format!("{} {}", t.name, label_hidden)
             } else {
                 t.name.clone()
             }
         })
         .collect();
     lines.push(format!(
-        "表 ({}): {}",
+        "{} ({}): {}",
+        if en { "Tables" } else { "表" },
         table_names.len(),
-        table_names.join("、")
+        table_names.join(if en { ", " } else { "、" })
     ));
-    lines.push(format!("列 ({}):", sel_cols.len()));
+    lines.push(format!(
+        "{} ({}):",
+        if en { "Columns" } else { "列" },
+        sel_cols.len()
+    ));
     for c in &sel_cols {
         let mut meta: Vec<String> = vec![if c.data_type.is_empty() {
-            "未知类型".to_string()
+            label_unknown.to_owned()
         } else {
             c.data_type.clone()
         }];
         if c.hidden {
-            meta.push("隐藏".to_string());
+            meta.push(if en { "hidden" } else { "隐藏" }.to_owned());
         }
         lines.push(format!("- {}[{}] ({})", c.table, c.name, meta.join(", ")));
     }
-    lines.push(format!("度量值 ({}):", sel_measures.len()));
+    lines.push(format!(
+        "{} ({}):",
+        if en { "Measures" } else { "度量值" },
+        sel_measures.len()
+    ));
     for m in &sel_measures {
         let mut meta: Vec<String> = vec![if m.data_type.is_empty() {
-            "未知类型".to_string()
+            label_unknown.to_owned()
         } else {
             m.data_type.clone()
         }];
         if m.hidden {
-            meta.push("隐藏".to_string());
+            meta.push(if en { "hidden" } else { "隐藏" }.to_owned());
         }
         let mut line = format!("- {}[{}] ({})", m.table, m.name, meta.join(", "));
         let desc = m.description.trim();
@@ -1304,7 +1385,6 @@ pub fn format_model_schema(
     let (text, truncated) = if total_chars <= max_chars {
         (lines.join("\n"), false)
     } else {
-        let notice = "…（已截断：模型结构较长，可用 table 参数按表查看）";
         let budget = max_chars.saturating_sub(notice.chars().count() + 1);
         let mut out = String::new();
         let mut used = 0usize;
@@ -1325,14 +1405,93 @@ pub fn format_model_schema(
         out.push_str(notice);
         (out, true)
     };
+    // 人读结构化数据：与 text 共用同一份按行预算的截断结果，保持条目与文本逐行对应。
+    // 预算按「每表 1 行 + 每列 1 行 + 每度量值 1 行」估算，超限时按表顺序裁掉末尾并标记 truncated。
+    let human =
+        build_model_schema_human(&sel_tables, &sel_cols, &sel_measures, truncated, max_chars);
     ModelSchemaOutput {
         text,
         tables: sel_tables.len(),
         columns: sel_cols.len(),
         measures: sel_measures.len(),
         truncated,
+        human,
     }
 }
+
+/// 由同一批筛选后的表 / 列 / 度量值构造人读结构；条目数与 text 的按行预算保持一致。
+fn build_model_schema_human(
+    sel_tables: &[&ModelTable],
+    sel_cols: &[&ModelColumn],
+    sel_measures: &[&ModelMeasure],
+    text_truncated: bool,
+    max_chars: usize,
+) -> ModelSchemaHuman {
+    // 每行大致占用 24 个字符（含类型/隐藏标记），按 text 的预算等比例限制条目总量。
+    let line_budget = (max_chars / 24).max(1);
+    let mut used = 0usize; // 表头 1 行 + 列头 1 行 + 度量值头 1 行
+    let mut tables = Vec::new();
+    let mut truncated = text_truncated;
+
+    for t in sel_tables {
+        if used + 1 > line_budget {
+            truncated = true;
+            break;
+        }
+        used += 1;
+        let mut t_cols = Vec::new();
+        for c in sel_cols.iter().filter(|c| c.table == t.name) {
+            if used + 1 > line_budget {
+                truncated = true;
+                break;
+            }
+            used += 1;
+            t_cols.push(HumanColumn {
+                name: c.name.clone(),
+                dtype: non_empty_opt(&c.data_type),
+                hidden: c.hidden,
+            });
+        }
+        let mut t_measures = Vec::new();
+        for m in sel_measures.iter().filter(|m| m.table == t.name) {
+            if used + 1 > line_budget {
+                truncated = true;
+                break;
+            }
+            used += 1;
+            t_measures.push(HumanMeasure {
+                name: m.name.clone(),
+                dtype: non_empty_opt(&m.data_type),
+                hidden: m.hidden,
+                description: non_empty_opt(m.description.trim()),
+            });
+        }
+        tables.push(HumanTable {
+            name: t.name.clone(),
+            hidden: t.hidden,
+            columns: t_cols,
+            measures: t_measures,
+        });
+        if truncated {
+            break;
+        }
+    }
+    ModelSchemaHuman {
+        tables,
+        columns: sel_cols.len(),
+        measures: sel_measures.len(),
+        truncated,
+    }
+}
+
+fn non_empty_opt(s: &str) -> Option<String> {
+    if s.is_empty() {
+        None
+    } else {
+        Some(s.to_owned())
+    }
+}
+// i18n-exempt-end
 
 /// 把已配置的消息平台列表格式化为系统提示词片段。
 /// 只暴露「名称 / 平台类型 / id / 是否可用」，绝不包含 bot_token、secret 等密钥字段。
@@ -1378,6 +1537,7 @@ pub fn report_copilot_system_prompt(context: &str) -> String {
 }
 
 /// 带消息平台列表的系统提示词：额外注入已配置平台（名称/类型/id）并说明 send_message 用法。
+// i18n-exempt-begin: 灵枢系统提示词（面向 LLM 的提示文本，不属于界面文案）
 pub fn report_copilot_system_prompt_with_platforms(
     context: &str,
     platforms: &[crate::core::messaging::MsgPlatform],
@@ -1427,6 +1587,7 @@ pub fn report_copilot_system_prompt_with_platforms(
 【当前报表上下文】\n{ctx_block}"
     )
 }
+// i18n-exempt-end
 
 /// 与 chat_stream 无工具路径一致的请求体：model / messages / stream / temperature，
 /// 并把 profile.extra_body 浅合并到顶层。
@@ -1454,6 +1615,7 @@ pub fn build_chat_request(
 
 /// 报表副驾驶可调用的前端工具（OpenAI function calling 格式）。
 /// 工具在嵌入的 Power BI 报表上由前端 cloud.js 执行，后端只负责透传工具定义与结果。
+// i18n-exempt-begin: 灵枢工具定义（面向 LLM 的 function calling 描述，不属于界面文案）
 pub fn cloud_copilot_tools() -> Value {
     json!([
         {
@@ -1636,6 +1798,7 @@ pub fn cloud_copilot_tools() -> Value {
         }
     ])
 }
+// i18n-exempt-end
 
 /// 组装云端副驾驶请求消息：system 提示词 + 历史消息 + 本轮工具结果。
 /// tool_results 的 tool_call_id 已出现在 messages 的 role:"tool" 消息中时跳过，避免重复。
@@ -2968,6 +3131,10 @@ mod tests {
         // results[0].error 视为查询失败并透出消息
         let failed = json!({"results": [{"error": {"code": "QueryExecutionError", "message": "Column 'X' cannot be found"}}]});
         let err = parse_execute_queries_response(&failed, 200).unwrap_err();
+        assert_eq!(
+            crate::core::i18n_err::parse(&err).0,
+            "CMD_CLOUD_DAX_QUERY_FAILED"
+        );
         assert!(err.contains("Column 'X' cannot be found"), "got: {err}");
         // 顶层 error 同样视为失败
         let top = json!({"error": {"code": "InvalidRequest", "message": "bad request"}});
@@ -2993,7 +3160,10 @@ mod tests {
         })
         .to_string();
         let e400 = map_execute_queries_error(400, &body400);
-        assert!(e400.starts_with("DAX 查询无效："), "got: {e400}");
+        let e400_code = crate::core::i18n_err::parse(&e400).0;
+        assert_eq!(e400_code, "CMD_CLOUD_DAX_INVALID_DETAIL");
+        let e400_text = crate::core::i18n_err::strip(&e400);
+        assert!(e400_text.starts_with("DAX 查询无效："), "got: {e400_text}");
         assert!(
             e400.contains("The name 'Sales2' does not exist"),
             "got: {e400}"
@@ -3003,15 +3173,28 @@ mod tests {
         // 非 JSON 的 400 回退原始文本
         let e400_plain = map_execute_queries_error(400, "bad dax syntax");
         assert!(e400_plain.contains("bad dax syntax"), "got: {e400_plain}");
-        assert!(map_execute_queries_error(400, "").contains("DAX 查询无效"));
+        let e400_empty = map_execute_queries_error(400, "");
+        assert_eq!(
+            crate::core::i18n_err::parse(&e400_empty).0,
+            "CMD_CLOUD_DAX_INVALID"
+        );
+        assert!(crate::core::i18n_err::strip(&e400_empty).contains("DAX 查询无效"));
 
         assert_eq!(
-            map_execute_queries_error(401, "{}"),
+            crate::core::i18n_err::strip(&map_execute_queries_error(401, "{}")),
             "登录已过期或凭据无效，请重新登录"
         );
         let e403 = map_execute_queries_error(403, r#"{"error":{"message":"forbidden"}}"#);
+        assert_eq!(
+            crate::core::i18n_err::parse(&e403).0,
+            "CLOUD_DATASET_QUERY_FORBIDDEN"
+        );
         assert!(e403.contains("没有查询该数据集的权限"), "got: {e403}");
         let e404 = map_execute_queries_error(404, "");
+        assert_eq!(
+            crate::core::i18n_err::parse(&e404).0,
+            "CLOUD_DATASET_NOT_FOUND"
+        );
         assert!(e404.contains("未找到该数据集"), "got: {e404}");
         assert!(map_execute_queries_error(429, "").contains("过于频繁"));
         // 其它状态码沿用通用映射
@@ -3104,7 +3287,7 @@ mod tests {
         assert_eq!(info_measures[0].data_type, "Double");
 
         // 紧凑文本：按表分组统计，含类型 / 隐藏 / 描述
-        let out = format_model_schema(&tables, &cols, &measures, "", MODEL_SCHEMA_MAX_CHARS);
+        let out = format_model_schema(&tables, &cols, &measures, "", MODEL_SCHEMA_MAX_CHARS, "zh");
         assert!(!out.truncated);
         assert_eq!((out.tables, out.columns, out.measures), (3, 3, 2));
         assert!(
@@ -3122,12 +3305,66 @@ mod tests {
         assert!(out.text.contains("- 销售[同比] (double)"));
 
         // 按表过滤（大小写不敏感、去空白）
-        let one = format_model_schema(&tables, &cols, &measures, " 销售 ", MODEL_SCHEMA_MAX_CHARS);
+        let one = format_model_schema(
+            &tables,
+            &cols,
+            &measures,
+            " 销售 ",
+            MODEL_SCHEMA_MAX_CHARS,
+            "zh",
+        );
         assert_eq!((one.tables, one.columns, one.measures), (1, 3, 2));
         assert!(one.text.starts_with("表 (1): 销售"), "got: {}", one.text);
         assert!(!one.text.contains("日期"));
-        let none = format_model_schema(&tables, &cols, &measures, "不存在", MODEL_SCHEMA_MAX_CHARS);
+        let none = format_model_schema(
+            &tables,
+            &cols,
+            &measures,
+            "不存在",
+            MODEL_SCHEMA_MAX_CHARS,
+            "zh",
+        );
         assert_eq!((none.tables, none.columns, none.measures), (0, 0, 0));
+
+        // 英文界面：骨架标签纯英文，模型数据（表名/列名/描述）原样保留
+        let en = format_model_schema(&tables, &cols, &measures, "", MODEL_SCHEMA_MAX_CHARS, "en");
+        assert_eq!((en.tables, en.columns, en.measures), (3, 3, 2));
+        assert!(
+            en.text.starts_with("Tables (3): 日期, 销售, 辅助 [hidden]"),
+            "got: {}",
+            en.text
+        );
+        assert!(en.text.contains("Columns (3):"));
+        assert!(en.text.contains("- 销售[地区] (string)"));
+        assert!(en.text.contains("- 销售[隐藏列] (int64, hidden)"));
+        assert!(en.text.contains("Measures (2):"));
+        assert!(en
+            .text
+            .contains("- 销售[销售额] (double) — 总销售额（含税）"));
+        assert!(en.text.contains("- 销售[同比] (double)"));
+        assert!(
+            !en.text.contains("表 (") && !en.text.contains("列 (") && !en.text.contains("度量值 (")
+        );
+
+        // 人读结构化输出：语言无关，类型/隐藏/描述只保留非空项
+        let human = serde_json::to_value(&out.human).unwrap();
+        assert_eq!(human["columns"], 3);
+        assert_eq!(human["measures"], 2);
+        assert_eq!(human["truncated"], false);
+        assert_eq!(human["tables"].as_array().unwrap().len(), 3);
+        assert_eq!(human["tables"][2]["name"], "辅助");
+        assert_eq!(human["tables"][2]["hidden"], true);
+        let sales = &human["tables"][1];
+        assert_eq!(sales["name"], "销售");
+        assert_eq!(sales["columns"].as_array().unwrap().len(), 3);
+        assert_eq!(sales["columns"][0]["name"], "地区");
+        assert_eq!(sales["columns"][0]["dtype"], "string");
+        assert_eq!(sales["columns"][2]["hidden"], true);
+        assert_eq!(sales["measures"][0]["name"], "销售额");
+        assert_eq!(sales["measures"][0]["description"], "总销售额（含税）");
+        assert!(sales["measures"][1].get("description").is_none());
+        assert_eq!(sales["measures"][1]["dtype"], "double");
+        assert_eq!(en.human, out.human, "人读结构不随界面语言变化");
     }
 
     #[test]
@@ -3145,7 +3382,7 @@ mod tests {
                 hidden: false,
             })
             .collect();
-        let out = format_model_schema(&tables, &cols, &[], "", 600);
+        let out = format_model_schema(&tables, &cols, &[], "", 600, "zh");
         assert!(out.truncated);
         assert!(
             out.text.chars().count() <= 600 + 40,
@@ -3155,5 +3392,21 @@ mod tests {
         assert!(out.text.contains("已截断"));
         // 统计仍是完整数量，便于告知模型
         assert_eq!(out.columns, 200);
+        // 人读结构同样标记截断，且条目按行预算裁剪（不超文本可见行数）
+        assert_eq!(out.human.columns, 200);
+        assert_eq!(out.human.truncated, true);
+        assert_eq!(out.human.tables.len(), 1);
+        assert!(out.human.tables[0].columns.len() < 200);
+        assert!(out.human.tables[0].columns.len() <= 600 / 24);
+        let human_json = serde_json::to_string(&out.human).unwrap();
+        assert!(
+            !human_json.contains("表 (") && !human_json.contains("已截断"),
+            "人读结构不含中文界面文案"
+        );
+        let en = format_model_schema(&tables, &cols, &[], "", 600, "en");
+        assert!(en.truncated);
+        assert!(en.text.contains(
+            "(truncated: the model schema is long; use the table argument to view one table)"
+        ));
     }
 }

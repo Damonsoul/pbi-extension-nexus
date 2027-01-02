@@ -7,6 +7,11 @@
  * fixable items. Every write goes through bpa_apply_fix and is
  * confirmed with nexusConfirm first; the scan is re-run after a
  * fix so the list always reflects the current model.
+ *
+ * 文案全部来自单一来源字典 frontend/lang/*.json：
+ *   · 界面静态文案：model_health.* key（nexusDict.t(key, lang)）
+ *   · Rust 返回的 finding/fix 文案：带错误码标记 [[nx:CODE|params]]中文，
+ *     由 i18n_errors.js 的 localize(text, lang) 按语言渲染
  * ============================================================== */
 (function () {
     "use strict";
@@ -23,10 +28,10 @@
     };
 
     var SEV_LABEL = {
-        error: ["错误", "Error"],
-        warning: ["警告", "Warning"],
-        suggestion: ["建议", "Suggestion"],
-        info: ["提示", "Info"],
+        error: "model_health.severity_error",
+        warning: "model_health.severity_warning",
+        suggestion: "model_health.severity_suggestion",
+        info: "model_health.severity_info",
     };
     var SEV_CLASS = {
         error: "bg-danger",
@@ -35,10 +40,10 @@
         info: "bg-secondary",
     };
     var TYPE_LABEL = {
-        table: ["表", "Table"],
-        column: ["列", "Column"],
-        measure: ["度量值", "Measure"],
-        relationship: ["关系", "Relationship"],
+        table: "model_health.type_table",
+        column: "model_health.type_column",
+        measure: "model_health.type_measure",
+        relationship: "model_health.type_relationship",
     };
 
     function esc(s) {
@@ -56,14 +61,40 @@
         return "zh";
     }
 
-    function pick(lang, zh, en) {
-        return (lang || getLang()) === "en" ? en : zh;
+    // 字典取词：key → 指定语言文案；字典未加载时回退 key 本身。
+    function mhTr(key, lang) {
+        var l = lang || getLang();
+        try {
+            if (window.nexusDict && typeof window.nexusDict.t === "function") {
+                var v = window.nexusDict.t(key, l);
+                if (typeof v === "string" && v) return v;
+            }
+        } catch (_) {}
+        return key;
+    }
+
+    // 模板取词：把 {name} 占位符替换为 vars 里的值。
+    function mhFmt(key, vars, lang) {
+        return mhTr(key, lang).replace(/\{(\w+)\}/g, function (_, k) {
+            return (vars && Object.prototype.hasOwnProperty.call(vars, k)) ? String(vars[k]) : "";
+        });
+    }
+
+    // Rust 错误/提示文案（带 [[nx:CODE]] 标记）按语言本地化；无标记文本原样返回。
+    function mhLocalize(text, lang) {
+        var s = (text == null) ? "" : String(text);
+        if (!s) return s;
+        try {
+            if (window.nexusErrorI18n && typeof window.nexusErrorI18n.localize === "function") {
+                return window.nexusErrorI18n.localize(s, lang || getLang());
+            }
+        } catch (_) {}
+        return s;
     }
 
     function severityLabel(sev, lang) {
-        var l = lang || getLang();
-        var pair = SEV_LABEL[sev] || [sev, sev];
-        return l === "en" ? pair[1] : pair[0];
+        var key = SEV_LABEL[sev];
+        return key ? mhTr(key, lang) : sev;
     }
 
     function severityClass(sev) {
@@ -71,22 +102,20 @@
     }
 
     function typeLabel(type, lang) {
-        var l = lang || getLang();
-        var pair = TYPE_LABEL[type] || [type || "", type || ""];
-        return l === "en" ? pair[1] : pair[0];
+        var key = TYPE_LABEL[type];
+        return key ? mhTr(key, lang) : (type || "");
     }
 
     function messageFor(finding, lang) {
         var l = lang || getLang();
         if (!finding) return "";
-        if (l === "en") return finding.message_en || finding.message || "";
-        return finding.message || finding.message_en || "";
+        return mhLocalize(finding.message || "", l);
     }
 
     function fixSummary(fix, lang) {
         var l = lang || getLang();
         if (!fix) return "";
-        return l === "en" ? (fix.summary_en || fix.summary || "") : (fix.summary || fix.summary_en || "");
+        return mhLocalize(fix.summary || "", l);
     }
 
     function filterFindings(findings, filter) {
@@ -114,12 +143,12 @@
         var l = lang || getLang();
         var s = summaryOf(result);
         var items = [
-            ["all", s.total, pick(l, "全部", "Total"), "bg-body-secondary text-body"],
+            ["all", s.total, mhTr("model_health.summary_all", l), "bg-body-secondary text-body"],
             ["error", s.error, severityLabel("error", l), "bg-danger"],
             ["warning", s.warning, severityLabel("warning", l), "bg-warning text-dark"],
             ["suggestion", s.suggestion, severityLabel("suggestion", l), "bg-info text-dark"],
             ["info", s.info, severityLabel("info", l), "bg-secondary"],
-            ["fixable", s.fixable, pick(l, "可修复", "Fixable"), "bg-primary"],
+            ["fixable", s.fixable, mhTr("model_health.summary_fixable", l), "bg-primary"],
         ];
         return items.map(function (it) {
             return '<span class="badge ' + it[3] + ' fw-normal" data-mh-summary="' + it[0] + '">' +
@@ -131,12 +160,12 @@
         var l = lang || getLang();
         var s = summaryOf(result);
         var defs = [
-            ["all", pick(l, "全部", "All"), s.total],
+            ["all", mhTr("model_health.filter_all", l), s.total],
             ["error", severityLabel("error", l), s.error],
             ["warning", severityLabel("warning", l), s.warning],
             ["suggestion", severityLabel("suggestion", l), s.suggestion],
             ["info", severityLabel("info", l), s.info],
-            ["fixable", pick(l, "可修复", "Fixable"), s.fixable],
+            ["fixable", mhTr("model_health.filter_fixable", l), s.fixable],
         ];
         return defs.map(function (d) {
             var active = (filter || "all") === d[0] ? " active" : "";
@@ -159,7 +188,7 @@
             }
             fixHtml += '<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" data-mh-fix="' + esc(idx) +
                 '" onclick="applyModelHealthFix(' + esc(idx) + ')"' + (applying ? ' disabled' : '') + '>' +
-                '<i class="bi bi-wrench-adjustable me-1"></i>' + esc(pick(lang, "修复", "Fix")) + '</button>';
+                '<i class="bi bi-wrench-adjustable me-1"></i>' + esc(mhTr("model_health.fix", lang)) + '</button>';
         }
         return '<div class="border rounded p-2 d-flex gap-2 align-items-start" data-mh-rule="' + esc(f.rule_id) +
             '" data-mh-sev="' + esc(sev) + '" data-mh-index="' + esc(idx) + '">' +
@@ -192,8 +221,8 @@
         });
         if (!rows.length) {
             var msg = all.length
-                ? pick(l, "当前筛选条件下没有问题项", "No findings match this filter")
-                : pick(l, "模型检查通过，没有发现问题", "No issues found — the model looks healthy");
+                ? mhTr("model_health.empty_filtered", l)
+                : mhTr("model_health.empty_healthy", l);
             return '<div class="text-muted small border rounded p-3" data-mh-empty="1">' + esc(msg) + '</div>';
         }
         return rows.join("");
@@ -203,8 +232,8 @@
         var l = lang || getLang();
         if (state.error) return state.error;
         if (state.notice) return state.notice;
-        if (state.busy) return pick(l, "正在扫描模型…", "Scanning model…");
-        if (state.applying) return pick(l, "正在应用修复…", "Applying fixes…");
+        if (state.busy) return mhTr("model_health.scanning", l);
+        if (state.applying) return mhTr("model_health.applying", l);
         return "";
     }
 
@@ -213,13 +242,13 @@
         var l = lang || getLang();
         var st = result.stats || {};
         var src = result.source === "live"
-            ? pick(l, "当前连接的模型", "connected model")
-            : pick(l, "PBIP 项目", "PBIP project");
-        return pick(l, "来源：", "Source: ") + src + " · " + (result.source_label || "") +
-            " · " + pick(l, "表", "tables") + " " + (st.tables || 0) +
-            " / " + pick(l, "列", "columns") + " " + (st.columns || 0) +
-            " / " + pick(l, "度量值", "measures") + " " + (st.measures || 0) +
-            " / " + pick(l, "关系", "relationships") + " " + (st.relationships || 0);
+            ? mhTr("model_health.source_live", l)
+            : mhTr("model_health.source_pbip", l);
+        return mhTr("model_health.source_prefix", l) + src + " · " + (result.source_label || "") +
+            " · " + mhTr("model_health.count_tables", l) + " " + (st.tables || 0) +
+            " / " + mhTr("model_health.count_columns", l) + " " + (st.columns || 0) +
+            " / " + mhTr("model_health.count_measures", l) + " " + (st.measures || 0) +
+            " / " + mhTr("model_health.count_relationships", l) + " " + (st.relationships || 0);
     }
 
     function api() {
@@ -264,7 +293,7 @@
             if (res && res.success) {
                 list.innerHTML = renderFindingsHtml(res, { filter: state.filter, lang: l, applying: state.applying || state.busy });
             } else if (state.busy) {
-                list.innerHTML = '<div class="text-muted small">' + esc(pick(l, "正在扫描模型…", "Scanning model…")) + '</div>';
+                list.innerHTML = '<div class="text-muted small">' + esc(mhTr("model_health.scanning", l)) + '</div>';
             } else {
                 list.innerHTML = "";
             }
@@ -287,20 +316,21 @@
         }
         var a = api();
         if (!a || typeof a.bpa_scan !== "function") {
-            state.error = pick(getLang(), "当前版本不支持模型体检接口", "Model health API is unavailable in this build");
+            state.error = mhTr("model_health.api_unavailable", getLang());
             return false;
         }
         try {
             var r = await a.bpa_scan();
             if (!r || r.success === false) {
-                var m = (r && r.msg) || pick(getLang(), "扫描失败", "Scan failed");
+                var m = (r && r.msg) ? mhLocalize(r.msg, getLang()) : mhTr("model_health.scan_failed", getLang());
                 state.error = state.error ? state.error + " · " + m : m;
                 return false;
             }
             state.result = r;
             return true;
         } catch (e) {
-            var em = String((e && e.message) || e || "Scan failed");
+            var raw = (e && e.message) || e || "Scan failed";
+            var em = mhLocalize(String(raw), getLang());
             state.error = state.error ? state.error + " · " + em : em;
             return false;
         }
@@ -336,8 +366,8 @@
     }
 
     async function confirmFix(f, l) {
-        var msg = pick(l, "确认应用此修复？", "Apply this fix?") + "\n\n" + fixSummary(f.fix, l);
-        var title = pick(l, "模型体检", "Model health");
+        var msg = mhTr("model_health.confirm_fix", l) + "\n\n" + fixSummary(f.fix, l);
+        var title = mhTr("model_health.title", l);
         try {
             if (typeof window.nexusConfirm === "function") return !!(await window.nexusConfirm(msg, title));
             if (typeof nexusConfirm === "function") return !!(await nexusConfirm(msg, title));
@@ -346,11 +376,9 @@
     }
 
     async function confirmFixAll(count, l) {
-        var msg = pick(l,
-            "确认应用全部 " + count + " 项可修复问题？每项修复前都会重新读取模型校验。",
-            "Apply all " + count + " fixable items? The model is re-read before each fix.") +
-            "\n\n" + pick(l, "模型会按顺序逐项写入。", "The model is written one item at a time.");
-        var title = pick(l, "模型体检", "Model health");
+        var msg = mhFmt("model_health.confirm_fix_all", { count: count }, l) +
+            "\n\n" + mhTr("model_health.confirm_fix_all_note", l);
+        var title = mhTr("model_health.title", l);
         try {
             if (typeof window.nexusConfirm === "function") return !!(await window.nexusConfirm(msg, title));
             if (typeof nexusConfirm === "function") return !!(await nexusConfirm(msg, title));
@@ -364,19 +392,20 @@
         var f = (res && res.findings) ? res.findings[idx] : null;
         var l = getLang();
         if (!a || typeof a.bpa_apply_fix !== "function") {
-            return { ok: false, msg: pick(l, "当前版本不支持模型体检修复接口", "Model health fix API is unavailable in this build") };
+            return { ok: false, msg: mhTr("model_health.fix_api_unavailable", l) };
         }
         if (!f || !f.fixable || !f.fix) {
-            return { ok: false, msg: pick(l, "该问题项不可修复", "This finding is not fixable") };
+            return { ok: false, msg: mhTr("model_health.not_fixable", l) };
         }
         try {
             var r = await a.bpa_apply_fix(f.fix);
             if (!r || r.success === false) {
-                return { ok: false, msg: (r && r.msg) || pick(l, "修复失败", "Fix failed") };
+                var m = (r && r.msg) ? mhLocalize(r.msg, l) : mhTr("model_health.fix_failed", l);
+                return { ok: false, msg: m };
             }
-            return { ok: true, changed: !!r.changed, msg: r.message || "" };
+            return { ok: true, changed: !!r.changed, msg: r.message ? mhLocalize(r.message, l) : "" };
         } catch (e) {
-            return { ok: false, msg: String((e && e.message) || e || "Fix failed") };
+            return { ok: false, msg: mhLocalize(String((e && e.message) || e || "Fix failed"), l) };
         }
     }
 
@@ -395,11 +424,11 @@
         var r = await applyOne(idx);
         state.applying = false;
         if (!r.ok) {
-            state.error = pick(l, "修复失败：", "Fix failed: ") + r.msg;
+            state.error = mhTr("model_health.fix_failed_prefix", l) + r.msg;
             render();
             return;
         }
-        state.notice = (r.changed ? pick(l, "已修复：", "Fixed: ") : pick(l, "无需修改：", "No change needed: ")) +
+        state.notice = (r.changed ? mhTr("model_health.fixed_prefix", l) : mhTr("model_health.no_change_prefix", l)) +
             fixSummary(f.fix, l);
         state.noticeKind = "success";
         state.busy = true;
@@ -437,12 +466,10 @@
         }
         state.applying = false;
         if (failed.length) {
-            state.error = pick(l,
-                "已修复 " + done + " 项，" + failed.length + " 项失败：",
-                "Fixed " + done + ", " + failed.length + " failed: ") +
+            state.error = mhFmt("model_health.fix_all_summary_failed", { done: done, failed: failed.length }, l) +
                 failed.map(function (x) { return (x.label ? x.label + " — " : "") + x.msg; }).join("; ");
         } else {
-            state.notice = pick(l, "已修复 " + done + " 项", "Fixed " + done + " item(s)");
+            state.notice = mhFmt("model_health.fix_all_summary", { done: done }, l);
             state.noticeKind = "success";
         }
         state.busy = true;

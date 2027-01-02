@@ -12,6 +12,8 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
 
+use super::i18n_err::{nx_err, nx_errp};
+
 // ---------------------------------------------------------------------------
 // 数据结构
 // ---------------------------------------------------------------------------
@@ -84,8 +86,8 @@ pub struct BpaFix {
     pub object: String,
     /// 修复后的目标值（格式字符串或改写后的 DAX 表达式）。
     pub value: String,
+    /// 带错误码标记的摘要（`[[nx:CODE|params]]中文原文`），前端按语言渲染。
     pub summary: String,
-    pub summary_en: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -95,8 +97,8 @@ pub struct Finding {
     pub object_type: String,
     pub table: String,
     pub object: String,
+    /// 带错误码标记的文案（`[[nx:CODE|params]]中文原文`），前端按语言渲染。
     pub message: String,
-    pub message_en: String,
     pub fixable: bool,
     pub fix: Option<BpaFix>,
 }
@@ -462,15 +464,21 @@ pub fn model_from_pbip_scan(scan: &Value) -> BpaModel {
 /// 读取 PBIP 项目并构建模型（不修改任何文件）。
 pub fn load_pbip_model(path: &str) -> Result<BpaModel, String> {
     if path.trim().is_empty() {
-        return Err("未配置 PBIP 项目路径".to_string());
+        return Err(nx_err("BPA_PBIP_NO_PATH", "未配置 PBIP 项目路径"));
     }
     let scan = crate::core::pbip::scan_pbip_project(path.trim());
     if scan.get("success").and_then(Value::as_bool) != Some(true) {
         let err = scan
             .get("error")
             .and_then(Value::as_str)
-            .unwrap_or("无法读取 PBIP 项目");
-        return Err(format!("读取 PBIP 项目失败：{err}"));
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| nx_err("BPA_PBIP_READ_FAILED", "无法读取 PBIP 项目"));
+        return Err(nx_errp(
+            "BPA_PBIP_LOAD_FAILED",
+            &[("err", err.clone())],
+            format!("读取 PBIP 项目失败：{err}"),
+        ));
     }
     Ok(model_from_pbip_scan(&scan))
 }
@@ -480,7 +488,13 @@ pub fn load_pbip_model(path: &str) -> Result<BpaModel, String> {
 // ---------------------------------------------------------------------------
 
 fn rows_of(res: Result<Value, String>, label: &str) -> Result<Vec<Map<String, Value>>, String> {
-    let value = res.map_err(|e| format!("读取模型元数据 {label} 失败：{e}"))?;
+    let value = res.map_err(|e| {
+        nx_errp(
+            "BPA_META_READ_FAILED",
+            &[("label", label.to_owned()), ("e", e.clone())],
+            format!("读取模型元数据 {label} 失败：{e}"),
+        )
+    })?;
     let data = value
         .get("data")
         .and_then(Value::as_array)
@@ -498,10 +512,10 @@ fn rows_of(res: Result<Value, String>, label: &str) -> Result<Vec<Map<String, Va
 /// 通过现有 XMLA / ADOMD 通道并行查询四张 TMSCHEMA DMV，构建实时模型。
 pub async fn fetch_live_model(port: u16, catalog: &str) -> Result<BpaModel, String> {
     if port == 0 {
-        return Err("XMLA 端口号无效".to_string());
+        return Err(nx_err("BPA_XMLA_INVALID_PORT", "XMLA 端口号无效"));
     }
     if catalog.trim().is_empty() {
-        return Err("未指定模型（catalog）".to_string());
+        return Err(nx_err("BPA_CATALOG_EMPTY", "未指定模型（catalog）"));
     }
     const TOP_N: usize = 100_000;
     let (t, c, m, r) = futures_util::future::join4(
@@ -1195,7 +1209,6 @@ fn finding(
     table: &str,
     object: &str,
     message: String,
-    message_en: String,
 ) -> Finding {
     Finding {
         rule_id: rule_id.to_string(),
@@ -1204,7 +1217,6 @@ fn finding(
         table: table.to_string(),
         object: object.to_string(),
         message,
-        message_en,
         fixable: false,
         fix: None,
     }
@@ -1221,6 +1233,7 @@ fn is_marked_date_table(t: &BpaTable) -> bool {
     t.data_category.trim().eq_ignore_ascii_case("time")
 }
 
+// i18n-exempt-begin: 中文模型命名启发式关键字表（内部匹配数据，不面向界面展示）
 fn name_looks_like_date_table(name: &str) -> bool {
     let l = name.trim().to_lowercase();
     let markers = [
@@ -1306,6 +1319,7 @@ fn date_table_candidate(t: &BpaTable) -> Option<String> {
     }
     None
 }
+// i18n-exempt-end
 
 fn has_ascii_alpha(s: &str) -> bool {
     s.chars().any(|c| c.is_ascii_alphabetic())
@@ -1355,6 +1369,7 @@ fn has_marker(text: &str, markers: &[&str]) -> bool {
 }
 
 /// 为缺少格式字符串的度量值给出建议格式（启发式；用户确认后才会写入）。
+// i18n-exempt-begin: 中文度量值命名启发式关键字表（内部匹配数据，不面向界面展示）
 pub fn suggest_format_string(m: &BpaMeasure) -> String {
     let name = m.name.to_lowercase();
     let expr = m.expression.to_lowercase();
@@ -1395,6 +1410,7 @@ pub fn suggest_format_string(m: &BpaMeasure) -> String {
     }
     "#,0".to_string()
 }
+// i18n-exempt-end
 
 fn rule_relationships(model: &BpaModel, out: &mut Vec<Finding>) {
     for r in &model.relationships {
@@ -1406,11 +1422,12 @@ fn rule_relationships(model: &BpaModel, out: &mut Vec<Finding>) {
                 "relationship",
                 &r.from_table,
                 &disp,
-                format!(
-                    "关系「{disp}」启用了双向交叉筛选（BothDirections），可能造成筛选传播歧义与性能下降"
-                ),
-                format!(
-                    "Relationship \"{disp}\" uses bidirectional cross-filtering (BothDirections), which can cause ambiguous filter propagation and slower queries"
+                nx_errp(
+                    "BPA_REL_BIDI",
+                    &[("disp", disp.clone())],
+                    format!(
+                        "关系「{disp}」启用了双向交叉筛选（BothDirections），可能造成筛选传播歧义与性能下降"
+                    ),
                 ),
             ));
         }
@@ -1421,9 +1438,12 @@ fn rule_relationships(model: &BpaModel, out: &mut Vec<Finding>) {
                 "relationship",
                 &r.from_table,
                 &disp,
-                format!("关系「{disp}」是多对多（Many-to-Many）关系，可能出现聚合歧义与性能下降"),
-                format!(
-                    "Relationship \"{disp}\" is many-to-many, which can produce ambiguous aggregation and hurt performance"
+                nx_errp(
+                    "BPA_REL_MANY_TO_MANY",
+                    &[("disp", disp.clone())],
+                    format!(
+                        "关系「{disp}」是多对多（Many-to-Many）关系，可能出现聚合歧义与性能下降"
+                    ),
                 ),
             ));
         }
@@ -1450,13 +1470,21 @@ fn rule_relationships(model: &BpaModel, out: &mut Vec<Finding>) {
                 "relationship",
                 &r.from_table,
                 &disp,
-                format!(
-                    "关系「{disp}」两端列数据类型不一致：{}[{}] 为 {from_type}，{}[{}] 为 {to_type}",
-                    r.from_table, r.from_column, r.to_table, r.to_column
-                ),
-                format!(
-                    "Relationship \"{disp}\" joins columns with different data types: {}[{}] is {from_type}, {}[{}] is {to_type}",
-                    r.from_table, r.from_column, r.to_table, r.to_column
+                nx_errp(
+                    "BPA_REL_TYPE_MISMATCH",
+                    &[
+                        ("disp", disp.clone()),
+                        ("from_table", r.from_table.clone()),
+                        ("from_column", r.from_column.clone()),
+                        ("from_type", from_type.clone()),
+                        ("to_table", r.to_table.clone()),
+                        ("to_column", r.to_column.clone()),
+                        ("to_type", to_type.clone()),
+                    ],
+                    format!(
+                        "关系「{disp}」两端列数据类型不一致：{}[{}] 为 {from_type}，{}[{}] 为 {to_type}",
+                        r.from_table, r.from_column, r.to_table, r.to_column
+                    ),
                 ),
             ));
         }
@@ -1483,10 +1511,10 @@ fn rule_orphan_tables(model: &BpaModel, out: &mut Vec<Finding>) {
             "table",
             &t.name,
             &t.name,
-            format!("表「{}」与其他表没有任何关系（孤立表）", t.name),
-            format!(
-                "Table \"{}\" has no relationships to any other table (orphan table)",
-                t.name
+            nx_errp(
+                "BPA_TABLE_ORPHAN",
+                &[("table", t.name.clone())],
+                format!("表「{}」与其他表没有任何关系（孤立表）", t.name),
             ),
         ));
     }
@@ -1509,13 +1537,13 @@ fn rule_date_tables(model: &BpaModel, out: &mut Vec<Finding>) {
                     "table",
                     &t.name,
                     &t.name,
-                    format!(
-                        "日期表「{}」已标记为日期表，但没有标记日期键列（isKey 或列 dataCategory: Time）",
-                        t.name
-                    ),
-                    format!(
-                        "Date table \"{}\" is marked as a date table, but no date key column is marked (isKey or column dataCategory: Time)",
-                        t.name
+                    nx_errp(
+                        "BPA_DATE_COLUMN_UNMARKED",
+                        &[("table", t.name.clone())],
+                        format!(
+                            "日期表「{}」已标记为日期表，但没有标记日期键列（isKey 或列 dataCategory: Time）",
+                            t.name
+                        ),
                     ),
                 ));
             }
@@ -1528,13 +1556,13 @@ fn rule_date_tables(model: &BpaModel, out: &mut Vec<Finding>) {
                 "table",
                 &t.name,
                 &t.name,
-                format!(
-                    "表「{}」疑似日期表（含日期列「{}」），但未标记为日期表（dataCategory: Time）",
-                    t.name, col
-                ),
-                format!(
-                    "Table \"{}\" looks like a date table (date column \"{}\") but is not marked as a date table (dataCategory: Time)",
-                    t.name, col
+                nx_errp(
+                    "BPA_DATE_TABLE_UNMARKED",
+                    &[("table", t.name.clone()), ("col", col.clone())],
+                    format!(
+                        "表「{}」疑似日期表（含日期列「{}」），但未标记为日期表（dataCategory: Time）",
+                        t.name, col
+                    ),
                 ),
             ));
         }
@@ -1558,13 +1586,13 @@ fn rule_measure_hygiene(model: &BpaModel, out: &mut Vec<Finding>) {
                     "measure",
                     &m.table,
                     &m.name,
-                    format!(
-                        "度量值「{}」缺少格式字符串（formatString），建议设置（如 {}）",
-                        m.name, suggested
-                    ),
-                    format!(
-                        "Measure \"{}\" has no format string (formatString); consider setting one (e.g. {})",
-                        m.name, suggested
+                    nx_errp(
+                        "BPA_MEASURE_FORMAT",
+                        &[("name", m.name.clone()), ("suggested", suggested.clone())],
+                        format!(
+                            "度量值「{}」缺少格式字符串（formatString），建议设置（如 {}）",
+                            m.name, suggested
+                        ),
                     ),
                 );
                 f.fixable = true;
@@ -1574,10 +1602,10 @@ fn rule_measure_hygiene(model: &BpaModel, out: &mut Vec<Finding>) {
                     object_type: "measure".to_string(),
                     object: m.name.clone(),
                     value: suggested.clone(),
-                    summary: format!("将度量值「{}」的格式字符串设为 {}", m.name, suggested),
-                    summary_en: format!(
-                        "Set format string of measure \"{}\" to {}",
-                        m.name, suggested
+                    summary: nx_errp(
+                        "BPA_FIX_SET_FORMAT_STRING",
+                        &[("name", m.name.clone()), ("value", suggested.clone())],
+                        format!("将度量值「{}」的格式字符串设为 {}", m.name, suggested),
                     ),
                 });
                 out.push(f);
@@ -1589,8 +1617,11 @@ fn rule_measure_hygiene(model: &BpaModel, out: &mut Vec<Finding>) {
                     "measure",
                     &m.table,
                     &m.name,
-                    format!("度量值「{}」缺少描述（description）", m.name),
-                    format!("Measure \"{}\" has no description", m.name),
+                    nx_errp(
+                        "BPA_MEASURE_DESC",
+                        &[("name", m.name.clone())],
+                        format!("度量值「{}」缺少描述（description）", m.name),
+                    ),
                 ));
             }
         }
@@ -1605,8 +1636,11 @@ fn rule_measure_hygiene(model: &BpaModel, out: &mut Vec<Finding>) {
                     "column",
                     &t.name,
                     &c.name,
-                    format!("列「{}[{}]」缺少描述（description）", t.name, c.name),
-                    format!("Column \"{}[{}]\" has no description", t.name, c.name),
+                    nx_errp(
+                        "BPA_COLUMN_DESC",
+                        &[("table", t.name.clone()), ("column", c.name.clone())],
+                        format!("列「{}[{}]」缺少描述（description）", t.name, c.name),
+                    ),
                 ));
             }
         }
@@ -1641,48 +1675,71 @@ fn rule_measure_naming(model: &BpaModel, out: &mut Vec<Finding>) {
     let case_mixed = lower_count > 0 && upper_count > 0;
 
     for m in &measures {
-        let mut zh: Vec<String> = Vec::new();
-        let mut en: Vec<String> = Vec::new();
+        let mut reasons: Vec<String> = Vec::new();
         let has_space = m.name.contains(' ');
         let has_under = m.name.contains('_');
         if has_space && has_under {
-            zh.push("同一名称中混用空格与下划线".to_string());
-            en.push("mixes spaces and underscores in one name".to_string());
+            reasons.push(nx_err("BPA_NAMING_MIXED_SEP", "同一名称中混用空格与下划线"));
         } else if sep_mixed && (has_space || has_under) {
             if has_space {
-                zh.push("使用空格分隔，但模型内同时存在下划线分隔的度量值".to_string());
-                en.push("uses spaces while other measures use underscores".to_string());
+                reasons.push(nx_err(
+                    "BPA_NAMING_SPACE_VS_UNDERSCORE",
+                    "使用空格分隔，但模型内同时存在下划线分隔的度量值",
+                ));
             } else {
-                zh.push("使用下划线分隔，但模型内同时存在空格分隔的度量值".to_string());
-                en.push("uses underscores while other measures use spaces".to_string());
+                reasons.push(nx_err(
+                    "BPA_NAMING_UNDERSCORE_VS_SPACE",
+                    "使用下划线分隔，但模型内同时存在空格分隔的度量值",
+                ));
             }
         }
         if case_mixed && has_ascii_alpha(&m.name) {
             if lower_count > upper_count && has_upper(&m.name) {
-                zh.push("包含大写字母，但模型内多数度量值为全小写".to_string());
-                en.push(
-                    "contains uppercase letters while most measures are all lowercase".to_string(),
-                );
+                reasons.push(nx_err(
+                    "BPA_NAMING_UPPER_IN_LOWER",
+                    "包含大写字母，但模型内多数度量值为全小写",
+                ));
             } else if upper_count > lower_count && !has_upper(&m.name) {
-                zh.push("全小写，但模型内多数度量值包含大写字母".to_string());
-                en.push("is all lowercase while most measures use uppercase letters".to_string());
+                reasons.push(nx_err(
+                    "BPA_NAMING_LOWER_IN_UPPER",
+                    "全小写，但模型内多数度量值包含大写字母",
+                ));
             }
         }
-        if zh.is_empty() {
+        if reasons.is_empty() {
             continue;
         }
+        let reasons_zh: Vec<String> = reasons
+            .iter()
+            .map(|r| crate::core::i18n_err::strip(r))
+            .collect();
+        let message = if reasons.len() >= 2 {
+            nx_errp(
+                "BPA_MEASURE_NAMING",
+                &[
+                    ("name", m.name.clone()),
+                    ("sep", reasons[0].clone()),
+                    ("case", reasons[1].clone()),
+                ],
+                format!(
+                    "度量值「{}」命名风格不一致：{}；{}",
+                    m.name, reasons_zh[0], reasons_zh[1]
+                ),
+            )
+        } else {
+            nx_errp(
+                "BPA_MEASURE_NAMING_ONE",
+                &[("name", m.name.clone()), ("reason", reasons[0].clone())],
+                format!("度量值「{}」命名风格不一致：{}", m.name, reasons_zh[0]),
+            )
+        };
         out.push(finding(
             "BPA-MEASURE-NAMING",
             "suggestion",
             "measure",
             &m.table,
             &m.name,
-            format!("度量值「{}」命名风格不一致：{}", m.name, zh.join("；")),
-            format!(
-                "Measure \"{}\" has inconsistent naming style: {}",
-                m.name,
-                en.join("; ")
-            ),
+            message,
         ));
     }
 }
@@ -1707,13 +1764,13 @@ fn rule_divide(model: &BpaModel, out: &mut Vec<Finding>) {
                 "measure",
                 &m.table,
                 &m.name,
-                format!(
-                    "度量值「{}」使用 / 直接相除，建议改用 DIVIDE() 以安全处理除零与空值",
-                    m.name
-                ),
-                format!(
-                    "Measure \"{}\" divides with /; use DIVIDE() to handle division by zero and blanks safely",
-                    m.name
+                nx_errp(
+                    "BPA_DAX_DIVIDE",
+                    &[("name", m.name.clone())],
+                    format!(
+                        "度量值「{}」使用 / 直接相除，建议改用 DIVIDE() 以安全处理除零与空值",
+                        m.name
+                    ),
                 ),
             );
             if let Some(new_expr) = rewritten {
@@ -1724,8 +1781,11 @@ fn rule_divide(model: &BpaModel, out: &mut Vec<Finding>) {
                     object_type: "measure".to_string(),
                     object: m.name.clone(),
                     value: new_expr,
-                    summary: format!("将度量值「{}」中的 / 改写为 DIVIDE()", m.name),
-                    summary_en: format!("Rewrite / as DIVIDE() in measure \"{}\"", m.name),
+                    summary: nx_errp(
+                        "BPA_FIX_REWRITE_DIVIDE",
+                        &[("name", m.name.clone())],
+                        format!("将度量值「{}」中的 / 改写为 DIVIDE()", m.name),
+                    ),
                 });
             }
             out.push(f);
@@ -1743,13 +1803,13 @@ fn rule_divide(model: &BpaModel, out: &mut Vec<Finding>) {
                 "column",
                 &t.name,
                 &c.name,
-                format!(
-                    "计算列「{}[{}]」使用 / 直接相除，建议改用 DIVIDE()（离线 PBIP 模式不支持自动改写计算列）",
-                    t.name, c.name
-                ),
-                format!(
-                    "Calculated column \"{}[{}]\" divides with /; use DIVIDE() (offline PBIP mode cannot auto-rewrite calculated columns)",
-                    t.name, c.name
+                nx_errp(
+                    "BPA_DAX_DIVIDE_COLUMN",
+                    &[("table", t.name.clone()), ("column", c.name.clone())],
+                    format!(
+                        "计算列「{}[{}]」使用 / 直接相除，建议改用 DIVIDE()（离线 PBIP 模式不支持自动改写计算列）",
+                        t.name, c.name
+                    ),
                 ),
             ));
         }
@@ -1784,14 +1844,9 @@ fn rule_duplicates(model: &BpaModel, out: &mut Vec<Finding>) {
                 .filter(|(i, _)| *i != idx)
                 .map(|(_, o)| *o)
                 .collect();
-            let others_zh = others
+            let others_list = others
                 .iter()
-                .map(|o| format!("「{}」的「{}」", o.table, o.name))
-                .collect::<Vec<_>>()
-                .join("、");
-            let others_en = others
-                .iter()
-                .map(|o| format!("\"{}\".\"{}\"", o.table, o.name))
+                .map(|o| format!("{}[{}]", o.table, o.name))
                 .collect::<Vec<_>>()
                 .join(", ");
             out.push(finding(
@@ -1800,13 +1855,13 @@ fn rule_duplicates(model: &BpaModel, out: &mut Vec<Finding>) {
                 "measure",
                 &m.table,
                 &m.name,
-                format!(
-                    "度量值「{}」与表 {others_zh} 的 DAX 表达式归一化后完全相同，疑似重复",
-                    m.name
-                ),
-                format!(
-                    "Measure \"{}\" has the same normalized DAX expression as {others_en} (possible duplicate)",
-                    m.name
+                nx_errp(
+                    "BPA_MEASURE_DUPLICATE",
+                    &[("name", m.name.clone()), ("others", others_list.clone())],
+                    format!(
+                        "度量值「{}」与表 {others_list} 的 DAX 表达式归一化后完全相同，疑似重复",
+                        m.name
+                    ),
                 ),
             ));
         }
@@ -1836,29 +1891,24 @@ fn rule_calc_column_related(model: &BpaModel, out: &mut Vec<Finding>) {
             if others.is_empty() {
                 continue;
             }
-            let list_zh = others
-                .iter()
-                .map(|o| format!("「{o}」"))
-                .collect::<Vec<_>>()
-                .join("、");
-            let list_en = others
-                .iter()
-                .map(|o| format!("\"{o}\""))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let tables_list = others.join(", ");
             out.push(finding(
                 "BPA-CALC-COL-RELATED",
                 "suggestion",
                 "column",
                 &t.name,
                 &c.name,
-                format!(
-                    "计算列「{}[{}]」引用了其他表 {list_zh} 的列，但表达式未使用 RELATED / RELATEDTABLE",
-                    t.name, c.name
-                ),
-                format!(
-                    "Calculated column \"{}[{}]\" references columns from other table(s) {list_en} without RELATED / RELATEDTABLE",
-                    t.name, c.name
+                nx_errp(
+                    "BPA_CALC_COL_RELATED",
+                    &[
+                        ("table", t.name.clone()),
+                        ("column", c.name.clone()),
+                        ("tables", tables_list.clone()),
+                    ],
+                    format!(
+                        "计算列「{}[{}]」引用了其他表 {tables_list} 的列，但表达式未使用 RELATED / RELATEDTABLE",
+                        t.name, c.name
+                    ),
                 ),
             ));
         }
@@ -1897,48 +1947,48 @@ pub fn analyze(model: &BpaModel) -> Vec<Finding> {
     out
 }
 
-/// 规则目录（供前端展示/图例）。
+/// 规则目录（供前端展示/图例）。标题与说明带错误码标记，前端按语言渲染。
 pub fn rule_catalog() -> Value {
     json!([
         {"id": "BPA-REL-BIDI", "severity": "warning", "fixable": false,
-         "title": "双向关系", "title_en": "Bidirectional relationship",
-         "description": "关系启用了双向交叉筛选（BothDirections）", "description_en": "Relationship uses bidirectional cross-filtering (BothDirections)"},
+         "title": nx_err("BPA_RULE_REL_BIDI_TITLE", "双向关系"),
+         "description": nx_err("BPA_RULE_REL_BIDI_DESC", "关系启用了双向交叉筛选（BothDirections）")},
         {"id": "BPA-REL-MANY-TO-MANY", "severity": "warning", "fixable": false,
-         "title": "多对多关系", "title_en": "Many-to-many relationship",
-         "description": "关系两端基数均为多（Many-to-Many）", "description_en": "Both relationship ends have Many cardinality"},
+         "title": nx_err("BPA_RULE_REL_MANY_TO_MANY_TITLE", "多对多关系"),
+         "description": nx_err("BPA_RULE_REL_MANY_TO_MANY_DESC", "关系两端基数均为多（Many-to-Many）")},
         {"id": "BPA-REL-TYPE-MISMATCH", "severity": "warning", "fixable": false,
-         "title": "关系两端列数据类型不一致", "title_en": "Relationship column type mismatch",
-         "description": "关系关联的两列数据类型不同", "description_en": "The two columns joined by the relationship have different data types"},
+         "title": nx_err("BPA_RULE_REL_TYPE_MISMATCH_TITLE", "关系两端列数据类型不一致"),
+         "description": nx_err("BPA_RULE_REL_TYPE_MISMATCH_DESC", "关系关联的两列数据类型不同")},
         {"id": "BPA-MEASURE-FORMAT", "severity": "suggestion", "fixable": true,
-         "title": "度量值缺格式字符串", "title_en": "Measure missing format string",
-         "description": "度量值未设置 formatString；可按建议值一键修复", "description_en": "Measure has no formatString; can be fixed with a suggested value"},
+         "title": nx_err("BPA_RULE_MEASURE_FORMAT_TITLE", "度量值缺格式字符串"),
+         "description": nx_err("BPA_RULE_MEASURE_FORMAT_DESC", "度量值未设置 formatString；可按建议值一键修复")},
         {"id": "BPA-MEASURE-DESC", "severity": "suggestion", "fixable": false,
-         "title": "度量值缺描述", "title_en": "Measure missing description",
-         "description": "度量值未填写 description", "description_en": "Measure has no description"},
+         "title": nx_err("BPA_RULE_MEASURE_DESC_TITLE", "度量值缺描述"),
+         "description": nx_err("BPA_RULE_MEASURE_DESC_DESC", "度量值未填写 description")},
         {"id": "BPA-COLUMN-DESC", "severity": "suggestion", "fixable": false,
-         "title": "列缺描述", "title_en": "Column missing description",
-         "description": "非隐藏列未填写 description", "description_en": "Visible column has no description"},
+         "title": nx_err("BPA_RULE_COLUMN_DESC_TITLE", "列缺描述"),
+         "description": nx_err("BPA_RULE_COLUMN_DESC_DESC", "非隐藏列未填写 description")},
         {"id": "BPA-DATE-TABLE-UNMARKED", "severity": "warning", "fixable": false,
-         "title": "日期表未标记", "title_en": "Date table not marked",
-         "description": "疑似日期表但未标记为日期表（dataCategory: Time）", "description_en": "Table looks like a date table but is not marked as one (dataCategory: Time)"},
+         "title": nx_err("BPA_RULE_DATE_TABLE_UNMARKED_TITLE", "日期表未标记"),
+         "description": nx_err("BPA_RULE_DATE_TABLE_UNMARKED_DESC", "疑似日期表但未标记为日期表（dataCategory: Time）")},
         {"id": "BPA-DATE-COLUMN-UNMARKED", "severity": "warning", "fixable": false,
-         "title": "日期列未标记", "title_en": "Date key column not marked",
-         "description": "已标记日期表但没有标记日期键列", "description_en": "Table is marked as a date table but has no marked date key column"},
+         "title": nx_err("BPA_RULE_DATE_COLUMN_UNMARKED_TITLE", "日期列未标记"),
+         "description": nx_err("BPA_RULE_DATE_COLUMN_UNMARKED_DESC", "已标记日期表但没有标记日期键列")},
         {"id": "BPA-TABLE-ORPHAN", "severity": "info", "fixable": false,
-         "title": "孤立表", "title_en": "Orphan table",
-         "description": "表与其他表没有任何关系", "description_en": "Table has no relationships to any other table"},
+         "title": nx_err("BPA_RULE_TABLE_ORPHAN_TITLE", "孤立表"),
+         "description": nx_err("BPA_RULE_TABLE_ORPHAN_DESC", "表与其他表没有任何关系")},
         {"id": "BPA-MEASURE-NAMING", "severity": "suggestion", "fixable": false,
-         "title": "度量值命名风格不一致", "title_en": "Inconsistent measure naming",
-         "description": "空格/下划线分隔或大小写风格与模型内多数度量值不一致", "description_en": "Separator or casing style differs from the majority of measures"},
+         "title": nx_err("BPA_RULE_MEASURE_NAMING_TITLE", "度量值命名风格不一致"),
+         "description": nx_err("BPA_RULE_MEASURE_NAMING_DESC", "空格/下划线分隔或大小写风格与模型内多数度量值不一致")},
         {"id": "BPA-DAX-DIVIDE", "severity": "suggestion", "fixable": true,
-         "title": "使用 / 直接相除", "title_en": "Division with / instead of DIVIDE",
-         "description": "DAX 表达式用 / 相除而未使用 DIVIDE()；度量值可一键改写", "description_en": "DAX divides with / instead of DIVIDE(); measures can be rewritten automatically"},
+         "title": nx_err("BPA_RULE_DAX_DIVIDE_TITLE", "使用 / 直接相除"),
+         "description": nx_err("BPA_RULE_DAX_DIVIDE_DESC", "DAX 表达式用 / 相除而未使用 DIVIDE()；度量值可一键改写")},
         {"id": "BPA-MEASURE-DUPLICATE", "severity": "suggestion", "fixable": false,
-         "title": "重复度量值", "title_en": "Duplicate measures",
-         "description": "多个度量值的 DAX 表达式归一化后完全相同", "description_en": "Several measures share the same normalized DAX expression"},
+         "title": nx_err("BPA_RULE_MEASURE_DUPLICATE_TITLE", "重复度量值"),
+         "description": nx_err("BPA_RULE_MEASURE_DUPLICATE_DESC", "多个度量值的 DAX 表达式归一化后完全相同")},
         {"id": "BPA-CALC-COL-RELATED", "severity": "suggestion", "fixable": false,
-         "title": "计算列跨表引用缺少 RELATED", "title_en": "Calculated column cross-table reference without RELATED",
-         "description": "计算列引用其他表的列但未使用 RELATED / RELATEDTABLE", "description_en": "Calculated column references columns of another table without RELATED / RELATEDTABLE"}
+         "title": nx_err("BPA_RULE_CALC_COL_RELATED_TITLE", "计算列跨表引用缺少 RELATED"),
+         "description": nx_err("BPA_RULE_CALC_COL_RELATED_DESC", "计算列引用其他表的列但未使用 RELATED / RELATEDTABLE")}
     ])
 }
 
@@ -2563,7 +2613,13 @@ mod tests {
         assert!(first.get("rule_id").is_some());
         assert!(first.get("severity").is_some());
         assert!(first.get("message").is_some());
-        assert!(first.get("message_en").is_some());
+        assert!(
+            first.get("message_en").is_none(),
+            "英文文案改由前端字典按错误码渲染"
+        );
+        let msg = first["message"].as_str().unwrap();
+        let (code, _, _) = crate::core::i18n_err::parse(msg);
+        assert!(code.starts_with("BPA_"), "got code: {code}");
         assert!(first.get("fixable").is_some());
         let fixable = v
             .as_array()

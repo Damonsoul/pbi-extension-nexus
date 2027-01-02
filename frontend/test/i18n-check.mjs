@@ -5,6 +5,7 @@
 // 用法：
 //   node frontend/test/i18n-check.mjs               # 检查（CI 用，失败退出码 1）
 //   node frontend/test/i18n-check.mjs --update-baseline  # 把 raw-string baseline 更新为当前实测值
+//   node frontend/test/i18n-check.mjs --list-raw     # 列出当前全部 raw-string（file:line + 原文）
 //
 // 检查项：
 //   1. missing-translation（失败，不设 baseline）
@@ -38,6 +39,7 @@ const ZH_PATH = path.join(LANG_DIR, 'zh.json');
 const EN_PATH = path.join(LANG_DIR, 'en.json');
 const BASELINE_PATH = path.join(LANG_DIR, '.i18n-baseline.json');
 const UPDATE_BASELINE = process.argv.includes('--update-baseline');
+const LIST_RAW = process.argv.includes('--list-raw');
 
 const EXCLUDED_JS_DIRS = ['frontend/vendor/', 'frontend/lib/', 'frontend/www/', 'frontend/legacy/', 'frontend/test/'];
 const EXCLUDED_JS_FILES = ['frontend/nexus-i18n.js', 'frontend/js/dax_functions.js'];
@@ -166,6 +168,10 @@ for (const p of placeholderMismatch) console.log('  - ' + p.key + ' zh=' + JSON.
 console.log('[i18n-check] unused-key: ' + unused.length + (unused.length ? ' (仅报告，不失败)' : ' (ok)'));
 for (const k of unused) console.log('  - ' + k);
 console.log(`[i18n-check] raw-string: M=${M} baseline N=${N} -> ${M > N ? (UPDATE_BASELINE ? 'UPDATE' : 'FAIL') : 'PASS'}`);
+if (LIST_RAW) {
+  console.log(`[i18n-check] raw-string 明细（共 ${rawStrings.length} 条）：`);
+  for (const r of rawStrings) console.log(`  ${r.file}:${r.line} ${JSON.stringify(r.text)}`);
+}
 if (rawFailed) {
   const newList = newRaw.length ? newRaw : rawStrings;
   console.log('  新增裸中文字符串（未在 baseline 中，请改为 frontend/lang 字典 key 或写明理由）：');

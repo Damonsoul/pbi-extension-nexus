@@ -2464,6 +2464,7 @@ async function browse_folder() {
             workspace_id: a.workspaceId !== undefined ? a.workspaceId : (a.workspace_id || ""),
             dataset_id: a.datasetId !== undefined ? a.datasetId : (a.dataset_id || ""),
             table: a.table || "",
+            lang: a.lang || (typeof window.I18n === "object" && window.I18n && typeof window.I18n.getLang === "function" ? window.I18n.getLang() : "zh"),
         });
     }
 

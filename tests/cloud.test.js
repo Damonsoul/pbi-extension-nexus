@@ -11,6 +11,9 @@ const read = (p) => fs.readFileSync(path.join(ROOT, p), 'utf-8');
 const html = read('frontend/index.html');
 const bridgeCode = read('frontend/bridge.js');
 const cloudJs = read('frontend/js/cloud.js');
+const i18nErrorsJs = read('frontend/js/i18n_errors.js');
+const langZh = JSON.parse(read('frontend/lang/zh.json'));
+const langEn = JSON.parse(read('frontend/lang/en.json'));
 const i18n = read('frontend/nexus-i18n.js');
 const coreJs = read('frontend/js/core.js');
 
@@ -245,6 +248,7 @@ function makeCloudEnv(apiImpl, opts) {
     const winListeners = {};
     const window = {
         appBridge: { api: apiImpl },
+        __nexusLangData: { zh: langZh, en: langEn },
         innerWidth: 1280,
         addEventListener(type, fn) { (winListeners[type] = winListeners[type] || []).push(fn); },
         removeEventListener(type, fn) {
@@ -265,6 +269,7 @@ function makeCloudEnv(apiImpl, opts) {
         };
         window.__testEvents = handlers;
     }
+    if (opts && opts.lang) window.I18n = { getLang: () => opts.lang };
     if (opts && opts.marked) window.marked = opts.marked;
     if (opts && opts.sdk) {
         // 还原 powerbi-client UMD 的真实全局布局：embed 在 window.powerbi，models 在 window["powerbi-client"]
@@ -285,7 +290,7 @@ function makeCloudEnv(apiImpl, opts) {
     // 短延时定时器（<=1500ms：切页等渲染 / 空结果重试 / 加载步骤）按真实事件循环触发，长定时器只记录
     const realSetTimeout = setTimeout;
     const sandbox = {
-        window, document, console, URL,
+        window, document, console, URL, atob, TextDecoder,
         setTimeout: (fn, ms) => {
             timers.timeouts.push(ms);
             const id = timers.timeouts.length;
@@ -297,6 +302,7 @@ function makeCloudEnv(apiImpl, opts) {
         clearInterval() {},
     };
     vm.createContext(sandbox);
+    vm.runInContext(i18nErrorsJs, sandbox);
     vm.runInContext(cloudJs, sandbox);
     return { window, els, timers, document };
 }
@@ -2314,8 +2320,16 @@ test('bridge cloudQueryDax / cloudModelSchema 映射到 Rust snake_case 参数',
     assert.equal(calls[2][0], 'cloud_model_schema');
     assert.equal(calls[2][1].datasetId, 'ds1');
     assert.equal(calls[2][1].table, '销售');
+    assert.equal(calls[2][1].lang, 'zh');
     await api.cloudModelSchema({ workspaceId: 'me', datasetId: 'ds2' });
     assert.equal(calls[3][1].table, '');
+    assert.equal(calls[3][1].lang, 'zh');
+    // 英文界面：cloudModelSchema 把 lang=en 传给 Rust，供骨架标签输出英文
+    window.I18n = { getLang: () => 'en' };
+    await api.cloudModelSchema({ workspaceId: 'g1', datasetId: 'ds1', table: '销售' });
+    assert.equal(calls[4][1].lang, 'en');
+    await api.cloudModelSchema({ workspaceId: 'g1', datasetId: 'ds1', table: '销售', lang: 'zh' });
+    assert.equal(calls[5][1].lang, 'zh');
 });
 
 test('工具 query_model_dax：传 workspaceId/datasetId/dax 给后端并归一化结果', async () => {
@@ -2356,25 +2370,49 @@ test('工具 query_model_dax：传 workspaceId/datasetId/dax 给后端并归一�
     await assert.rejects(() => env3.exec('query_model_dax', { dax: 'EVALUATE Sales2' }), /DAX 查询无效：The name 'Sales2' does not exist/);
 });
 
-test('工具 get_model_schema：读取紧凑结构、可选 table 过滤，未关联数据集时明确报错', async () => {
+test('工具 get_model_schema：读取 model_facing + human 结构化返回、可选 table 过滤，未关联数据集时明确报错', async () => {
     const calls = [];
-    const { st, exec } = envWithTools({
+    const human = {
+        tables: [
+            { name: '销售', hidden: false, columns: [{ name: '地区', dtype: 'string', hidden: false }], measures: [{ name: '销售额', dtype: 'double', hidden: false }] },
+        ],
+        columns: 1,
+        measures: 1,
+        truncated: false,
+    };
+    const { env, st, exec } = envWithTools({
         cloudModelSchema: async (a) => {
             calls.push(a);
-            return { schema: '表 (1): 销售\n列 (1):\n- 销售[地区] (string)', counts: { tables: 1, columns: 1, measures: 2 }, truncated: false };
+            return {
+                schema: '表 (1): 销售\n列 (1):\n- 销售[地区] (string)',
+                human: human,
+                counts: { tables: 1, columns: 1, measures: 2 },
+                truncated: false,
+            };
         },
     });
     st.currentReport.datasetId = 'ds-1';
     st.currentReport.workspaceId = 'g-1';
     const r = await exec('get_model_schema', { table: ' 销售 ' });
-    assert.deepEqual(plain(calls[0]), { workspaceId: 'g-1', datasetId: 'ds-1', table: '销售' });
-    assert.match(r.schema, /表 \(1\): 销售/);
+    assert.deepEqual(plain(calls[0]), { workspaceId: 'g-1', datasetId: 'ds-1', table: '销售', lang: 'zh' });
+    assert.equal(r.model_facing, '表 (1): 销售\n列 (1):\n- 销售[地区] (string)');
+    assert.deepEqual(plain(r.human), plain(human));
     assert.deepEqual(plain(r.counts), { tables: 1, columns: 1, measures: 2 });
     assert.equal(r.truncated, false);
     await exec('get_model_schema', {});
     assert.equal(calls[1].table, '');
     st.currentReport.datasetId = '';
     await assert.rejects(() => exec('get_model_schema', {}), /当前报表未关联数据集/);
+    // 直接调 cloudToolResultText 时，get_model_schema 由调用方传入模型侧载荷
+    const sent = JSON.parse(env.window.NexusCloud.cloudToolResultText({ schema: r.model_facing, counts: r.counts, truncated: r.truncated }));
+    assert.equal(sent.schema, r.model_facing);
+    assert.equal(sent.human, undefined);
+    // 后端只给旧 schema 字段时，human 退化为空结构而不报错
+    const legacy = envWithTools({ cloudModelSchema: async () => ({ schema: '表 (0): ', counts: {}, truncated: false }) });
+    legacy.st.currentReport.datasetId = 'ds-1';
+    const lr = await legacy.exec('get_model_schema', {});
+    assert.equal(lr.model_facing, '表 (0): ');
+    assert.deepEqual(plain(lr.human), { tables: [], columns: 0, measures: 0, truncated: false });
 });
 
 test('工具卡片渲染 query_model_dax：表格最多显示 20 行并标注「共 N 行，已截断」', () => {
@@ -2390,7 +2428,14 @@ test('工具卡片渲染 query_model_dax：表格最多显示 20 行并标注「
             },
             {
                 name: 'get_model_schema', argsText: '{}', status: 'done',
-                result: { schema: '表 (1): 销售\n- 销售[地区] (string)', counts: { tables: 1, columns: 1, measures: 0 }, truncated: true },
+                result: {
+                    schema: '表 (1): 销售\n- 销售[地区] (string)',
+                    human: {
+                        tables: [{ name: '销售', hidden: true, columns: [{ name: '地区', dtype: 'string', hidden: false }], measures: [] }],
+                        columns: 1, measures: 0, truncated: true,
+                    },
+                    counts: { tables: 1, columns: 1, measures: 0 }, truncated: true,
+                },
             },
         ],
     });
@@ -2401,8 +2446,14 @@ test('工具卡片渲染 query_model_dax：表格最多显示 20 行并标注「
     assert.match(out, /<td>区域20<\/td><td>20<\/td>/);
     assert.ok(!out.includes('<td>区域21</td>'), '超过 20 行的部分不应渲染');
     assert.match(out, /共 250 行，已截断（显示前 20 行）/);
-    assert.match(out, /<pre class="cloud-ai-tool-pre">表 \(1\): 销售\n- 销售\[地区\] \(string\)<\/pre>/);
+    assert.match(out, /cloud-ai-tool-schema/);
+    assert.match(out, /共 1 表 · 1 列 · 0 度量值/);
     assert.match(out, /结构较长已截断/);
+    assert.match(out, /销售/);
+    assert.match(out, /列: <span class="cloud-ai-tool-schema-item">地区 <span class="cloud-ai-tool-schema-dtype">string<\/span><\/span>/);
+    assert.match(out, /class="cloud-ai-tool-schema-group cloud-ai-tool-schema-none">无度量值<\/div>/);
+    assert.match(out, /隐藏/);
+    assert.ok(!out.includes('表 (1): 销售'), '卡片不应再显示模型侧中文文本');
     // 空结果
     st.chat.push({
         role: 'assistant', content: '', streaming: false,
@@ -2418,6 +2469,105 @@ test('工具卡片渲染 query_model_dax：表格最多显示 20 行并标注「
     env.window.NexusCloud.cloudRenderChat();
     const outErr = env.els['cloud-ai-messages'].innerHTML;
     assert.match(outErr, /cloud-ai-tool-pre error">DAX 查询无效：bad/);
+});
+
+test('灵枢 DAX 卡片与模型结构卡片：英文界面文案取自字典', async () => {
+    const { env, st, exec } = envWithTools({}, { lang: 'en' });
+    const rows = [];
+    for (let i = 1; i <= 25; i++) rows.push(['区域' + i, i]);
+    st.chat.push({
+        role: 'assistant', content: '', streaming: false,
+        toolCalls: [
+            {
+                name: 'query_model_dax', argsText: '{"dax":"EVALUATE Sales"}', status: 'done',
+                result: { columns: ['Region', 'Amount'], rows: rows, rowCount: 250, truncated: true },
+            },
+            {
+                name: 'get_model_schema', argsText: '{}', status: 'done',
+                result: {
+                    schema: '表 (1): 销售\n- 销售[地区] (string)',
+                    human: {
+                        tables: [{ name: '销售', hidden: false, columns: [{ name: '地区', dtype: 'string', hidden: true }], measures: [] }],
+                        columns: 1, measures: 0, truncated: true,
+                    },
+                    counts: { tables: 1, columns: 1, measures: 0 }, truncated: true,
+                },
+            },
+            {
+                name: 'query_model_dax', argsText: '{}', status: 'done',
+                result: { columns: [], rows: [], rowCount: 0, truncated: false },
+            },
+            {
+                name: 'get_model_schema', argsText: '{}', status: 'done',
+                result: { schema: '', human: { tables: [], columns: 0, measures: 0, truncated: false }, counts: { tables: 0, columns: 0, measures: 0 }, truncated: false },
+            },
+        ],
+    });
+    env.window.NexusCloud.cloudRenderChat();
+    const out = env.els['cloud-ai-messages'].innerHTML;
+    assert.match(out, /<th>Region<\/th><th>Amount<\/th>/);
+    assert.match(out, /250 rows in total, truncated \(showing first 20\)/);
+    assert.match(out, /1 table\(s\) · 1 column\(s\) · 0 measure\(s\)/);
+    assert.match(out, /Schema truncated; use the table argument to view one table\./);
+    assert.match(out, /Columns: <span class="cloud-ai-tool-schema-item">地区 <span class="cloud-ai-tool-schema-dtype">string<\/span> <span class="cloud-ai-tool-schema-tag">hidden<\/span><\/span>/);
+    assert.match(out, /class="cloud-ai-tool-schema-group cloud-ai-tool-schema-none">No measures<\/div>/);
+    assert.match(out, /No data \(empty result\)\./);
+    assert.match(out, /The model schema is empty\./);
+    assert.ok(!/共 250 行|结构较长已截断|无数据（空结果）|模型结构为空|表 \(1\)|列:|度量值:|无列|无度量值|隐藏/.test(out), '英文界面不应出现中文卡片文案');
+    const enSchemaCalls = [];
+    const enEnv = envWithTools({
+        cloudModelSchema: async (a) => {
+            enSchemaCalls.push(a);
+            return {
+                schema: 'Tables (1): 销售\nColumns (1):\n- 销售[地区] (string)',
+                human: {
+                    tables: [{ name: '销售', hidden: false, columns: [{ name: '地区', dtype: 'string', hidden: false }], measures: [] }],
+                    columns: 1, measures: 0, truncated: false,
+                },
+                counts: { tables: 1, columns: 1, measures: 0 }, truncated: false,
+            };
+        },
+    }, { lang: 'en' });
+    enEnv.st.currentReport.datasetId = 'ds-1';
+    enEnv.st.currentReport.workspaceId = 'g-1';
+    await enEnv.exec('get_model_schema', { table: '销售' });
+    assert.equal(enSchemaCalls[0].lang, 'en', '英文界面应把 lang=en 传给 Rust');
+    enEnv.st.chat.push({
+        role: 'assistant', content: '', streaming: false,
+        toolCalls: [{
+            name: 'get_model_schema', argsText: '{}', status: 'done',
+            result: {
+                schema: 'Tables (1): 销售\nColumns (1):\n- 销售[地区] (string, hidden)\nMeasures (0):',
+                human: {
+                    tables: [{ name: '销售', hidden: false, columns: [{ name: '地区', dtype: 'string', hidden: true }], measures: [] }],
+                    columns: 1, measures: 0, truncated: false,
+                },
+                counts: { tables: 1, columns: 1, measures: 0 }, truncated: false,
+            },
+        }],
+    });
+    enEnv.env.window.NexusCloud.cloudRenderChat();
+    const enOut = enEnv.env.els['cloud-ai-messages'].innerHTML;
+    assert.match(enOut, /1 table\(s\) · 1 column\(s\) · 0 measure\(s\)/);
+    assert.match(enOut, /Columns: <span class="cloud-ai-tool-schema-item">地区 <span class="cloud-ai-tool-schema-dtype">string<\/span> <span class="cloud-ai-tool-schema-tag">hidden<\/span><\/span>/);
+    assert.match(enOut, /class="cloud-ai-tool-schema-group cloud-ai-tool-schema-none">No measures<\/div>/);
+    assert.ok(!/Tables \(1\)|Columns \(1\):|Measures \(0\):|表 \(1\)|列:|度量值:|无列|无度量值|隐藏/.test(enOut), '英文界面卡片不应出现中英文模型结构骨架或中文标签');
+    // 工具错误信息：英文取字典模板
+    await assert.rejects(() => exec('query_model_dax', {}), /Missing dax argument\./);
+    await assert.rejects(() => exec('query_model_dax', { dax: 'EVALUATE 1' }), /DAX query is not available in this environment\./);
+    await assert.rejects(() => exec('get_model_schema', {}), /Model schema is not available in this environment\./);
+    const env2 = envWithTools({
+        cloudQueryDax: async () => ({ columns: [], rows: [], rowCount: 0, truncated: false }),
+        cloudModelSchema: async () => ({ schema: '', counts: {}, truncated: false }),
+    }, { lang: 'en' });
+    env2.st.currentReport.datasetId = '';
+    await assert.rejects(() => env2.exec('query_model_dax', { dax: 'EVALUATE 1' }), /The current report is not linked to a dataset/);
+    await assert.rejects(() => env2.exec('get_model_schema', {}), /The current report is not linked to a dataset/);
+    // 中文界面同一批 key 渲染中文
+    const zhEnv = envWithTools({ cloudQueryDax: async () => ({ columns: [], rows: [], rowCount: 0, truncated: false }) }, { lang: 'zh' });
+    zhEnv.st.currentReport.datasetId = '';
+    await assert.rejects(() => zhEnv.exec('query_model_dax', {}), /缺少 dax 参数。/);
+    await assert.rejects(() => zhEnv.exec('query_model_dax', { dax: 'EVALUATE 1' }), /当前报表未关联数据集/);
 });
 
 test('cloudToolResultText 超长时对 DAX 结果减半行数并保持 JSON 合法', () => {
