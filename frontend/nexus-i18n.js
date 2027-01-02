@@ -1868,6 +1868,8 @@
         'Unknown error': '未知错误',
         'Release notes': '更新内容',
         'No release notes were provided.': '本次发布未提供更新说明。',
+        'Release notes are unavailable right now.': '更新内容暂不可用。',
+        'Open the release page': '打开发布页',
         'Current version': '当前版本',
         'Latest version': '最新版本',
         'View full release notes': '查看完整发布说明',

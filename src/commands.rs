@@ -4401,6 +4401,24 @@ struct GitHubRelease {
     name: Option<String>,
     #[serde(default)]
     html_url: Option<String>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+}
+
+/// 单条 Release 的更新说明。客户端据此展示「当前版本 → 最新版本」之间
+/// 每个版本的更新内容（按版本从新到旧）。
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct ReleaseNote {
+    /// 去掉 v 前缀的版本号，如 "2.2.22"
+    version: String,
+    /// 原始 tag / 标题，如 "v2.2.22"
+    name: String,
+    /// 更新说明正文（Markdown 或 GitHub 渲染后的 HTML）
+    notes: String,
+    /// 对应 Release 页面地址
+    url: String,
 }
 
 #[derive(serde::Deserialize)]
@@ -4453,26 +4471,66 @@ fn updater_repo() -> String {
         .to_string()
 }
 
-fn parse_version(v: &str) -> Vec<u64> {
-    v.trim()
-        .trim_start_matches(|c: char| !c.is_ascii_digit())
+/// 拆分语义化版本：去掉 v 前缀与非数字前导，返回 (主版本号数组, 预发布标识)。
+/// 构建元数据（+ 之后）不参与比较。
+fn split_semver(v: &str) -> (Vec<u64>, Option<&str>) {
+    let trimmed = v.trim().trim_start_matches(|c: char| !c.is_ascii_digit());
+    let no_build = trimmed.split('+').next().unwrap_or("");
+    let (core, pre) = match no_build.find('-') {
+        Some(i) => (&no_build[..i], Some(&no_build[i + 1..])),
+        None => (no_build, None),
+    };
+    let nums = core
         .split('.')
         .map(|p| p.parse::<u64>().unwrap_or(0))
-        .collect()
+        .collect();
+    (nums, pre.filter(|p| !p.is_empty()))
+}
+
+/// 语义化版本比较：主版本号逐段比较；相同时正式版 > 预发布版，
+/// 预发布标识按 semver 规则逐段比较（数字段按数值，数字 < 字母）。
+fn cmp_version(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let (core_a, pre_a) = split_semver(a);
+    let (core_b, pre_b) = split_semver(b);
+    let n = core_a.len().max(core_b.len());
+    for i in 0..n {
+        let p = *core_a.get(i).unwrap_or(&0);
+        let q = *core_b.get(i).unwrap_or(&0);
+        if p != q {
+            return p.cmp(&q);
+        }
+    }
+    match (pre_a, pre_b) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(x), Some(y)) => {
+            let xs: Vec<&str> = x.split('.').collect();
+            let ys: Vec<&str> = y.split('.').collect();
+            for i in 0..xs.len().max(ys.len()) {
+                let (u, v) = match (xs.get(i), ys.get(i)) {
+                    (Some(u), Some(v)) => (*u, *v),
+                    (Some(_), None) => return Ordering::Greater,
+                    (None, _) => return Ordering::Less,
+                };
+                let ordering = match (u.parse::<u64>(), v.parse::<u64>()) {
+                    (Ok(un), Ok(vn)) => un.cmp(&vn),
+                    (Ok(_), Err(_)) => Ordering::Less,
+                    (Err(_), Ok(_)) => Ordering::Greater,
+                    (Err(_), Err(_)) => u.cmp(v),
+                };
+                if ordering != Ordering::Equal {
+                    return ordering;
+                }
+            }
+            Ordering::Equal
+        }
+    }
 }
 
 fn version_newer(latest: &str, current: &str) -> bool {
-    let a = parse_version(latest);
-    let b = parse_version(current);
-    let n = a.len().max(b.len());
-    for i in 0..n {
-        let x = *a.get(i).unwrap_or(&0);
-        let y = *b.get(i).unwrap_or(&0);
-        if x != y {
-            return x > y;
-        }
-    }
-    false
+    cmp_version(latest, current) == std::cmp::Ordering::Greater
 }
 
 fn preferred_asset(release: &GitHubRelease) -> Option<&GitHubAsset> {
@@ -4533,6 +4591,103 @@ fn extract_atom_link(text: &str, repo: &str) -> String {
     re.captures(text)
         .and_then(|caps| caps.get(1).map(|g| g.as_str().to_string()))
         .unwrap_or_else(|| format!("https://github.com/{repo}/releases/latest"))
+}
+
+/// 从 Atom 订阅源解析全部 entry（GitHub releases.atom 每个 entry 即一条 Release）。
+fn extract_atom_entries(text: &str, repo: &str) -> Vec<ReleaseNote> {
+    let entry_re = regex::Regex::new(r"(?s)<entry>(.*?)</entry>").unwrap();
+    let title_re = regex::Regex::new(r"(?s)<title[^>]*>([^<]*)</title>").unwrap();
+    let content_re = regex::Regex::new(r"(?s)<content[^>]*>(.*?)</content>").unwrap();
+    let link_re = regex::Regex::new(r#"(?s)<link[^>]*href="([^"]+)""#).unwrap();
+    let mut out = Vec::new();
+    for cap in entry_re.captures_iter(text) {
+        let block = match cap.get(1) {
+            Some(m) => m.as_str(),
+            None => continue,
+        };
+        let tag = match title_re.captures(block).and_then(|c| c.get(1)) {
+            Some(m) => m.as_str().trim().to_string(),
+            None => continue,
+        };
+        if !tag.chars().any(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let notes = content_re
+            .captures(block)
+            .and_then(|c| c.get(1))
+            .map(|m| unescape_html(m.as_str()).trim().to_string())
+            .unwrap_or_default();
+        let url = link_re
+            .captures(block)
+            .and_then(|c| c.get(1))
+            .map(|m| m.as_str().to_string())
+            .unwrap_or_else(|| format!("https://github.com/{repo}/releases/tag/{tag}"));
+        out.push(ReleaseNote {
+            version: tag.trim_start_matches('v').to_string(),
+            name: tag,
+            notes,
+            url,
+        });
+    }
+    out
+}
+
+/// 取 (current, latest] 区间内的版本更新说明，按版本从新到旧排序。
+fn notes_in_range(releases: &[ReleaseNote], current: &str, latest: &str) -> Vec<ReleaseNote> {
+    let mut list: Vec<ReleaseNote> = releases
+        .iter()
+        .filter(|r| version_newer(&r.version, current) && !version_newer(&r.version, latest))
+        .cloned()
+        .collect();
+    list.sort_by(|a, b| cmp_version(&b.version, &a.version));
+    list.dedup_by(|a, b| cmp_version(&a.version, &b.version) == std::cmp::Ordering::Equal);
+    list
+}
+
+/// 静态通道：从 Atom 订阅源取最近若干条 Release（按需翻页，最多 3 页），
+/// 直到覆盖到当前版本为止。不消耗 GitHub API 额度；Atom 不可用时返回 None。
+async fn fetch_atom_releases(
+    repo: &str,
+    client: &reqwest::Client,
+    current: &str,
+) -> Option<Vec<ReleaseNote>> {
+    let mut all: Vec<ReleaseNote> = Vec::new();
+    for page in 1..=3 {
+        let url = if page == 1 {
+            format!("https://github.com/{repo}/releases.atom")
+        } else {
+            format!("https://github.com/{repo}/releases.atom?page={page}")
+        };
+        let resp = match client
+            .get(&url)
+            .header("User-Agent", "Nexus-Updater")
+            .send()
+            .await
+        {
+            Ok(r) if r.status().is_success() => r,
+            _ => break,
+        };
+        let text = match resp.text().await {
+            Ok(t) => t,
+            Err(_) => break,
+        };
+        let entries = extract_atom_entries(&text, repo);
+        if entries.is_empty() {
+            break;
+        }
+        // 本页已经出现不高于当前版本的条目，说明区间完整。
+        let reached_current = entries.iter().any(|e| !version_newer(&e.version, current));
+        all.extend(entries);
+        if reached_current {
+            break;
+        }
+    }
+    if all.is_empty() {
+        return None;
+    }
+    all.sort_by(|a, b| cmp_version(&b.version, &a.version));
+    all.dedup_by(|a, b| cmp_version(&a.version, &b.version) == std::cmp::Ordering::Equal);
+    Some(all)
 }
 
 /// 从 `releases/latest` 重定向后的 URL 提取 tag。
@@ -4628,16 +4783,33 @@ fn load_updater_cache() -> Option<(String, String, String, i64)> {
     Some((version, notes, url, checked_at))
 }
 
-fn save_updater_cache(tag: &str, notes: &str, url: &str) {
+fn save_updater_cache(tag: &str, notes: &str, url: &str, releases: &[ReleaseNote]) {
     let mut cfg = crate::core::config::load_config();
     cfg.insert("updater_latest_version".into(), json!(tag));
     cfg.insert("updater_latest_notes".into(), json!(notes));
     cfg.insert("updater_latest_url".into(), json!(url));
+    // 最近若干条 Release 的完整更新说明（JSON 字符串），供多版本更新内容使用。
+    cfg.insert(
+        "updater_latest_releases".into(),
+        json!(serde_json::to_string(releases).unwrap_or_else(|_| "[]".to_string())),
+    );
     cfg.insert(
         "updater_latest_checked_at".into(),
         json!(chrono::Utc::now().timestamp()),
     );
     let _ = crate::core::config::save_config(&cfg);
+}
+
+fn load_cached_releases() -> Vec<ReleaseNote> {
+    crate::core::config::load_config()
+        .get("updater_latest_releases")
+        .and_then(|v| v.as_str())
+        .and_then(|s| serde_json::from_str::<Vec<ReleaseNote>>(s).ok())
+        .unwrap_or_default()
+}
+
+fn updater_notes_json(list: &[ReleaseNote]) -> serde_json::Value {
+    serde_json::to_value(list).unwrap_or_else(|_| json!([]))
 }
 
 fn is_cache_fresh(checked_at: i64) -> bool {
@@ -4699,25 +4871,74 @@ pub async fn updater_check() -> Result<serde_json::Value, String> {
     // 1. 缓存（1 小时内直接返回，零网络请求）
     if let Some((cached_ver, cached_notes, cached_url, checked_at)) = load_updater_cache() {
         if is_cache_fresh(checked_at) {
-            let available = version_newer(&cached_ver, &current);
+            let latest = cached_ver.trim_start_matches('v').to_string();
+            let available = version_newer(&latest, &current);
+            let mut list = notes_in_range(&load_cached_releases(), &current, &latest);
+            if list.is_empty() && available && !cached_notes.is_empty() {
+                list.push(ReleaseNote {
+                    version: latest.clone(),
+                    name: cached_ver.clone(),
+                    notes: cached_notes.clone(),
+                    url: cached_url.clone(),
+                });
+            }
             return Ok(serde_json::json!({
                 "success": true,
                 "current_version": current,
-                "latest_version": cached_ver.trim_start_matches('v'),
+                "latest_version": latest,
                 "update_available": available,
-                "asset_name": default_asset_name(cached_ver.trim_start_matches('v')),
+                "asset_name": default_asset_name(&latest),
                 "release_notes": cached_notes,
+                "release_notes_list": updater_notes_json(&list),
                 "release_url": cached_url,
                 "cached": true,
             }));
         }
     }
 
-    // 2. 静态通道（不消耗 API 额度）
+    // 2. 静态通道（不消耗 API 额度）：Atom 订阅源含最近若干条 Release 的正文
+    if let Some(all) = fetch_atom_releases(&repo, &client, &current).await {
+        if let Some(first) = all.first() {
+            let tag = first.name.clone();
+            let notes = first.notes.clone();
+            let html_url = first.url.clone();
+            let latest = first.version.clone();
+            let available = version_newer(&latest, &current);
+            save_updater_cache(&tag, &notes, &html_url, &all);
+            let mut list = notes_in_range(&all, &current, &latest);
+            if list.is_empty() && available && !notes.is_empty() {
+                list.push(first.clone());
+            }
+            return Ok(serde_json::json!({
+                "success": true,
+                "current_version": current,
+                "latest_version": latest,
+                "update_available": available,
+                "asset_name": default_asset_name(&latest),
+                "release_name": tag,
+                "release_notes": notes,
+                "release_notes_list": updater_notes_json(&list),
+                "release_url": html_url,
+            }));
+        }
+    }
+
+    // 2b. Atom 不可用时退回 releases/latest 重定向拿版本号（通常没有更新说明）
     if let Some((tag, notes, html_url)) = fetch_latest_static(&repo, &client).await {
         let latest = tag.trim_start_matches('v').to_string();
         let available = version_newer(&latest, &current);
-        save_updater_cache(&tag, &notes, &html_url);
+        let single = if notes.is_empty() {
+            Vec::new()
+        } else {
+            vec![ReleaseNote {
+                version: latest.clone(),
+                name: tag.clone(),
+                notes: notes.clone(),
+                url: html_url.clone(),
+            }]
+        };
+        save_updater_cache(&tag, &notes, &html_url, &single);
+        let list = notes_in_range(&single, &current, &latest);
         return Ok(serde_json::json!({
             "success": true,
             "current_version": current,
@@ -4726,12 +4947,13 @@ pub async fn updater_check() -> Result<serde_json::Value, String> {
             "asset_name": default_asset_name(&latest),
             "release_name": tag,
             "release_notes": notes,
+            "release_notes_list": updater_notes_json(&list),
             "release_url": html_url,
         }));
     }
 
-    // 3. API 兜底（可能触发限流；此时若有缓存则降级返回缓存）
-    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    // 3. API 兜底：一次拉取最近的 Release 列表（含 body），供多版本更新内容使用
+    let url = format!("https://api.github.com/repos/{repo}/releases?per_page=100");
     let response = client
         .get(&url)
         .header("User-Agent", "Nexus-Updater")
@@ -4741,13 +4963,25 @@ pub async fn updater_check() -> Result<serde_json::Value, String> {
         .map_err(|e| format!("检查更新失败：{e}"))?;
     if !response.status().is_success() {
         if let Some((cached_ver, cached_notes, cached_url, _)) = load_updater_cache() {
+            let latest = cached_ver.trim_start_matches('v').to_string();
+            let available = version_newer(&latest, &current);
+            let mut list = notes_in_range(&load_cached_releases(), &current, &latest);
+            if list.is_empty() && available && !cached_notes.is_empty() {
+                list.push(ReleaseNote {
+                    version: latest.clone(),
+                    name: cached_ver.clone(),
+                    notes: cached_notes.clone(),
+                    url: cached_url.clone(),
+                });
+            }
             return Ok(serde_json::json!({
                 "success": true,
                 "current_version": current,
-                "latest_version": cached_ver.trim_start_matches('v'),
-                "update_available": version_newer(&cached_ver, &current),
-                "asset_name": default_asset_name(cached_ver.trim_start_matches('v')),
+                "latest_version": latest,
+                "update_available": available,
+                "asset_name": default_asset_name(&latest),
                 "release_notes": cached_notes,
+                "release_notes_list": updater_notes_json(&list),
                 "release_url": cached_url,
                 "cached": true,
                 "message": "GitHub API 暂时不可用，显示缓存的检查结果",
@@ -4755,23 +4989,58 @@ pub async fn updater_check() -> Result<serde_json::Value, String> {
         }
         return Err(format!("GitHub API 返回 {}", response.status()));
     }
-    let release: GitHubRelease = response.json().await.map_err(|e| e.to_string())?;
-    let latest = release.tag_name.trim_start_matches('v').to_string();
-    let asset = preferred_asset(&release);
-    let release_notes = release.body.clone().unwrap_or_default().trim().to_string();
-    let html_url = release
+    let releases: Vec<GitHubRelease> = response.json().await.map_err(|e| e.to_string())?;
+    let published: Vec<&GitHubRelease> = releases
+        .iter()
+        .filter(|r| !r.draft && !r.prerelease)
+        .collect();
+    let latest_release = match published.first() {
+        Some(r) => *r,
+        None => return Err("GitHub API 返回的发布列表为空".to_string()),
+    };
+    let all: Vec<ReleaseNote> = published
+        .iter()
+        .map(|r| ReleaseNote {
+            version: r.tag_name.trim_start_matches('v').to_string(),
+            name: r.tag_name.clone(),
+            notes: r.body.clone().unwrap_or_default().trim().to_string(),
+            url: r.html_url.clone().unwrap_or_else(|| {
+                format!("https://github.com/{repo}/releases/tag/{}", r.tag_name)
+            }),
+        })
+        .collect();
+    let latest = latest_release.tag_name.trim_start_matches('v').to_string();
+    let asset = preferred_asset(latest_release);
+    let release_notes = latest_release
+        .body
+        .clone()
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let html_url = latest_release
         .html_url
         .clone()
         .unwrap_or_else(|| format!("https://github.com/{repo}/releases/latest"));
-    save_updater_cache(&release.tag_name, &release_notes, &html_url);
+    save_updater_cache(&latest_release.tag_name, &release_notes, &html_url, &all);
+    let available = version_newer(&latest, &current);
+    let mut list = notes_in_range(&all, &current, &latest);
+    if list.is_empty() && available && !release_notes.is_empty() {
+        list.push(ReleaseNote {
+            version: latest.clone(),
+            name: latest_release.tag_name.clone(),
+            notes: release_notes.clone(),
+            url: html_url.clone(),
+        });
+    }
     Ok(serde_json::json!({
         "success": true,
         "current_version": current,
         "latest_version": latest,
-        "update_available": version_newer(&latest, &current),
+        "update_available": available,
         "asset_name": asset.map(|a| a.name.clone()).unwrap_or_else(|| default_asset_name(&latest)),
-        "release_name": release.name.clone().unwrap_or_default(),
+        "release_name": latest_release.name.clone().unwrap_or_default(),
         "release_notes": release_notes,
+        "release_notes_list": updater_notes_json(&list),
         "release_url": html_url,
     }))
 }
@@ -5220,6 +5489,61 @@ abc123  other.exe
             extract_atom_link(feed, "owner/repo"),
             "https://github.com/owner/repo/releases/tag/v2.1.20"
         );
+    }
+
+    #[test]
+    fn atom_feed_parses_all_entries_and_range_is_sorted_newest_first() {
+        let feed = r#"<?xml version="1.0"?>
+<feed>
+<entry>
+<link rel="alternate" href="https://github.com/owner/repo/releases/tag/v2.2.22"/>
+<title>v2.2.22</title>
+<content type="html">&lt;p&gt;Fix library&lt;/p&gt;</content>
+</entry>
+<entry>
+<link rel="alternate" href="https://github.com/owner/repo/releases/tag/v2.2.21"/>
+<title>v2.2.21</title>
+<content type="html">&lt;p&gt;Provenance&lt;/p&gt;</content>
+</entry>
+<entry>
+<link rel="alternate" href="https://github.com/owner/repo/releases/tag/v2.2.20"/>
+<title>v2.2.20</title>
+<content type="html">&lt;p&gt;Msg platforms&lt;/p&gt;</content>
+</entry>
+<entry>
+<link rel="alternate" href="https://github.com/owner/repo/releases/tag/v2.2.19"/>
+<title>v2.2.19</title>
+<content type="html">&lt;p&gt;Downloads&lt;/p&gt;</content>
+</entry>
+</feed>"#;
+        let entries = extract_atom_entries(feed, "owner/repo");
+        assert_eq!(entries.len(), 4);
+        assert_eq!(entries[0].version, "2.2.22");
+        assert_eq!(entries[0].notes, "<p>Fix library</p>");
+        assert_eq!(
+            entries[0].url,
+            "https://github.com/owner/repo/releases/tag/v2.2.22"
+        );
+        // 当前 2.2.20 → 最新 2.2.22：只含 2.2.22 与 2.2.21，且新版本在前。
+        let range = notes_in_range(&entries, "2.2.20", "2.2.22");
+        let versions: Vec<&str> = range.iter().map(|r| r.version.as_str()).collect();
+        assert_eq!(versions, vec!["2.2.22", "2.2.21"]);
+        // 当前 2.2.19 → 最新 2.2.22：含 2.2.22 / 2.2.21 / 2.2.20（不含当前版本）。
+        let range = notes_in_range(&entries, "2.2.19", "2.2.22");
+        let versions: Vec<&str> = range.iter().map(|r| r.version.as_str()).collect();
+        assert_eq!(versions, vec!["2.2.22", "2.2.21", "2.2.20"]);
+        // 已是最新：区间为空。
+        assert!(notes_in_range(&entries, "2.2.22", "2.2.22").is_empty());
+    }
+
+    #[test]
+    fn version_compare_handles_v_prefix_and_semver_suffix() {
+        assert!(version_newer("v2.2.22", "2.2.21"));
+        assert!(version_newer("2.2.22", "v2.2.21"));
+        assert!(!version_newer("2.2.21", "2.2.21"));
+        assert!(version_newer("2.2.22", "2.2.22-beta.1"));
+        assert_eq!(cmp_version("v2.2.22", "2.2.22"), std::cmp::Ordering::Equal);
+        assert_eq!(cmp_version("2.2.9", "2.2.10"), std::cmp::Ordering::Less);
     }
 
     #[test]
